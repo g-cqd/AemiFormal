@@ -14,6 +14,12 @@
         "untyped-throws",
         "wall-clock"
       ]
+    },
+    "hygiene": {
+      "adr": true,
+      "noRecursion": true,
+      "sourceStructure": true,
+      "repoHygiene": true
     }
   }
 }
