@@ -3,10 +3,6 @@ enum RoadmapGraph {
     /// The phases an entry may belong to: shared kernels, the TLA+ line, the Lean line, proofs and solvers, and the services on top.
     static let phases: Set<String> = ["shared", "tla", "lean", "proof", "services"]
 
-    /// The milestones, in the order work reaches them: M0 foundations, M1 front end, M2 safety checking, M3 fast and parallel,
-    /// M4 liveness and reductions, M5 Lean checking, M6 Lean hosting, M7 proofs and solvers, M8 services.
-    static let milestones: [String] = (0 ... 8).map { "M\($0)" }
-
     /// Cycles among `blockers` (entry to the entries it waits on): one path per back edge found, each starting and ending at the same
     /// entry. Depth-first on an explicit stack, entries taken in sorted order, so the answer is the same on every run and a chain of any
     /// length cannot overflow the call stack. Entries named only as blockers have no blockers themselves.
