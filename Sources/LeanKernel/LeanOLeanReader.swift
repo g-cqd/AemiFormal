@@ -151,7 +151,7 @@ public struct LeanOLeanReader: Sendable {
         return .object(offset: try Self.relocatePointer(word, baseAddress: header.baseAddress, fileCount: bytes.count))
     }
 
-    private static func relocatePointer(_ word: UInt64, baseAddress: UInt64, fileCount: Int) throws(LeanError) -> Int {
+    static func relocatePointer(_ word: UInt64, baseAddress: UInt64, fileCount: Int) throws(LeanError) -> Int {
         guard word >= baseAddress else {
             throw .parseError(line: 0, message: "olean pointer below base address")
         }
@@ -172,7 +172,7 @@ public struct LeanOLeanReader: Sendable {
         UInt16(bytes[i]) | (UInt16(bytes[i + 1]) << 8)
     }
 
-    private static func readUInt64LE(_ bytes: [UInt8], at i: Int) -> UInt64 {
+    static func readUInt64LE(_ bytes: [UInt8], at i: Int) -> UInt64 {
         var out: UInt64 = 0
         for shift in 0 ..< 8 { out |= UInt64(bytes[i + shift]) << (shift * 8) }
         return out

@@ -74,3 +74,45 @@ jobs:
           LEAN
           lake env lean --run /tmp/audit_axioms.lean
           rm -f /tmp/audit_axioms.lean
+
+      - name: Upload real compiled AemiFormalSpec.olean and Init/Prelude.olean for native reader check
+        run: |
+          mkdir -p /tmp/real-oleans
+          cp Proofs/AemiFormalSpec/.lake/build/lib/lean/AemiFormalSpec.olean /tmp/real-oleans/
+          PRELUDE="$(lake -d Proofs/AemiFormalSpec env lean --print-libdir)/Init/Prelude.olean"
+          cp "$PRELUDE" /tmp/real-oleans/Prelude.olean
+          ls -lh /tmp/real-oleans/
+
+      - name: Upload olean artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lean-4.21-oleans
+          path: /tmp/real-oleans/*.olean
+          retention-days: 1
+
+  olean-reader-live:
+    name: Native .olean Reader Check on Real Lean 4.21.0 Modules
+    needs: lean-check
+    runs-on: ubuntu-latest
+    container:
+      image: swift:6.4.1-noble
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download real Lean 4.21.0 .olean files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lean-4.21-oleans
+          path: /tmp/real-oleans
+
+      - name: Build aemiformal and decode real Lean 4.21.0 .olean modules
+        run: |
+          swift build -c release --product aemiformal
+          ls -lh /tmp/real-oleans/
+          time .build/release/aemiformal olean-inspect /tmp/real-oleans/AemiFormalSpec.olean --load --json
+          time .build/release/aemiformal olean-inspect /tmp/real-oleans/Prelude.olean --load --json
+

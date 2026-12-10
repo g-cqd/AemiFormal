@@ -52,6 +52,10 @@ public enum LeanExportParser {
 
     public static func parse(bytes: [UInt8], budget: inout Budget) throws(LeanError) -> LeanEnvironment {
         do { try budget.checkBytes(bytes.count, operation: "LeanExportParser.parse") } catch { throw .limit(error) }
+        if bytes.count >= 5, bytes[0] == 0x6F, bytes[1] == 0x6C, bytes[2] == 0x65, bytes[3] == 0x61, bytes[4] == 0x6E {
+            let reader = try LeanOLeanReader(bytes: bytes, budget: &budget)
+            return try reader.loadEnvironment(budget: &budget)
+        }
         let starts = ByteScanner.lineStarts(in: bytes)
         if isNDJSON(bytes) {
             return try parseNDJSON(bytes: bytes, lineStarts: starts, budget: &budget)

@@ -1,0 +1,188 @@
+public import FormalSupport
+
+extension LeanOLeanReader {
+    /// Decodes all `ConstantInfo` declarations from `ModuleData.constants` into `env`.
+    /// Returns the number of declarations loaded from this `.olean` file.
+    @discardableResult
+    public func loadInto(environment env: inout LeanEnvironment, budget: inout Budget) throws(LeanError) -> Int {
+        let root = try readCtor(at: header.rootOffset, budget: &budget)
+        guard root.tag == 0, root.fields.count >= 3, case .object(let constsArrOff) = root.fields[2] else {
+            throw .parseError(line: 0, message: "unexpected ModuleData.constants field")
+        }
+        let entries = try readArray(at: constsArrOff, budget: &budget)
+        var state = DecodeState(env: env)
+        var loaded = 0
+
+        for entry in entries {
+            guard case .object(let infoOff) = entry else {
+                throw .parseError(line: 0, message: "unexpected scalar in ModuleData.constants")
+            }
+            let decl = try decodeConstantInfo(at: infoOff, state: &state, budget: &budget)
+            try state.env.add(decl)
+            loaded += 1
+        }
+        env = state.env
+        return loaded
+    }
+
+    /// Loads this `.olean` module into a fresh `LeanEnvironment`.
+    public func loadEnvironment(budget: inout Budget) throws(LeanError) -> LeanEnvironment {
+        var env = LeanEnvironment()
+        try loadInto(environment: &env, budget: &budget)
+        return env
+    }
+
+    private struct DecodedBase {
+        let name: String
+        let levelParams: [String]
+        let type: Int
+    }
+
+    private func decodeConstantInfo(
+        at offset: Int,
+        state: inout DecodeState,
+        budget: inout Budget
+    ) throws(LeanError) -> LeanDeclaration {
+        let wrapper = try readCtor(at: offset, budget: &budget)
+        guard wrapper.fields.count >= 1, case .object(let valOff) = wrapper.fields[0] else {
+            throw .parseError(line: 0, message: "malformed ConstantInfo wrapper at \(offset)")
+        }
+        let val = try readCtor(at: valOff, budget: &budget)
+        guard val.fields.count >= 1 else {
+            throw .parseError(line: 0, message: "ConstantInfo payload missing ConstantVal at \(valOff)")
+        }
+        let base = try decodeConstantVal(val.fields[0], state: &state, budget: &budget)
+
+        switch wrapper.tag {
+            case 0:
+                return .axiom(name: base.name, levelParams: base.levelParams, type: base.type)
+            case 1, 2, 3:
+                guard val.fields.count >= 2 else {
+                    throw .parseError(line: 0, message: "ConstantInfo tag \(wrapper.tag) missing value at \(valOff)")
+                }
+                let valueID = try decodeExpr(val.fields[1], state: &state, budget: &budget)
+                if wrapper.tag == 1 {
+                    return .definition(name: base.name, levelParams: base.levelParams, type: base.type, value: valueID)
+                }
+                if wrapper.tag == 2 {
+                    return .theorem(name: base.name, levelParams: base.levelParams, type: base.type, value: valueID)
+                }
+                return .opaque(name: base.name, levelParams: base.levelParams, type: base.type, value: valueID)
+            case 4:
+                return .quotient(name: base.name, levelParams: base.levelParams, type: base.type)
+            case 5:
+                return try decodeInductiveVal(val, base: base, budget: &budget)
+            case 6:
+                return try decodeConstructorVal(val, base: base, budget: &budget)
+            case 7:
+                return try decodeRecursorVal(val, base: base, state: &state, budget: &budget)
+            default:
+                throw .parseError(line: 0, message: "unsupported ConstantInfo tag \(wrapper.tag) at \(offset)")
+        }
+    }
+
+    private func decodeConstantVal(
+        _ value: Value,
+        state: inout DecodeState,
+        budget: inout Budget
+    ) throws(LeanError) -> DecodedBase {
+        guard case .object(let off) = value else {
+            throw .parseError(line: 0, message: "unexpected scalar for ConstantVal")
+        }
+        let ctor = try readCtor(at: off, budget: &budget)
+        guard ctor.fields.count >= 3 else {
+            throw .parseError(line: 0, message: "malformed ConstantVal at \(off)")
+        }
+        let name = try readName(ctor.fields[0], budget: &budget)
+        let params = try decodeNameList(ctor.fields[1], budget: &budget)
+        let typeID = try decodeExpr(ctor.fields[2], state: &state, budget: &budget)
+        return DecodedBase(name: name, levelParams: params, type: typeID)
+    }
+
+    private func decodeInductiveVal(_ val: CtorObject, base: DecodedBase, budget: inout Budget) throws(LeanError)
+        -> LeanDeclaration
+    {
+        guard val.fields.count >= 5 else {
+            throw .parseError(line: 0, message: "malformed InductiveVal for `\(base.name)`")
+        }
+        return .inductive(
+            .init(
+                name: base.name,
+                levelParams: base.levelParams,
+                type: base.type,
+                numParams: try readSmallNat(val.fields[1], budget: &budget),
+                numIndices: try readSmallNat(val.fields[2], budget: &budget),
+                constructors: try decodeNameList(val.fields[4], budget: &budget)
+            )
+        )
+    }
+
+    private func decodeConstructorVal(_ val: CtorObject, base: DecodedBase, budget: inout Budget) throws(LeanError)
+        -> LeanDeclaration
+    {
+        guard val.fields.count >= 5 else {
+            throw .parseError(line: 0, message: "malformed ConstructorVal for `\(base.name)`")
+        }
+        return .constructor(
+            .init(
+                name: base.name,
+                inductiveName: try readName(val.fields[1], budget: &budget),
+                levelParams: base.levelParams,
+                type: base.type,
+                numParams: try readSmallNat(val.fields[3], budget: &budget),
+                numFields: try readSmallNat(val.fields[4], budget: &budget),
+                ctorIndex: try readSmallNat(val.fields[2], budget: &budget)
+            )
+        )
+    }
+
+    private func decodeRecursorVal(
+        _ val: CtorObject,
+        base: DecodedBase,
+        state: inout DecodeState,
+        budget: inout Budget
+    ) throws(LeanError) -> LeanDeclaration {
+        guard val.fields.count >= 7 else {
+            throw .parseError(line: 0, message: "malformed RecursorVal for `\(base.name)`")
+        }
+        let allNames = try decodeNameList(val.fields[1], budget: &budget)
+        var rules: [String: Int] = [:]
+        for rv in try readList(val.fields[6], budget: &budget) {
+            guard case .object(let rOff) = rv else { continue }
+            let rCtor = try readCtor(at: rOff, budget: &budget)
+            guard rCtor.fields.count >= 3 else {
+                throw .parseError(line: 0, message: "malformed RecursorRule at \(rOff)")
+            }
+            let ctorName = try readName(rCtor.fields[0], budget: &budget)
+            rules[ctorName] = try decodeExpr(rCtor.fields[2], state: &state, budget: &budget)
+        }
+        return .recursor(
+            .init(
+                name: base.name,
+                inductiveName: allNames.first ?? base.name,
+                levelParams: base.levelParams,
+                type: base.type,
+                numParams: try readSmallNat(val.fields[2], budget: &budget),
+                numMotives: try readSmallNat(val.fields[4], budget: &budget),
+                numMinors: try readSmallNat(val.fields[5], budget: &budget),
+                numIndices: try readSmallNat(val.fields[3], budget: &budget),
+                isK: val.scalarBytes.first.map { $0 != 0 } ?? false,
+                rules: rules
+            )
+        )
+    }
+
+    private func decodeNameList(_ value: Value, budget: inout Budget) throws(LeanError) -> [String] {
+        var out: [String] = []
+        for elem in try readList(value, budget: &budget) { out.append(try readName(elem, budget: &budget)) }
+        return out
+    }
+
+    private func readSmallNat(_ value: Value, budget: inout Budget) throws(LeanError) -> Int {
+        let nat = try readNat(value, budget: &budget)
+        guard let u64 = nat.uint64Value, let intVal = Int(exactly: u64) else {
+            throw .parseError(line: 0, message: "Nat field exceeds Int range")
+        }
+        return intVal
+    }
+}
