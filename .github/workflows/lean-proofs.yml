@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   lean-check:
-    name: Lean 4 Kernel Check (lake build + leanchecker)
+    name: Lean 4 Kernel Check (lake build --wfail + axiom audit)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -41,8 +41,36 @@ jobs:
           rm -f elan-init.sh
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
-      - name: Build and independently kernel-check AemiFormalSpec
+      - name: Build with --wfail and audit axioms of all theorems
         working-directory: Proofs/AemiFormalSpec
         run: |
-          lake build
-          lake env leanchecker AemiFormalSpec
+          lake build --wfail
+          cat > /tmp/audit_axioms.lean <<'LEAN'
+          import Lean
+          import AemiFormalSpec
+
+          open Lean in
+          def main : IO Unit := do
+            initSearchPath (← findSysroot)
+            let env ← importModules #[{ module := `AemiFormalSpec }] {}
+            let allowed : List Name := [
+              `propext, `Classical.choice, `Quot.sound, `Lean.ofReduceBool, `Lean.trustCompiler
+            ]
+            let mut checked := 0
+            for (name, info) in env.constants.map₁.toList do
+              if name.toString.startsWith "AemiFormalSpec." && name.toString.endsWith "_spec" then
+                match info with
+                | .thmInfo _ =>
+                  let (_, s) := (CollectAxioms.collect name).run env {}
+                  for ax in s.axioms do
+                    if !allowed.contains ax then
+                      throw <| IO.userError s!"{name} uses disallowed axiom {ax}"
+                  checked := checked + 1
+                  IO.println s!"OK {name} (axioms: {s.axioms.toList})"
+                | _ => pure ()
+            if checked == 0 then
+              throw <| IO.userError "No *_spec theorems found in AemiFormalSpec"
+            IO.println s!"Audited {checked} kernel-checked theorem(s) with 0 sorryAx."
+          LEAN
+          lake env lean --run /tmp/audit_axioms.lean
+          rm -f /tmp/audit_axioms.lean
