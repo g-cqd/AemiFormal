@@ -12,6 +12,8 @@ public struct LeanEnvironment: Sendable {
     public var unsafeDeclarations: Set<String>
     private var levelIndex: [LeanLevel: Int]
     private var exprIndex: [LeanExpr: Int]
+    private var scratchLevelIndex: [LeanLevel: Int]
+    private var scratchExprIndex: [LeanExpr: Int]
     private var isSealed: Bool
     private var nextFVarID: Int
 
@@ -23,11 +25,14 @@ public struct LeanEnvironment: Sendable {
         self.unsafeDeclarations = []
         self.levelIndex = [.zero: 0]
         self.exprIndex = [:]
+        self.scratchLevelIndex = [:]
+        self.scratchExprIndex = [:]
         self.isSealed = false
         self.nextFVarID = 0
     }
 
-    /// Drops parse-time hash-consing tables so checking and parallel workers avoid retaining or copying large indices.
+    /// Drops parse-time hash-consing tables so workers avoid copying large parse indices while keeping
+    /// per-declaration scratch hash-consing active for fast `a == b` and WHNF/infer cache hits.
     public mutating func sealForChecking() {
         isSealed = true
         exprIndex.removeAll(keepingCapacity: false)
@@ -35,24 +40,32 @@ public struct LeanEnvironment: Sendable {
     }
 
     public mutating func internLevel(_ level: LeanLevel, budget: inout Budget) throws(LeanError) -> Int {
-        if !isSealed, let existing = levelIndex[level] { return existing }
+        if isSealed {
+            if let existing = scratchLevelIndex[level] { return existing }
+        } else if let existing = levelIndex[level] {
+            return existing
+        }
         do { try budget.checkNodes(levels.count + exprs.count + 1, operation: "LeanEnvironment.internLevel") } catch {
             throw .limit(error)
         }
         let id = levels.count
         levels.append(level)
-        if !isSealed { levelIndex[level] = id }
+        if isSealed { scratchLevelIndex[level] = id } else { levelIndex[level] = id }
         return id
     }
 
     public mutating func internExpr(_ expr: LeanExpr, budget: inout Budget) throws(LeanError) -> Int {
-        if !isSealed, let existing = exprIndex[expr] { return existing }
+        if isSealed {
+            if let existing = scratchExprIndex[expr] { return existing }
+        } else if let existing = exprIndex[expr] {
+            return existing
+        }
         do { try budget.checkNodes(levels.count + exprs.count + 1, operation: "LeanEnvironment.internExpr") } catch {
             throw .limit(error)
         }
         let id = exprs.count
         exprs.append(expr)
-        if !isSealed { exprIndex[expr] = id }
+        if isSealed { scratchExprIndex[expr] = id } else { exprIndex[expr] = id }
         return id
     }
 
@@ -69,7 +82,9 @@ public struct LeanEnvironment: Sendable {
     /// Reclaims transient scratch expressions/levels created after `checkpoint`, keeping peak RAM flat.
     public mutating func restoreScratch(_ checkpoint: ScratchCheckpoint) {
         if exprs.count > checkpoint.exprCount {
-            if !isSealed {
+            if isSealed {
+                scratchExprIndex.removeAll(keepingCapacity: true)
+            } else {
                 for idx in checkpoint.exprCount ..< exprs.count {
                     exprIndex.removeValue(forKey: exprs[idx])
                 }
@@ -77,7 +92,9 @@ public struct LeanEnvironment: Sendable {
             exprs.removeSubrange(checkpoint.exprCount...)
         }
         if levels.count > checkpoint.levelCount {
-            if !isSealed {
+            if isSealed {
+                scratchLevelIndex.removeAll(keepingCapacity: true)
+            } else {
                 for idx in checkpoint.levelCount ..< levels.count {
                     levelIndex.removeValue(forKey: levels[idx])
                 }
