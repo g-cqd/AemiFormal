@@ -11,6 +11,7 @@ internal import LeanKernel
 extension AemiFormalCLI {
     private struct LeanCheckOptions {
         var filePath: String
+        var oleanPaths: [String] = []
         var allowed = LeanChecker.standardAxioms
         var maxBytes = 1024 * 1024 * 1024  // 1 GiB
         var maxNodes = 25_000_000
@@ -31,7 +32,23 @@ extension AemiFormalCLI {
                 maxBytes: options.maxBytes,
                 maxNodes: options.maxNodes
             )
-            let env = try LeanExportParser.parse(bytes: [UInt8](data), budget: &budget)
+            let bytes = [UInt8](data)
+            var env: LeanEnvironment
+            if !options.oleanPaths.isEmpty {
+                let rootName = URL(fileURLWithPath: options.filePath).deletingPathExtension().lastPathComponent
+                let loaded = try LeanOLeanLoader.loadWithImports(
+                    rootName: rootName,
+                    rootBytes: bytes,
+                    resolveImport: { modName throws(LeanError) in
+                        try resolveOLeanFile(moduleName: modName, searchPaths: options.oleanPaths)
+                    },
+                    budget: &budget
+                )
+                env = loaded.environment
+            } else {
+                env = try LeanExportParser.parse(bytes: bytes, budget: &budget)
+            }
+            env.sealForChecking()
             let report: LeanChecker.Report
             if options.workers > 1 {
                 report = try await LeanChecker.checkAllParallel(
@@ -71,6 +88,10 @@ extension AemiFormalCLI {
         var idx = 0
         while idx < args.count {
             switch args[idx] {
+                case "--olean-path":
+                    guard idx + 1 < args.count else { fail("missing value for --olean-path", code: 64) }
+                    opts.oleanPaths.append(args[idx + 1])
+                    idx += 2
                 case "--allow-axiom":
                     guard idx + 1 < args.count else { fail("missing value for --allow-axiom", code: 64) }
                     opts.allowed.insert(args[idx + 1])
@@ -115,6 +136,17 @@ extension AemiFormalCLI {
         }
         opts.filePath = positional[0]
         return opts
+    }
+
+    private static func resolveOLeanFile(moduleName: String, searchPaths: [String]) throws(LeanError) -> [UInt8] {
+        let rel = LeanOLeanLoader.relativePath(for: moduleName)
+        for root in searchPaths {
+            let candidate = root.hasSuffix("/") ? root + rel : root + "/" + rel
+            if let data = try? Data(contentsOf: URL(fileURLWithPath: candidate)) {
+                return [UInt8](data)
+            }
+        }
+        throw .parseError(line: 0, message: "cannot locate .olean for import `\(moduleName)` in \(searchPaths)")
     }
 
     static func runOLeanInspect(args: [String]) {

@@ -24,6 +24,8 @@ extension LeanExportParser {
         budget: inout Budget
     ) throws(LeanError) -> LeanEnvironment {
         var state = ParseState()
+        // Export files assign unique dense IDs; skipping the parse-time hash table cuts RAM & parse CPU sharply.
+        state.env.sealForChecking()
         let lineCount = lineStarts.count
         let result: Result<LeanEnvironment, LeanError> = bytes.withUnsafeBytes { rawBuf in
             guard let base = rawBuf.baseAddress else { return .success(state.env) }

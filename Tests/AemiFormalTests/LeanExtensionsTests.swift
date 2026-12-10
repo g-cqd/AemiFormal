@@ -244,4 +244,24 @@ struct LeanExtensionsTests {
         #expect(try checker.isDefEq(reconstructed, bVar))
         #expect(try checker.isDefEq(bVar, reconstructed))
     }
+
+    @Test("collectAxioms memoization verifies a 500-deep definition chain in O(N) steps")
+    func deepChainCollectAxiomsLinear() throws {
+        var budget = Budget(maxSteps: 50_000)
+        var env = LeanEnvironment()
+        let type0 = try env.internExpr(.sort(level: try env.internLevel(.succ(0), budget: &budget)), budget: &budget)
+        try env.add(.axiom(name: "T", levelParams: [], type: type0))
+        let t = try env.internExpr(.const(name: "T", levels: []), budget: &budget)
+        try env.add(.axiom(name: "base", levelParams: [], type: t))
+        var prev = try env.internExpr(.const(name: "base", levels: []), budget: &budget)
+        for i in 0 ..< 500 {
+            let name = "c\(i)"
+            try env.add(.definition(name: name, levelParams: [], type: t, value: prev))
+            prev = try env.internExpr(.const(name: name, levels: []), budget: &budget)
+        }
+        var checker = LeanChecker(env: env, budget: budget)
+        let report = try checker.checkAll(allowedAxioms: ["T", "base"])
+        #expect(report.checkedDeclarations == 502)
+        #expect(report.axiomsByDeclaration["c499"] == ["T", "base"])
+    }
 }

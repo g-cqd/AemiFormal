@@ -12,6 +12,7 @@ public struct LeanEnvironment: Sendable {
     public var unsafeDeclarations: Set<String>
     private var levelIndex: [LeanLevel: Int]
     private var exprIndex: [LeanExpr: Int]
+    private var isSealed: Bool
     private var nextFVarID: Int
 
     public init() {
@@ -22,28 +23,36 @@ public struct LeanEnvironment: Sendable {
         self.unsafeDeclarations = []
         self.levelIndex = [.zero: 0]
         self.exprIndex = [:]
+        self.isSealed = false
         self.nextFVarID = 0
     }
 
+    /// Drops parse-time hash-consing tables so checking and parallel workers avoid retaining or copying large indices.
+    public mutating func sealForChecking() {
+        isSealed = true
+        exprIndex.removeAll(keepingCapacity: false)
+        levelIndex.removeAll(keepingCapacity: false)
+    }
+
     public mutating func internLevel(_ level: LeanLevel, budget: inout Budget) throws(LeanError) -> Int {
-        if let existing = levelIndex[level] { return existing }
+        if !isSealed, let existing = levelIndex[level] { return existing }
         do { try budget.checkNodes(levels.count + exprs.count + 1, operation: "LeanEnvironment.internLevel") } catch {
             throw .limit(error)
         }
         let id = levels.count
         levels.append(level)
-        levelIndex[level] = id
+        if !isSealed { levelIndex[level] = id }
         return id
     }
 
     public mutating func internExpr(_ expr: LeanExpr, budget: inout Budget) throws(LeanError) -> Int {
-        if let existing = exprIndex[expr] { return existing }
+        if !isSealed, let existing = exprIndex[expr] { return existing }
         do { try budget.checkNodes(levels.count + exprs.count + 1, operation: "LeanEnvironment.internExpr") } catch {
             throw .limit(error)
         }
         let id = exprs.count
         exprs.append(expr)
-        exprIndex[expr] = id
+        if !isSealed { exprIndex[expr] = id }
         return id
     }
 
@@ -60,14 +69,18 @@ public struct LeanEnvironment: Sendable {
     /// Reclaims transient scratch expressions/levels created after `checkpoint`, keeping peak RAM flat.
     public mutating func restoreScratch(_ checkpoint: ScratchCheckpoint) {
         if exprs.count > checkpoint.exprCount {
-            for idx in checkpoint.exprCount ..< exprs.count {
-                exprIndex.removeValue(forKey: exprs[idx])
+            if !isSealed {
+                for idx in checkpoint.exprCount ..< exprs.count {
+                    exprIndex.removeValue(forKey: exprs[idx])
+                }
             }
             exprs.removeSubrange(checkpoint.exprCount...)
         }
         if levels.count > checkpoint.levelCount {
-            for idx in checkpoint.levelCount ..< levels.count {
-                levelIndex.removeValue(forKey: levels[idx])
+            if !isSealed {
+                for idx in checkpoint.levelCount ..< levels.count {
+                    levelIndex.removeValue(forKey: levels[idx])
+                }
             }
             levels.removeSubrange(checkpoint.levelCount...)
         }
@@ -80,8 +93,11 @@ public struct LeanEnvironment: Sendable {
         return id
     }
 
-    public mutating func add(_ declaration: LeanDeclaration) throws(LeanError) {
-        guard declarations[declaration.name] == nil else { throw .duplicateDeclaration(declaration.name) }
+    public mutating func add(_ declaration: LeanDeclaration, allowDuplicate: Bool = false) throws(LeanError) {
+        if declarations[declaration.name] != nil {
+            if allowDuplicate { return }
+            throw .duplicateDeclaration(declaration.name)
+        }
         declarations[declaration.name] = declaration
         declarationOrder.append(declaration.name)
     }
@@ -96,8 +112,14 @@ public struct LeanEnvironment: Sendable {
         return exprs[id]
     }
 
-    /// Iteratively computes every axiom transitively referenced by `declarationName`.
-    public func collectAxioms(of declarationName: String, budget: inout Budget) throws(LeanError) -> [String] {
+    /// Iteratively computes every axiom transitively referenced by `declarationName`, reusing
+    /// already-computed sets from `cache` so checking a deep declaration chain is `O(N)` instead of `O(N²)`.
+    public func collectAxioms(
+        of declarationName: String,
+        cache: inout [String: [String]],
+        budget: inout Budget
+    ) throws(LeanError) -> [String] {
+        if let cached = cache[declarationName] { return cached }
         guard declarations[declarationName] != nil else { throw .unknownConstant(declarationName) }
         var visitedDecls: Set<String> = []
         var visitedExprs: Set<Int> = []
@@ -109,27 +131,19 @@ public struct LeanEnvironment: Sendable {
             do { try budget.consumeSteps(operation: "LeanEnvironment.collectAxioms") } catch { throw .limit(error) }
             if let exprID = exprStack.popLast() {
                 if !visitedExprs.insert(exprID).inserted { continue }
-                switch try expr(exprID) {
-                    case .const(let name, _):
-                        if !visitedDecls.contains(name) { declStack.append(name) }
-                    case .app(let fn, let arg):
-                        exprStack.append(fn)
-                        exprStack.append(arg)
-                    case .lam(_, let domain, let body, _), .forallE(_, let domain, let body, _):
-                        exprStack.append(domain)
-                        exprStack.append(body)
-                    case .letE(_, let type, let value, let body):
-                        exprStack.append(type)
-                        exprStack.append(value)
-                        exprStack.append(body)
-                    case .proj(_, _, let structExpr):
-                        exprStack.append(structExpr)
-                    case .fvar(_, _, let type):
-                        exprStack.append(type)
-                    case .bvar, .sort, .litNat, .litStr:
-                        break
-                }
+                try collectExprDeps(
+                    exprID,
+                    cache: cache,
+                    visitedDecls: visitedDecls,
+                    declStack: &declStack,
+                    exprStack: &exprStack,
+                    axioms: &axioms
+                )
             } else if let name = declStack.popLast() {
+                if let known = cache[name] {
+                    axioms.formUnion(known)
+                    continue
+                }
                 if !visitedDecls.insert(name).inserted { continue }
                 guard let decl = declarations[name] else { throw .unknownConstant(name) }
                 if case .axiom(let axName, _, _) = decl { axioms.insert(axName) }
@@ -137,6 +151,48 @@ public struct LeanEnvironment: Sendable {
                 if let value = decl.value { exprStack.append(value) }
             }
         }
-        return axioms.sorted()
+        let sorted = axioms.sorted()
+        cache[declarationName] = sorted
+        return sorted
+    }
+
+    private func collectExprDeps(
+        _ exprID: Int,
+        cache: [String: [String]],
+        visitedDecls: Set<String>,
+        declStack: inout [String],
+        exprStack: inout [Int],
+        axioms: inout Set<String>
+    ) throws(LeanError) {
+        switch try expr(exprID) {
+            case .const(let name, _):
+                if let known = cache[name] {
+                    axioms.formUnion(known)
+                } else if !visitedDecls.contains(name) {
+                    declStack.append(name)
+                }
+            case .app(let fn, let arg):
+                exprStack.append(fn)
+                exprStack.append(arg)
+            case .lam(_, let domain, let body, _), .forallE(_, let domain, let body, _):
+                exprStack.append(domain)
+                exprStack.append(body)
+            case .letE(_, let type, let value, let body):
+                exprStack.append(type)
+                exprStack.append(value)
+                exprStack.append(body)
+            case .proj(_, _, let structExpr):
+                exprStack.append(structExpr)
+            case .fvar(_, _, let type):
+                exprStack.append(type)
+            case .bvar, .sort, .litNat, .litStr:
+                break
+        }
+    }
+
+    /// Iteratively computes every axiom transitively referenced by `declarationName`.
+    public func collectAxioms(of declarationName: String, budget: inout Budget) throws(LeanError) -> [String] {
+        var emptyCache: [String: [String]] = [:]
+        return try collectAxioms(of: declarationName, cache: &emptyCache, budget: &budget)
     }
 }

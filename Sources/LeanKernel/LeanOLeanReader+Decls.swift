@@ -18,7 +18,7 @@ extension LeanOLeanReader {
                 throw .parseError(line: 0, message: "unexpected scalar in ModuleData.constants")
             }
             let (decl, isUnsafeOrPartial) = try decodeConstantInfo(at: infoOff, state: &state, budget: &budget)
-            try state.env.add(decl)
+            try state.env.add(decl, allowDuplicate: true)
             if isUnsafeOrPartial { state.env.unsafeDeclarations.insert(decl.name) }
             loaded += 1
         }

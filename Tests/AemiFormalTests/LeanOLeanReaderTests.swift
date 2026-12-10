@@ -173,6 +173,18 @@ struct LeanOLeanReaderTests {
         var checker = LeanChecker(env: env, budget: budget)
         let report = try checker.checkAll()
         #expect(report.checkedDeclarations == 1)
+
+        let loaded = try LeanOLeanLoader.loadWithImports(
+            rootName: "IdMod",
+            rootBytes: buf,
+            resolveImport: { mod throws(LeanError) in
+                throw .parseError(line: 0, message: "unexpected import \(mod)")
+            },
+            budget: &budget
+        )
+        #expect(loaded.loadedModules == ["IdMod"])
+        #expect(loaded.targetDeclarationRange == 0 ..< 1)
+        #expect(LeanOLeanLoader.relativePath(for: "Init.Data.Nat.Basic") == "Init/Data/Nat/Basic.olean")
     }
 
     @Test("rejects hostile/truncated olean files and out-of-bounds relocations")

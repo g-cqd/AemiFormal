@@ -76,14 +76,37 @@ jobs:
           rm -f /tmp/audit_axioms.lean
 
       - name: Upload real compiled AemiFormalSpec.olean and Init/Prelude.olean for native reader check
+        shell: bash
         run: |
-          mkdir -p /tmp/real-oleans
+          mkdir -p /tmp/real-oleans/lib/Init
           cp Proofs/AemiFormalSpec/.lake/build/lib/lean/AemiFormalSpec.olean /tmp/real-oleans/
-          PRELUDE="$(lake -d Proofs/AemiFormalSpec env lean --print-libdir)/Init/Prelude.olean"
-          cp "$PRELUDE" /tmp/real-oleans/Prelude.olean
+          LEAN_LIBDIR="$(lake -d Proofs/AemiFormalSpec env lean --print-libdir)"
+          cp "$LEAN_LIBDIR/Init/Prelude.olean" /tmp/real-oleans/lib/Init/Prelude.olean
+          cp "$LEAN_LIBDIR/Init/Core.olean" /tmp/real-oleans/lib/Init/Core.olean
+
+          # Benchmark Lean 4.21.0's own C++ kernel replaying Init.Prelude on this exact runner!
+          cat > /tmp/bench_lean_replay.lean <<'LEAN'
+          import Lean
+          open Lean in
+          def main : IO Unit := do
+            initSearchPath (← findSysroot)
+            let t0 ← IO.monoMsNow
+            let env ← importModules #[{ module := `Init.Prelude }] {}
+            let mut m : Std.HashMap Name ConstantInfo := {}
+            for (n, info) in env.constants.map₁.toList do
+              m := m.insert n info
+            let tLoad ← IO.monoMsNow
+            let fresh ← mkEmptyEnvironment
+            let _ ← fresh.replay m
+            let tEnd ← IO.monoMsNow
+            IO.println s!"LEAN4_CPP_KERNEL_REPLAY_PRELUDE: load_ms={tLoad - t0} replay_ms={tEnd - tLoad} total_ms={tEnd - t0} decls={m.size}"
+          LEAN
+          lake -d Proofs/AemiFormalSpec env lean --run /tmp/bench_lean_replay.lean
+          rm -f /tmp/bench_lean_replay.lean
+
           python3 - <<'PY' > /tmp/real-oleans/prelude-axioms.txt
           import struct
-          with open("/tmp/real-oleans/Prelude.olean", "rb") as f: b = f.read()
+          with open("/tmp/real-oleans/lib/Init/Prelude.olean", "rb") as f: b = f.read()
           base = struct.unpack_from("<Q", b, 80)[0]
           root = struct.unpack_from("<Q", b, 88)[0] - base
           def u64(off): return struct.unpack_from("<Q", b, off)[0]
@@ -112,15 +135,13 @@ jobs:
                   if name != "sorryAx":
                       print(f"--allow-axiom {name}")
           PY
-          ls -lh /tmp/real-oleans/
+          ls -lh /tmp/real-oleans/ /tmp/real-oleans/lib/Init/
 
       - name: Upload olean artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lean-4.21-oleans
-          path: |
-            /tmp/real-oleans/*.olean
-            /tmp/real-oleans/prelude-axioms.txt
+          path: /tmp/real-oleans
           retention-days: 1
 
   olean-reader-live:
@@ -146,11 +167,14 @@ jobs:
         shell: bash
         run: |
           swift build -c release --product aemiformal
-          ls -lh /tmp/real-oleans/
+          ls -lh /tmp/real-oleans/ /tmp/real-oleans/lib/Init/
           time .build/release/aemiformal olean-inspect /tmp/real-oleans/AemiFormalSpec.olean --load --json
-          time .build/release/aemiformal olean-inspect /tmp/real-oleans/Prelude.olean --load --json
+          time .build/release/aemiformal olean-inspect /tmp/real-oleans/lib/Init/Prelude.olean --load --json
           # Full independent CIC type-check of all safe declarations in real Lean 4.21.0 Init/Prelude.olean
           # (sorryAx is explicitly excluded and always rejected by LeanChecker).
           mapfile -t AXIOM_ARGS < <(tr ' ' '\n' < /tmp/real-oleans/prelude-axioms.txt)
-          time .build/release/aemiformal lean-check /tmp/real-oleans/Prelude.olean --workers 4 "${AXIOM_ARGS[@]}" --json
+          time .build/release/aemiformal lean-check /tmp/real-oleans/lib/Init/Prelude.olean --workers 1 "${AXIOM_ARGS[@]}" --json
+          time .build/release/aemiformal lean-check /tmp/real-oleans/lib/Init/Prelude.olean --workers 4 "${AXIOM_ARGS[@]}" --json
+          # Multi-module .olean dependency loading test: Init/Core.olean importing Init/Prelude.olean
+          time .build/release/aemiformal olean-inspect /tmp/real-oleans/lib/Init/Core.olean --load --json
 
