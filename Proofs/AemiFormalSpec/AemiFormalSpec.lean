@@ -203,4 +203,22 @@ theorem maxDiameter_spec (current : Int64) (depth : Int64) :
   unfold maxDiameter_pre maxDiameter_post maxDiameter
   bv_decide
 
+/-- Precondition of `TarjanSCC.minLowLink(_:_:)`. -/
+def minLowLink_pre (a : Int64) (b : Int64) : Prop :=
+  (a ≥ 0) ∧ (b ≥ 0)
+
+/-- Postcondition of `TarjanSCC.minLowLink(_:_:)`. -/
+def minLowLink_post (a : Int64) (b : Int64) (result : Int64) : Prop :=
+  (result ≤ a) ∧ (result ≤ b) ∧ ((result = a) ∨ (result = b))
+
+/-- Executable Lean 4 model lifted from `TarjanSCC.minLowLink(_:_:)`. -/
+def minLowLink (a : Int64) (b : Int64) : Int64 :=
+  if (a ≤ b) then a else b
+
+/-- Kernel-checked functional specification theorem for `TarjanSCC.minLowLink(_:_:)`. -/
+theorem minLowLink_spec (a : Int64) (b : Int64) :
+    minLowLink_pre a b → minLowLink_post a b (minLowLink a b) := by
+  unfold minLowLink_pre minLowLink_post minLowLink
+  bv_decide
+
 end AemiFormalSpec

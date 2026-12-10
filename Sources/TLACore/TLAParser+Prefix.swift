@@ -27,6 +27,14 @@ extension TLAParser {
                 st.expectingValue = false
             case .lBracket:
                 try parseBracketPrefix(&st)
+            case .box:
+                _ = advance()
+                guard current.kind == .lBracket else {
+                    throw .parseError(range: current.range, message: "expected `[` after `[]`")
+                }
+                _ = advance()
+                st.ops.append(.sentinel)
+                st.containers.append(.boxActionBody)
             default:
                 try parseCompoundPrefix(&st)
         }

@@ -14,6 +14,7 @@
       "smt2:levelMax",
       "smt2:levelSucc",
       "smt2:maxDiameter",
+      "smt2:minLowLink",
       "smt2:nextProbeSlot",
       "smt2:searchMidpoint",
       "smt2:slotIndex"

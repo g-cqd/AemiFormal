@@ -10,7 +10,8 @@
     "LeanLevel.levelSucc(_:)|smt2:levelSucc" : "69a20da891374fcc56d0eb47cdf5481baa964382a328812806509503485894c9",
     "LineMap.clampOffset(_:count:)|smt2:clampOffset" : "ebdf8254e1dfcefba374f121fa2d4fff346063192dcbc649154b7d4dfeb1a63d",
     "LineMap.searchMidpoint(lo:hi:)|smt2:searchMidpoint" : "35799dd8a12ed51fdb6e2907cfe182dba53679e814e9bc2e04d51d97c86d1635",
-    "TLCChecker.maxDiameter(current:depth:)|smt2:maxDiameter" : "ab78898d97454b5bdda87e6d9d209c40c4370d902e7cb91d95af9915d238aaea"
+    "TLCChecker.maxDiameter(current:depth:)|smt2:maxDiameter" : "ab78898d97454b5bdda87e6d9d209c40c4370d902e7cb91d95af9915d238aaea",
+    "TarjanSCC.minLowLink(_:_:)|smt2:minLowLink" : "beeb78714bf7e720c1a79ad5a856076edb7b35414bce3d759ec129e12a637065"
   },
   "statements" : {
     "smt2:budgetRemaining" : "7a0b8a25d3cade5b3faf80c6335921252fe454948dc02031fdfa69bbfb14726b",
@@ -21,6 +22,7 @@
     "smt2:levelMax" : "8b7ac201829a1c8e0b5b28b0ab400f5d12837e3e6252de540b270496836cc6be",
     "smt2:levelSucc" : "543c45bc2c2312ef2c7934ce1c125b5daeda09e9c3dad6a97c1b710912b546a9",
     "smt2:maxDiameter" : "67a10cd6efffb832168a4fc226e9e900c243a6746f51f73acc58f92cb47f6563",
+    "smt2:minLowLink" : "759d39811c280ba5aef7373de9983fea57b65cf12bfab22e39ab029c77033c1b",
     "smt2:nextProbeSlot" : "87d0805a80c0d1d07c9074d874c7614bd17927ffd661edba26137b0a46d03f36",
     "smt2:searchMidpoint" : "d7aaaef989918e068350522ba42c24d91bd294373f9e6fdf28acb59bbaf38fad",
     "smt2:slotIndex" : "107a72097b9c89aec76900ed05cb99285f36c2d1606fdd7a3ea1dcb419dc40aa"

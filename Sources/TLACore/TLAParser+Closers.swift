@@ -11,7 +11,7 @@ extension TLAParser {
             case .set, .setFilterDomain, .setFilterPred, .tuple, .record, .call:
                 try closeCollection(container: container, expr: expr, &st)
             case .funcDomain, .funcBody, .funcSetDomain, .funcSetCodomain, .funcExceptKey, .funcExceptVal,
-                .funcApplyArg:
+                .funcApplyArg, .boxActionBody:
                 try closeFunctionForm(container: container, expr: expr, &st)
             case .quantifierDomain(let col, let isExists, let variable):
                 guard current.kind == .colon else {

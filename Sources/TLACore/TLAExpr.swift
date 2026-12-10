@@ -66,6 +66,8 @@ public enum TLAExpr: Hashable, Sendable {
     case ifThenElse(cond: Int, thenBranch: Int, elseBranch: Int)
     case letIn(name: String, value: Int, body: Int)
     case caseExpr([CaseArm])
+    /// Temporal box-action formula `[][action]_vars`.
+    case boxAction(action: Int, vars: String)
     case setLiteral([Int])
     case setFilter(variable: String, domain: Int, predicate: Int)
     case tupleLiteral([Int])

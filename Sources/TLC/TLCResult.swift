@@ -1,9 +1,11 @@
-/// The verdict, statistics, and shortest counterexample trace produced by ``TLCChecker``.
+/// The verdict, statistics, and counterexample trace produced by ``TLCChecker``.
 public struct TLCResult: Hashable, Sendable {
     public enum Verdict: Hashable, Sendable {
         case ok
         case invariantViolated(name: String, trace: [TLAState])
         case deadlock(trace: [TLAState])
+        /// Liveness property `<>P` violated: a reachable cycle exists where `P` never holds.
+        case livenessViolated(name: String, stem: [TLAState], cycle: [TLAState])
     }
 
     public let verdict: Verdict

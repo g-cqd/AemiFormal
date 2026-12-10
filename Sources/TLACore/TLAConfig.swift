@@ -4,22 +4,29 @@ public import FormalSupport
 ///
 /// Parses `INIT`, `NEXT`, `INVARIANT` / `INVARIANTS`, `CONSTANT` / `CONSTANTS`, and `CHECK_DEADLOCK`.
 public struct TLAConfig: Hashable, Sendable {
+    public var specName: String?
     public var initName: String?
     public var nextName: String?
     public var invariants: [String]
+    /// Temporal liveness or box-action properties (`PROPERTIES`).
+    public var properties: [String]
     public var constants: [String: String]
     public var checkDeadlock: Bool
 
     public init(
+        specName: String? = nil,
         initName: String? = nil,
         nextName: String? = nil,
         invariants: [String] = [],
+        properties: [String] = [],
         constants: [String: String] = [:],
         checkDeadlock: Bool = true
     ) {
+        self.specName = specName
         self.initName = initName
         self.nextName = nextName
         self.invariants = invariants
+        self.properties = properties
         self.constants = constants
         self.checkDeadlock = checkDeadlock
     }
@@ -40,9 +47,14 @@ public struct TLAConfig: Hashable, Sendable {
 
             switch parts[0] {
                 case "SPECIFICATION":
+                    guard parts.count >= 2 else {
+                        throw .configError(line: lineNo, message: "SPECIFICATION requires a name")
+                    }
+                    config.specName = parts[1]
                     section = .none
                 case "PROPERTY", "PROPERTIES":
                     section = .properties
+                    for name in parts.dropFirst() { config.properties.append(name) }
                 case "INIT":
                     guard parts.count >= 2 else { throw .configError(line: lineNo, message: "INIT requires a name") }
                     config.initName = parts[1]
@@ -70,7 +82,7 @@ public struct TLAConfig: Hashable, Sendable {
                         case .invariants:
                             config.invariants.append(parts[0])
                         case .properties:
-                            break
+                            config.properties.append(parts[0])
                         case .constants:
                             guard parts.count >= 3, parts[1] == "=" else {
                                 throw .configError(line: lineNo, message: "expected `Name = Value` under CONSTANTS")

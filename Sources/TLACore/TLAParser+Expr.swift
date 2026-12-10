@@ -29,6 +29,7 @@ extension TLAParser {
         case funcExceptKey(base: Int)
         case funcExceptVal(base: Int, key: Int)
         case funcApplyArg(base: Int)
+        case boxActionBody
         case call(name: String, args: [Int])
         case quantifierDomain(col: Int, isExists: Bool, variable: String)
         case quantifierBody(col: Int, isExists: Bool, variable: String, domain: Int)

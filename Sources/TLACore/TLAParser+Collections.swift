@@ -53,6 +53,17 @@ extension TLAParser {
                 _ = advance()
                 _ = st.ops.popLast()
                 st.values.append(try alloc(.funcApply(funcExpr: base, arg: expr)))
+            case .boxActionBody:
+                guard current.kind == .rBracket else {
+                    throw .parseError(range: current.range, message: "expected `]` in `[][Action]_vars`")
+                }
+                _ = advance()
+                guard case .identifier(let rawVars) = current.kind, rawVars.hasPrefix("_") else {
+                    throw .parseError(range: current.range, message: "expected `_vars` after `[][Action]`")
+                }
+                _ = advance()
+                _ = st.ops.popLast()
+                st.values.append(try alloc(.boxAction(action: expr, vars: String(rawVars.dropFirst()))))
             default:
                 break
         }

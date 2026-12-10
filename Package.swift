@@ -20,7 +20,8 @@ let package = Package(
         .library(name: "FormalSupport", targets: ["FormalSupport"]),
         .library(name: "LeanKernel", targets: ["LeanKernel"]),
         .library(name: "TLACore", targets: ["TLACore"]),
-        .library(name: "TLC", targets: ["TLC"])
+        .library(name: "TLC", targets: ["TLC"]),
+        .executable(name: "aemiformal", targets: ["aemiformal"])
     ],
     targets: [
         .target(
@@ -51,6 +52,11 @@ let package = Package(
             name: "TLC",
             dependencies: ["FormalSupport", "FormalKernels", "TLACore"],
             swiftSettings: kernelSettings
+        ),
+        .executableTarget(
+            name: "aemiformal",
+            dependencies: ["FormalSupport", "LeanKernel", "TLACore", "TLC"],
+            swiftSettings: strictSettings
         ),
         .testTarget(
             name: "AemiFormalTests",

@@ -98,11 +98,20 @@
     {
       "codeFingerprint" : "ab78898d97454b5bdda87e6d9d209c40c4370d902e7cb91d95af9915d238aaea",
       "declaration" : "TLCChecker.maxDiameter(current:depth:)",
-      "line" : 23,
+      "line" : 17,
       "path" : "Sources/TLC/TLCChecker.swift",
       "reference" : "smt2:maxDiameter",
       "role" : "realizes",
       "statementFingerprint" : "67a10cd6efffb832168a4fc226e9e900c243a6746f51f73acc58f92cb47f6563"
+    },
+    {
+      "codeFingerprint" : "beeb78714bf7e720c1a79ad5a856076edb7b35414bce3d759ec129e12a637065",
+      "declaration" : "TarjanSCC.minLowLink(_:_:)",
+      "line" : 13,
+      "path" : "Sources/TLC/TarjanSCC.swift",
+      "reference" : "smt2:minLowLink",
+      "role" : "realizes",
+      "statementFingerprint" : "759d39811c280ba5aef7373de9983fea57b65cf12bfab22e39ab029c77033c1b"
     }
   ],
   "findings" : [],
@@ -110,8 +119,8 @@
     {
       "mode" : "solver",
       "prover" : "smt2",
-      "solverChecksPassed" : 11,
-      "statementsChecked" : 32,
+      "solverChecksPassed" : 12,
+      "statementsChecked" : 35,
       "toolchain" : "z3"
     }
   ],
