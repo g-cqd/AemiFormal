@@ -1,0 +1,166 @@
+internal import FormalSupport
+
+extension TLAParser {
+    mutating func parsePrefixToken(_ st: inout ExprState) throws(TLAError) {
+        if current.kind == .and || current.kind == .or { _ = advance() }
+        switch current.kind {
+            case .keyword("TRUE"), .keyword("FALSE"), .integer, .string, .identifier:
+                try parseAtomicPrefix(&st)
+            case .not:
+                _ = advance()
+                st.ops.append(.unary(.not))
+            case .minus:
+                _ = advance()
+                st.ops.append(.unary(.negate))
+            case .keyword("DOMAIN"):
+                _ = advance()
+                st.ops.append(.unary(.domain))
+            case .keyword("UNCHANGED"):
+                _ = advance()
+                st.values.append(try parseUnchanged())
+                st.expectingValue = false
+            case .lBracket:
+                try parseBracketPrefix(&st)
+            default:
+                try parseCompoundPrefix(&st)
+        }
+    }
+
+    private mutating func parseBracketPrefix(_ st: inout ExprState) throws(TLAError) {
+        _ = advance()
+        if case .identifier(let v) = current.kind, peek(1).kind == .mem {
+            _ = advance()
+            _ = advance()
+            st.ops.append(.sentinel)
+            st.containers.append(.funcDomain(variable: v))
+            return
+        }
+        if case .identifier(let fnName) = current.kind, peek(1).kind == .keyword("EXCEPT") {
+            _ = advance()
+            _ = advance()
+            guard current.kind == .bang, peek(1).kind == .lBracket else {
+                throw .parseError(range: current.range, message: "expected `![key]` after EXCEPT")
+            }
+            _ = advance()
+            _ = advance()
+            st.ops.append(.sentinel)
+            st.containers.append(.funcExceptKey(base: try alloc(.ident(fnName))))
+            return
+        }
+        if case .identifier(let key) = current.kind, peek(1).kind == .mapsTo {
+            _ = advance()
+            _ = advance()
+            st.ops.append(.sentinel)
+            st.containers.append(.record(pairs: [], currentKey: key))
+            return
+        }
+        st.ops.append(.sentinel)
+        st.containers.append(.funcSetDomain)
+    }
+
+    private mutating func parseAtomicPrefix(_ st: inout ExprState) throws(TLAError) {
+        switch current.kind {
+            case .keyword("TRUE"):
+                _ = advance()
+                st.values.append(try alloc(.bool(true)))
+                st.expectingValue = false
+            case .keyword("FALSE"):
+                _ = advance()
+                st.values.append(try alloc(.bool(false)))
+                st.expectingValue = false
+            case .integer(let n):
+                _ = advance()
+                st.values.append(try alloc(.int(n)))
+                st.expectingValue = false
+            case .string(let s):
+                _ = advance()
+                st.values.append(try alloc(.string(s)))
+                st.expectingValue = false
+            case .identifier(let name):
+                _ = advance()
+                if current.kind == .prime {
+                    _ = advance()
+                    st.values.append(try alloc(.primed(name)))
+                    st.expectingValue = false
+                } else if current.kind == .lParen {
+                    _ = advance()
+                    if current.kind == .rParen {
+                        _ = advance()
+                        st.values.append(try alloc(.call(name, [])))
+                        st.expectingValue = false
+                    } else {
+                        st.ops.append(.sentinel)
+                        st.containers.append(.call(name: name, args: []))
+                    }
+                } else {
+                    st.values.append(try alloc(.ident(name)))
+                    st.expectingValue = false
+                }
+            default:
+                throw .parseError(range: current.range, message: "unexpected atomic token")
+        }
+    }
+
+    private mutating func parseCompoundPrefix(_ st: inout ExprState) throws(TLAError) {
+        switch current.kind {
+            case .keyword("Cardinality"):
+                _ = advance()
+                guard current.kind == .lParen else {
+                    throw .parseError(range: current.range, message: "expected `(` after Cardinality")
+                }
+                _ = advance()
+                st.ops.append(.sentinel)
+                st.containers.append(.cardinality)
+            case .keyword("IF"):
+                let col = column(of: current)
+                _ = advance()
+                st.ops.append(.sentinel)
+                st.containers.append(.ifCond(col: col))
+            case .exists, .forall:
+                let col = column(of: current)
+                let isExists = current.kind == .exists
+                _ = advance()
+                guard case .identifier(let variable) = current.kind else {
+                    throw .parseError(range: current.range, message: "expected bound variable")
+                }
+                _ = advance()
+                guard current.kind == .mem else {
+                    throw .parseError(range: current.range, message: "expected `\\in`")
+                }
+                _ = advance()
+                st.ops.append(.sentinel)
+                st.containers.append(.quantifierDomain(col: col, isExists: isExists, variable: variable))
+            case .lParen:
+                _ = advance()
+                st.ops.append(.sentinel)
+                st.containers.append(.paren)
+            case .lBrace:
+                _ = advance()
+                if current.kind == .rBrace {
+                    _ = advance()
+                    st.values.append(try alloc(.setLiteral([])))
+                    st.expectingValue = false
+                } else if case .identifier(let v) = current.kind, peek(1).kind == .mem {
+                    _ = advance()
+                    _ = advance()
+                    st.ops.append(.sentinel)
+                    st.containers.append(.setFilterDomain(variable: v))
+                } else {
+                    st.ops.append(.sentinel)
+                    st.containers.append(.set([]))
+                }
+            case .lAngle:
+                _ = advance()
+                if current.kind == .rAngle {
+                    _ = advance()
+                    st.values.append(try alloc(.tupleLiteral([])))
+                    st.expectingValue = false
+                } else {
+                    st.ops.append(.sentinel)
+                    st.containers.append(.tuple([]))
+                }
+            default:
+                throw .parseError(range: current.range, message: "expected expression, found `\(current.kind)`")
+        }
+    }
+}

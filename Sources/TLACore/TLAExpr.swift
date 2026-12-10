@@ -14,6 +14,7 @@ public enum TLAExpr: Hashable, Sendable {
         case not
         case negate
         case cardinality
+        case domain
     }
 
     public enum BinaryOp: Hashable, Sendable {
@@ -50,8 +51,13 @@ public enum TLAExpr: Hashable, Sendable {
     case binary(BinaryOp, Int, Int)
     case ifThenElse(cond: Int, thenBranch: Int, elseBranch: Int)
     case setLiteral([Int])
+    case setFilter(variable: String, domain: Int, predicate: Int)
     case tupleLiteral([Int])
     case recordLiteral([FieldEntry])
+    case funcLiteral(variable: String, domain: Int, body: Int)
+    case funcSet(domain: Int, codomain: Int)
+    case funcApply(funcExpr: Int, arg: Int)
+    case funcExcept(base: Int, key: Int, value: Int)
     case fieldAccess(Int, String)
     case unchanged([String])
     case call(String, [Int])

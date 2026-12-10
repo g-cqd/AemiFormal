@@ -5,14 +5,20 @@ public struct TLAParser: Sendable {
     var tokens: [TLAToken]
     var cursor: Int
     var exprs: [TLAExpr]
+    var lineMap: LineMap
     var budget: Budget
 
     public static func parse(_ source: String, budget: inout Budget) throws(TLAError) -> TLAModule {
         let tokens = try TLALexer.lex(source, budget: &budget)
-        var parser = TLAParser(tokens: tokens, cursor: 0, exprs: [], budget: budget)
+        let map = LineMap(text: source)
+        var parser = TLAParser(tokens: tokens, cursor: 0, exprs: [], lineMap: map, budget: budget)
         let module = try parser.parseModule()
         budget = parser.budget
         return module
+    }
+
+    func column(of token: TLAToken) -> Int {
+        lineMap.position(of: token.range.start).column
     }
 
     mutating func alloc(_ expr: TLAExpr) throws(TLAError) -> Int {

@@ -27,7 +27,7 @@ public struct TLAConfig: Hashable, Sendable {
     public static func parse(_ text: String, budget: inout Budget) throws(TLAError) -> TLAConfig {
         do { try budget.checkBytes(text.utf8.count, operation: "TLAConfig.parse") } catch { throw .limit(error) }
         var config = TLAConfig()
-        enum Section { case none, invariants, constants }
+        enum Section { case none, invariants, constants, properties }
         var section = Section.none
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
 
@@ -39,6 +39,10 @@ public struct TLAConfig: Hashable, Sendable {
             guard !parts.isEmpty else { continue }
 
             switch parts[0] {
+                case "SPECIFICATION":
+                    section = .none
+                case "PROPERTY", "PROPERTIES":
+                    section = .properties
                 case "INIT":
                     guard parts.count >= 2 else { throw .configError(line: lineNo, message: "INIT requires a name") }
                     config.initName = parts[1]
@@ -65,6 +69,8 @@ public struct TLAConfig: Hashable, Sendable {
                     switch section {
                         case .invariants:
                             config.invariants.append(parts[0])
+                        case .properties:
+                            break
                         case .constants:
                             guard parts.count >= 3, parts[1] == "=" else {
                                 throw .configError(line: lineNo, message: "expected `Name = Value` under CONSTANTS")

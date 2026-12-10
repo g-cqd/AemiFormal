@@ -7,21 +7,24 @@ public struct TLAEvaluator: Sendable {
         case eval(Int, [String: TLAValue])
         case unary(TLAExpr.UnaryOp)
         case binary(TLAExpr.BinaryOp)
-        case shortCircuitAnd(rhs: Int, [String: TLAValue])
-        case shortCircuitOr(rhs: Int, [String: TLAValue])
-        case shortCircuitImplies(rhs: Int, [String: TLAValue])
+        case shortCircuit(kind: TLAExpr.BinaryOp, rhs: Int, [String: TLAValue])
         case ifBranch(thenID: Int, elseID: Int, [String: TLAValue])
         case buildSet(Int)
         case buildTuple(Int)
         case buildRecord([String])
+        case buildFuncSet
+        case applyFunc
+        case applyExcept
         case field(String)
         case finishCall(TLAModule.Definition, [String: TLAValue])
-        case quantifierStart(QuantifierState)
-        case quantifierStep(QuantifierState, remaining: [TLAValue])
+        case iterStart(IterSpec)
+        case iterStep(IterSpec, current: TLAValue, remaining: [TLAValue], acc: [(TLAValue, TLAValue)])
     }
 
-    struct QuantifierState {
-        let isExists: Bool
+    enum IterMode { case exists, forall, setFilter, funcBuild }
+
+    struct IterSpec {
+        let mode: IterMode
         let variable: String
         let body: Int
         let env: [String: TLAValue]
@@ -29,11 +32,18 @@ public struct TLAEvaluator: Sendable {
 
     public let module: TLAModule
     public let constants: [String: TLAValue]
+    public let allowModelValues: Bool
     public var budget: Budget
 
-    public init(module: TLAModule, constants: [String: TLAValue] = [:], budget: Budget = Budget()) {
+    public init(
+        module: TLAModule,
+        constants: [String: TLAValue] = [:],
+        allowModelValues: Bool = false,
+        budget: Budget = Budget()
+    ) {
         self.module = module
         self.constants = constants
+        self.allowModelValues = allowModelValues
         self.budget = budget
     }
 
@@ -81,6 +91,8 @@ public struct TLAEvaluator: Sendable {
                     results.append(v)
                 } else if let def = module.definitions[name], def.parameters.isEmpty {
                     stack.append(.eval(def.body, env))
+                } else if allowModelValues {
+                    results.append(.string(name))
                 } else {
                     throw .evalError("unbound identifier `\(name)`")
                 }
@@ -93,55 +105,71 @@ public struct TLAEvaluator: Sendable {
                 stack.append(.unary(op))
                 stack.append(.eval(inner, env))
             case .binary(let op, let lhs, let rhs):
-                pushBinary(op: op, lhs: lhs, rhs: rhs, env: env, stack: &stack)
+                if op == .and || op == .or || op == .implies {
+                    stack.append(.shortCircuit(kind: op, rhs: rhs, env))
+                    stack.append(.eval(lhs, env))
+                } else {
+                    stack.append(.binary(op))
+                    stack.append(.eval(rhs, env))
+                    stack.append(.eval(lhs, env))
+                }
             case .ifThenElse(let cond, let thenB, let elseB):
                 stack.append(.ifBranch(thenID: thenB, elseID: elseB, env))
                 stack.append(.eval(cond, env))
-            case .setLiteral(let elems):
-                stack.append(.buildSet(elems.count))
-                for elem in elems.reversed() { stack.append(.eval(elem, env)) }
-            case .tupleLiteral(let elems):
-                stack.append(.buildTuple(elems.count))
-                for elem in elems.reversed() { stack.append(.eval(elem, env)) }
-            case .recordLiteral(let pairs):
-                stack.append(.buildRecord(pairs.map(\.key)))
-                for entry in pairs.reversed() { stack.append(.eval(entry.expr, env)) }
-            case .fieldAccess(let base, let field):
-                stack.append(.field(field))
-                stack.append(.eval(base, env))
             case .unchanged(let vars):
                 guard let next = nextState else { throw .evalError("UNCHANGED without next state") }
                 results.append(.bool(vars.allSatisfy { state[$0] != nil && state[$0] == next[$0] }))
+            default:
+                try stepEvalCompound(module.exprs[id], env: env, stack: &stack)
+        }
+    }
+
+    private func stepEvalCompound(_ expr: TLAExpr, env: [String: TLAValue], stack: inout [EvalFrame]) throws(TLAError) {
+        switch expr {
+            case .setLiteral(let elems):
+                stack.append(.buildSet(elems.count))
+                for e in elems.reversed() { stack.append(.eval(e, env)) }
+            case .tupleLiteral(let elems):
+                stack.append(.buildTuple(elems.count))
+                for e in elems.reversed() { stack.append(.eval(e, env)) }
+            case .recordLiteral(let pairs):
+                stack.append(.buildRecord(pairs.map(\.key)))
+                for p in pairs.reversed() { stack.append(.eval(p.expr, env)) }
+            case .funcSet(let dom, let cod):
+                stack.append(.buildFuncSet)
+                stack.append(.eval(cod, env))
+                stack.append(.eval(dom, env))
+            case .funcApply(let fn, let arg):
+                stack.append(.applyFunc)
+                stack.append(.eval(arg, env))
+                stack.append(.eval(fn, env))
+            case .funcExcept(let base, let key, let val):
+                stack.append(.applyExcept)
+                stack.append(.eval(val, env))
+                stack.append(.eval(key, env))
+                stack.append(.eval(base, env))
+            case .fieldAccess(let base, let field):
+                stack.append(.field(field))
+                stack.append(.eval(base, env))
             case .call(let name, let args):
                 guard let def = module.definitions[name], def.parameters.count == args.count else {
                     throw .evalError("unknown operator `\(name)`")
                 }
                 stack.append(.finishCall(def, env))
-                for arg in args.reversed() { stack.append(.eval(arg, env)) }
+                for a in args.reversed() { stack.append(.eval(a, env)) }
             case .exists(let v, let dom, let body):
-                stack.append(.quantifierStart(QuantifierState(isExists: true, variable: v, body: body, env: env)))
+                stack.append(.iterStart(IterSpec(mode: .exists, variable: v, body: body, env: env)))
                 stack.append(.eval(dom, env))
             case .forall(let v, let dom, let body):
-                stack.append(.quantifierStart(QuantifierState(isExists: false, variable: v, body: body, env: env)))
+                stack.append(.iterStart(IterSpec(mode: .forall, variable: v, body: body, env: env)))
                 stack.append(.eval(dom, env))
-        }
-    }
-
-    private func pushBinary(op: TLAExpr.BinaryOp, lhs: Int, rhs: Int, env: [String: TLAValue], stack: inout [EvalFrame])
-    {
-        if op == .and {
-            stack.append(.shortCircuitAnd(rhs: rhs, env))
-            stack.append(.eval(lhs, env))
-        } else if op == .or {
-            stack.append(.shortCircuitOr(rhs: rhs, env))
-            stack.append(.eval(lhs, env))
-        } else if op == .implies {
-            stack.append(.shortCircuitImplies(rhs: rhs, env))
-            stack.append(.eval(lhs, env))
-        } else {
-            stack.append(.binary(op))
-            stack.append(.eval(rhs, env))
-            stack.append(.eval(lhs, env))
+            case .setFilter(let v, let dom, let pred):
+                stack.append(.iterStart(IterSpec(mode: .setFilter, variable: v, body: pred, env: env)))
+                stack.append(.eval(dom, env))
+            case .funcLiteral(let v, let dom, let body):
+                stack.append(.iterStart(IterSpec(mode: .funcBuild, variable: v, body: body, env: env)))
+                stack.append(.eval(dom, env))
+            default: break
         }
     }
 
@@ -160,81 +188,48 @@ public struct TLAEvaluator: Sendable {
                     throw .evalError("stack underflow")
                 }
                 results.append(try applyBinary(op, lhs, rhs))
-            case .shortCircuitAnd(let rhs, let env):
-                guard case .bool(let b) = results.popLast() else { throw .evalError("`/\\` expects Bool") }
-                if !b { results.append(.bool(false)) } else { stack.append(.eval(rhs, env)) }
-            case .shortCircuitOr(let rhs, let env):
-                guard case .bool(let b) = results.popLast() else { throw .evalError("`\\/` expects Bool") }
-                if b { results.append(.bool(true)) } else { stack.append(.eval(rhs, env)) }
-            case .shortCircuitImplies(let rhs, let env):
-                guard case .bool(let b) = results.popLast() else { throw .evalError("`=>` expects Bool") }
-                if !b { results.append(.bool(true)) } else { stack.append(.eval(rhs, env)) }
+            case .shortCircuit(let kind, let rhs, let env):
+                guard case .bool(let b) = results.popLast() else { throw .evalError("boolean operator expects Bool") }
+                if (kind == .and && !b) || (kind == .or && b) || (kind == .implies && !b) {
+                    results.append(.bool(kind != .and))
+                } else {
+                    stack.append(.eval(rhs, env))
+                }
             case .ifBranch(let thenID, let elseID, let env):
                 guard case .bool(let cond) = results.popLast() else { throw .evalError("IF expects Bool") }
                 stack.append(.eval(cond ? thenID : elseID, env))
-            case .buildSet(let count):
-                results.append(.makeSet(try popValues(count, from: &results)))
-            case .buildTuple(let count):
-                results.append(.tuple(try popValues(count, from: &results)))
+            case .buildSet(let count): results.append(.makeSet(try popValues(count, from: &results)))
+            case .buildTuple(let count): results.append(.tuple(try popValues(count, from: &results)))
             case .buildRecord(let keys):
                 results.append(.makeRecord(Array(zip(keys, try popValues(keys.count, from: &results)))))
-            case .field(let name):
-                guard case .record(let fields) = results.popLast(), let f = fields.first(where: { $0.key == name })
-                else {
-                    throw .evalError("missing record field `.\(name)`")
+            case .buildFuncSet:
+                guard case .set(let cod) = results.popLast(), case .set(let dom) = results.popLast() else {
+                    throw .evalError("`[D -> C]` requires sets")
                 }
-                results.append(f.value)
+                results.append(.funcSet(domain: dom, codomain: cod))
+            case .applyFunc:
+                guard let arg = results.popLast(), let fn = results.popLast() else {
+                    throw .evalError("stack underflow")
+                }
+                results.append(try applyFuncLookup(base: fn, key: arg))
+            case .applyExcept:
+                guard let val = results.popLast(), let key = results.popLast(), let base = results.popLast() else {
+                    throw .evalError("stack underflow")
+                }
+                results.append(try applyFuncExcept(base: base, key: key, value: val))
+            case .field(let name):
+                guard let base = results.popLast() else { throw .evalError("stack underflow") }
+                results.append(try applyFuncLookup(base: base, key: .string(name)))
             case .finishCall(let def, let outerEnv):
                 var callEnv = outerEnv
                 for (p, v) in zip(def.parameters, try popValues(def.parameters.count, from: &results)) {
                     callEnv[p] = v
                 }
                 stack.append(.eval(def.body, callEnv))
-            case .quantifierStart(let q):
-                try startQuantifier(q, stack: &stack, results: &results)
-            case .quantifierStep(let q, let remaining):
-                try advanceQuantifier(q, remaining: remaining, stack: &stack, results: &results)
+            case .iterStart(let spec): try startIter(spec, stack: &stack, results: &results)
+            case .iterStep(let spec, let cur, let rem, let acc):
+                try advanceIter(spec, current: cur, remaining: rem, acc: acc, stack: &stack, results: &results)
         }
-    }
-
-    private func startQuantifier(_ q: QuantifierState, stack: inout [EvalFrame], results: inout [TLAValue])
-        throws(TLAError)
-    {
-        guard case .set(var domain) = results.popLast() else { throw .evalError("quantifier domain must be a set") }
-        guard !domain.isEmpty else {
-            results.append(.bool(!q.isExists))
-            return
-        }
-        var nextEnv = q.env
-        nextEnv[q.variable] = domain.removeFirst()
-        stack.append(.quantifierStep(q, remaining: domain))
-        stack.append(.eval(q.body, nextEnv))
-    }
-
-    private func advanceQuantifier(
-        _ q: QuantifierState,
-        remaining: [TLAValue],
-        stack: inout [EvalFrame],
-        results: inout [TLAValue]
-    ) throws(TLAError) {
-        guard case .bool(let satisfied) = results.popLast() else { throw .evalError("quantifier body must be Bool") }
-        if q.isExists && satisfied {
-            results.append(.bool(true))
-            return
-        }
-        if !q.isExists && !satisfied {
-            results.append(.bool(false))
-            return
-        }
-        var rest = remaining
-        guard !rest.isEmpty else {
-            results.append(.bool(!q.isExists))
-            return
-        }
-        var nextEnv = q.env
-        nextEnv[q.variable] = rest.removeFirst()
-        stack.append(.quantifierStep(q, remaining: rest))
-        stack.append(.eval(q.body, nextEnv))
     }
 
     private func popValues(_ count: Int, from stack: inout [TLAValue]) throws(TLAError) -> [TLAValue] {

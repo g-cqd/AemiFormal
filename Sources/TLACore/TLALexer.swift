@@ -5,7 +5,8 @@ public import FormalSupport
 public enum TLALexer {
     private static let keywords: Set<String> = [
         "MODULE", "EXTENDS", "VARIABLES", "VARIABLE", "CONSTANTS", "CONSTANT",
-        "IF", "THEN", "ELSE", "LET", "IN", "UNCHANGED", "TRUE", "FALSE", "Cardinality"
+        "IF", "THEN", "ELSE", "LET", "IN", "UNCHANGED", "TRUE", "FALSE",
+        "Cardinality", "EXCEPT", "DOMAIN"
     ]
 
     public static func lex(_ source: String, budget: inout Budget) throws(TLAError) -> [TLAToken] {
@@ -156,6 +157,7 @@ public enum TLALexer {
             case (0x3D, 0x3D): .define
             case (0x2F, 0x5C): .and
             case (0x3D, 0x3E): .implies
+            case (0x2D, 0x3E): .arrow
             case (0x2F, 0x3D): .neq
             case (0x3C, 0x3D): .le
             case (0x3E, 0x3D): .ge
@@ -187,6 +189,7 @@ public enum TLALexer {
             case 0x2C: .comma
             case 0x3A: .colon
             case 0x2E: .dot
+            case 0x21: .bang
             default: nil
         }
     }

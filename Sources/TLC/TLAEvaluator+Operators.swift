@@ -11,8 +11,58 @@ extension TLAEvaluator {
                 return .int(-n)
             case (.cardinality, .set(let elems)):
                 return .int(elems.count)
+            case (.domain, .function(let entries)):
+                return .makeSet(entries.map(\.key))
+            case (.domain, .record(let fields)):
+                return .makeSet(fields.map { .string($0.key) })
+            case (.domain, .tuple(let elems)):
+                return .set(elems.isEmpty ? [] : (1 ... elems.count).map { .int($0) })
             default:
                 throw .evalError("type error in unary operator")
+        }
+    }
+
+    func applyFuncLookup(base: TLAValue, key: TLAValue) throws(TLAError) -> TLAValue {
+        switch base {
+            case .function(let entries):
+                guard let hit = entries.first(where: { $0.key == key }) else {
+                    throw .evalError("key `\(key)` not in function domain")
+                }
+                return hit.value
+            case .record(let fields):
+                guard case .string(let name) = key, let hit = fields.first(where: { $0.key == name }) else {
+                    throw .evalError("field `\(key)` not in record")
+                }
+                return hit.value
+            case .tuple(let elems):
+                guard case .int(let idx) = key, idx >= 1, idx <= elems.count else {
+                    throw .evalError("tuple index `\(key)` out of bounds 1..\(elems.count)")
+                }
+                return elems[idx - 1]
+            default:
+                throw .evalError("cannot apply `\(base)` as a function")
+        }
+    }
+
+    func applyFuncExcept(base: TLAValue, key: TLAValue, value: TLAValue) throws(TLAError) -> TLAValue {
+        switch base {
+            case .function(let entries):
+                var pairs = entries.map { ($0.key, $0.value) }
+                guard let idx = pairs.firstIndex(where: { $0.0 == key }) else {
+                    throw .evalError("EXCEPT key `\(key)` not in function domain")
+                }
+                pairs[idx] = (key, value)
+                return .makeFunction(pairs)
+            case .record(let fields):
+                guard case .string(let name) = key else { throw .evalError("record EXCEPT requires string key") }
+                var pairs = fields.map { ($0.key, $0.value) }
+                guard let idx = pairs.firstIndex(where: { $0.0 == name }) else {
+                    throw .evalError("EXCEPT field `\(name)` not in record")
+                }
+                pairs[idx] = (name, value)
+                return .makeRecord(pairs)
+            default:
+                throw .evalError("EXCEPT requires a function or record")
         }
     }
 
@@ -29,11 +79,9 @@ extension TLAEvaluator {
                 }
                 return try applyIntBinary(op, a, b)
             case .mem:
-                guard case .set(let elems) = rhs else { throw .evalError("`\\in` expects set on RHS") }
-                return .bool(elems.contains(lhs))
+                return .bool(try isMember(lhs, of: rhs))
             case .notMem:
-                guard case .set(let elems) = rhs else { throw .evalError("`\\notin` expects set on RHS") }
-                return .bool(!elems.contains(lhs))
+                return .bool(try !isMember(lhs, of: rhs))
             case .subseteq:
                 guard case .set(let a) = lhs, case .set(let b) = rhs else {
                     throw .evalError("`\\subseteq` expects sets")
@@ -55,6 +103,21 @@ extension TLAEvaluator {
                 return .makeSet(a.filter { !setB.contains($0) })
             default:
                 throw .evalError("unexpected binary operator")
+        }
+    }
+
+    private func isMember(_ elem: TLAValue, of setVal: TLAValue) throws(TLAError) -> Bool {
+        switch setVal {
+            case .set(let elems):
+                return elems.contains(elem)
+            case .funcSet(let domain, let codomain):
+                guard case .function(let entries) = elem else { return false }
+                let domSet = Set(domain)
+                let codSet = Set(codomain)
+                guard entries.count == domSet.count else { return false }
+                return entries.allSatisfy { domSet.contains($0.key) && codSet.contains($0.value) }
+            default:
+                throw .evalError("`\\in` expects a set or function space on RHS")
         }
     }
 

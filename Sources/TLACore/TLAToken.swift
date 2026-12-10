@@ -48,6 +48,8 @@ public struct TLAToken: Hashable, Sendable {
         case colon
         case dot
         case mapsTo
+        case arrow
+        case bang
         case eof
     }
 

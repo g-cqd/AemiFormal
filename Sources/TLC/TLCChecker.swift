@@ -130,7 +130,7 @@ public enum TLCChecker {
         for (name, rawExpr) in raw {
             let cfgMod = try TLAParser.parse("---- MODULE _Cfg ----\n_V == \(rawExpr)\n====", budget: &budget)
             if let def = cfgMod.definitions["_V"] {
-                var eval = TLAEvaluator(module: cfgMod, constants: [:], budget: budget)
+                var eval = TLAEvaluator(module: cfgMod, constants: [:], allowModelValues: true, budget: budget)
                 constants[name] = try eval.eval(def.body, state: [:])
                 budget = eval.budget
             }

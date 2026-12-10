@@ -4,22 +4,22 @@ extension TLAParser {
     mutating func closeContainer(expr: Int, _ st: inout ExprState) throws(TLAError) -> Int? {
         guard let container = st.containers.popLast() else { return expr }
         switch container {
-            case .root:
-                return expr
-            case .paren, .cardinality:
-                try closeGrouped(container: container, expr: expr, &st)
-            case .ifCond, .ifThen, .ifElse:
-                try closeIf(container: container, expr: expr, &st)
-            case .set, .tuple, .record, .call:
+            case .root: return expr
+            case .paren, .cardinality: try closeGrouped(container: container, expr: expr, &st)
+            case .ifCond, .ifThen, .ifElse: try closeIf(container: container, expr: expr, &st)
+            case .set, .setFilterDomain, .setFilterPred, .tuple, .record, .call:
                 try closeCollection(container: container, expr: expr, &st)
-            case .quantifierDomain(let isExists, let variable):
+            case .funcDomain, .funcBody, .funcSetDomain, .funcSetCodomain, .funcExceptKey, .funcExceptVal,
+                .funcApplyArg:
+                try closeFunctionForm(container: container, expr: expr, &st)
+            case .quantifierDomain(let col, let isExists, let variable):
                 guard current.kind == .colon else {
                     throw .parseError(range: current.range, message: "expected `:` after domain")
                 }
                 _ = advance()
-                st.containers.append(.quantifierBody(isExists: isExists, variable: variable, domain: expr))
+                st.containers.append(.quantifierBody(col: col, isExists: isExists, variable: variable, domain: expr))
                 st.expectingValue = true
-            case .quantifierBody(let isExists, let variable, let domain):
+            case .quantifierBody(_, let isExists, let variable, let domain):
                 _ = st.ops.popLast()
                 let node: TLAExpr =
                     isExists
@@ -43,25 +43,79 @@ extension TLAParser {
 
     private mutating func closeIf(container: ExprContainer, expr: Int, _ st: inout ExprState) throws(TLAError) {
         switch container {
-            case .ifCond:
+            case .ifCond(let col):
                 guard current.kind == .keyword("THEN") else {
                     throw .parseError(range: current.range, message: "expected `THEN`")
                 }
                 _ = advance()
-                st.containers.append(.ifThen(cond: expr))
+                st.containers.append(.ifThen(col: col, cond: expr))
                 st.expectingValue = true
-            case .ifThen(let cond):
+            case .ifThen(let col, let cond):
                 guard current.kind == .keyword("ELSE") else {
                     throw .parseError(range: current.range, message: "expected `ELSE`")
                 }
                 _ = advance()
-                st.containers.append(.ifElse(cond: cond, thenExpr: expr))
+                st.containers.append(.ifElse(col: col, cond: cond, thenExpr: expr))
                 st.expectingValue = true
-            case .ifElse(let cond, let thenExpr):
+            case .ifElse(_, let cond, let thenExpr):
                 _ = st.ops.popLast()
                 st.values.append(try alloc(.ifThenElse(cond: cond, thenBranch: thenExpr, elseBranch: expr)))
-            default:
-                break
+            default: break
+        }
+    }
+
+    private mutating func closeFunctionForm(container: ExprContainer, expr: Int, _ st: inout ExprState) throws(TLAError)
+    {
+        switch container {
+            case .funcDomain(let variable):
+                guard current.kind == .mapsTo else {
+                    throw .parseError(range: current.range, message: "expected `|->`")
+                }
+                _ = advance()
+                st.containers.append(.funcBody(variable: variable, domain: expr))
+                st.expectingValue = true
+            case .funcBody(let variable, let domain):
+                guard current.kind == .rBracket else {
+                    throw .parseError(range: current.range, message: "expected `]`")
+                }
+                _ = advance()
+                _ = st.ops.popLast()
+                st.values.append(try alloc(.funcLiteral(variable: variable, domain: domain, body: expr)))
+            case .funcSetDomain:
+                guard current.kind == .arrow else { throw .parseError(range: current.range, message: "expected `->`") }
+                _ = advance()
+                st.containers.append(.funcSetCodomain(domain: expr))
+                st.expectingValue = true
+            case .funcSetCodomain(let domain):
+                guard current.kind == .rBracket else {
+                    throw .parseError(range: current.range, message: "expected `]`")
+                }
+                _ = advance()
+                _ = st.ops.popLast()
+                st.values.append(try alloc(.funcSet(domain: domain, codomain: expr)))
+            case .funcExceptKey(let base):
+                guard current.kind == .rBracket, peek(1).kind == .eq else {
+                    throw .parseError(range: current.range, message: "expected `] =` in EXCEPT")
+                }
+                _ = advance()
+                _ = advance()
+                st.containers.append(.funcExceptVal(base: base, key: expr))
+                st.expectingValue = true
+            case .funcExceptVal(let base, let key):
+                guard current.kind == .rBracket else {
+                    throw .parseError(range: current.range, message: "expected `]` after EXCEPT")
+                }
+                _ = advance()
+                _ = st.ops.popLast()
+                st.values.append(try alloc(.funcExcept(base: base, key: key, value: expr)))
+            case .funcApplyArg(let base):
+                guard current.kind == .rBracket else {
+                    throw .parseError(range: current.range, message: "expected `]` in function application")
+                }
+                _ = advance()
+                _ = st.ops.popLast()
+                st.values.append(try alloc(.funcApply(funcExpr: base, arg: expr)))
+            default: break
         }
     }
 
@@ -80,6 +134,18 @@ extension TLAParser {
                 } else {
                     throw .parseError(range: current.range, message: "expected `,` or `}`")
                 }
+            case .setFilterDomain(let variable):
+                guard current.kind == .colon else {
+                    throw .parseError(range: current.range, message: "expected `:` in set comprehension")
+                }
+                _ = advance()
+                st.containers.append(.setFilterPred(variable: variable, domain: expr))
+                st.expectingValue = true
+            case .setFilterPred(let variable, let domain):
+                guard current.kind == .rBrace else { throw .parseError(range: current.range, message: "expected `}`") }
+                _ = advance()
+                _ = st.ops.popLast()
+                st.values.append(try alloc(.setFilter(variable: variable, domain: domain, predicate: expr)))
             case .tuple(var elems):
                 elems.append(expr)
                 if current.kind == .comma {
@@ -127,8 +193,7 @@ extension TLAParser {
                 } else {
                     throw .parseError(range: current.range, message: "expected `,` or `]`")
                 }
-            default:
-                break
+            default: break
         }
     }
 
@@ -167,33 +232,5 @@ extension TLAParser {
             }
         }
         return false
-    }
-
-    static func binaryOperator(for kind: TLAToken.Kind) -> (TLAExpr.BinaryOp, Int)? {
-        switch kind {
-            case .iff: (.iff, 1)
-            case .implies: (.implies, 2)
-            case .or: (.or, 3)
-            case .and: (.and, 4)
-            case .eq: (.eq, 5)
-            case .neq: (.neq, 5)
-            case .lt: (.lt, 5)
-            case .le: (.le, 5)
-            case .gt: (.gt, 5)
-            case .ge: (.ge, 5)
-            case .mem: (.mem, 5)
-            case .notMem: (.notMem, 5)
-            case .subseteq: (.subseteq, 5)
-            case .union: (.union, 6)
-            case .intersect: (.intersect, 6)
-            case .setMinus: (.setMinus, 6)
-            case .dotDot: (.range, 7)
-            case .plus: (.add, 8)
-            case .minus: (.sub, 8)
-            case .star: (.mul, 9)
-            case .div: (.div, 9)
-            case .mod: (.mod, 9)
-            default: nil
-        }
     }
 }

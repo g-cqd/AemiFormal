@@ -156,4 +156,132 @@ struct TLCCheckerTests {
             _ = try TLCChecker.check(module: infMod, config: infConf, budget: &smallBudget)
         }
     }
+
+    @Test
+    func `TLCChecker model-checks real CredentialRefresh protocol with functions, EXCEPT, and set comprehensions`()
+        throws
+    {
+        let spec = """
+            ---- MODULE CredentialRefresh ----
+            EXTENDS Naturals, FiniteSets
+            CONSTANTS Runs, MaxLogins, MaySaveFail
+            VARIABLES stored, spent, next, lock, pc, cur, logins, fresh
+
+            Init ==
+                /\\ stored = 1
+                /\\ spent = {}
+                /\\ next = 2
+                /\\ lock = "free"
+                /\\ pc = [r \\in Runs |-> "start"]
+                /\\ cur = [r \\in Runs |-> 0]
+                /\\ logins = 1
+                /\\ fresh = [r \\in Runs |-> 0]
+
+            Lock(r) ==
+                /\\ pc[r] = "start"
+                /\\ stored # 0
+                /\\ lock = "free"
+                /\\ lock' = r
+                /\\ pc' = [pc EXCEPT ![r] = "locked"]
+                /\\ UNCHANGED <<stored, spent, next, cur, logins, fresh>>
+
+            Reload(r) ==
+                /\\ pc[r] = "locked"
+                /\\ IF stored = 0
+                    THEN /\\ pc' = [pc EXCEPT ![r] = "done"] /\\ lock' = "free" /\\ cur' = cur
+                    ELSE /\\ pc' = [pc EXCEPT ![r] = "loaded"] /\\ cur' = [cur EXCEPT ![r] = stored] /\\ lock' = lock
+                /\\ UNCHANGED <<stored, spent, next, logins, fresh>>
+
+            Refresh(r) ==
+                /\\ pc[r] = "loaded"
+                /\\ IF cur[r] \\in spent
+                    THEN /\\ pc' = [pc EXCEPT ![r] = "refused"] /\\ UNCHANGED <<spent, next, fresh>>
+                    ELSE /\\ spent' = spent \\cup {cur[r]}
+                         /\\ fresh' = [fresh EXCEPT ![r] = next]
+                         /\\ next' = next + 1
+                         /\\ pc' = [pc EXCEPT ![r] = "refreshed"]
+                /\\ UNCHANGED <<stored, lock, cur, logins>>
+
+            Save(r) ==
+                /\\ pc[r] = "refreshed"
+                /\\ IF stored = cur[r] THEN stored' = fresh[r] ELSE stored' = stored
+                /\\ pc' = [pc EXCEPT ![r] = "saved"]
+                /\\ UNCHANGED <<spent, next, lock, cur, logins, fresh>>
+
+            SaveFails(r) ==
+                /\\ MaySaveFail
+                /\\ pc[r] = "refreshed"
+                /\\ pc' = [pc EXCEPT ![r] = "storageError"]
+                /\\ UNCHANGED <<stored, spent, next, lock, cur, logins, fresh>>
+
+            Release(r) ==
+                /\\ pc[r] \\in {"saved", "refused", "storageError"}
+                /\\ lock = r
+                /\\ lock' = "free"
+                /\\ pc' = [pc EXCEPT ![r] = "done"]
+                /\\ UNCHANGED <<stored, spent, next, cur, logins, fresh>>
+
+            Logout ==
+                /\\ stored # 0
+                /\\ stored' = 0
+                /\\ UNCHANGED <<spent, next, lock, pc, cur, logins, fresh>>
+
+            Login ==
+                /\\ logins < MaxLogins
+                /\\ stored' = next
+                /\\ next' = next + 1
+                /\\ logins' = logins + 1
+                /\\ UNCHANGED <<spent, lock, pc, cur, fresh>>
+
+            Next ==
+                \\/ \\E r \\in Runs : Lock(r) \\/ Reload(r) \\/ Refresh(r) \\/ Save(r) \\/ SaveFails(r) \\/ Release(r)
+                \\/ Logout \\/ Login
+
+            TypeOK ==
+                /\\ lock \\in Runs \\cup {"free"}
+                /\\ pc \\in [Runs -> {"start", "locked", "loaded", "refreshed", "saved", "refused", "storageError", "done"}]
+                /\\ stored \\in 0..next
+                /\\ spent \\subseteq 1..next
+
+            StoredTokenUsable == (\\A r \\in Runs : pc[r] # "refreshed") => (stored # 0 => stored \\notin spent)
+            OneRefresher == Cardinality({r \\in Runs : pc[r] \\in {"locked", "loaded", "refreshed", "saved", "refused", "storageError"}}) <= 1
+            NoDoubleSpend == \\A r \\in Runs : pc[r] # "refused"
+            ====
+            """
+        let safeCfg = """
+            INIT Init
+            NEXT Next
+            CHECK_DEADLOCK FALSE
+            CONSTANTS
+                Runs = {r1, r2}
+                MaxLogins = 2
+                MaySaveFail = FALSE
+            INVARIANTS
+                TypeOK
+                StoredTokenUsable
+                OneRefresher
+                NoDoubleSpend
+            """
+        var safeBudget = Budget(maxSteps: 5_000_000, maxStates: 50_000)
+        let module = try TLAParser.parse(spec, budget: &safeBudget)
+        let cfg = try TLAConfig.parse(safeCfg, budget: &safeBudget)
+        let safeResult = try TLCChecker.check(module: module, config: cfg, budget: &safeBudget)
+        #expect(safeResult.verdict == .ok)
+        #expect(safeResult.distinctStates > 100)
+
+        // With `MaySaveFail = TRUE`, a dropped save leaves a spent token in storage -> violates `StoredTokenUsable`!
+        let failCfg = safeCfg.replacing("MaySaveFail = FALSE", with: "MaySaveFail = TRUE")
+        var failBudget = Budget(maxSteps: 5_000_000, maxStates: 50_000)
+        let failResult = try TLCChecker.check(
+            module: module,
+            config: try TLAConfig.parse(failCfg, budget: &failBudget),
+            budget: &failBudget
+        )
+        if case .invariantViolated(let name, let trace) = failResult.verdict {
+            #expect(name == "StoredTokenUsable")
+            #expect(trace.count >= 5)
+        } else {
+            Issue.record("expected StoredTokenUsable violation when MaySaveFail = TRUE, got \(failResult.verdict)")
+        }
+    }
 }

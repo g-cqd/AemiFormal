@@ -10,15 +10,24 @@ extension TLAParser {
     enum ExprContainer {
         case root
         case paren
-        case ifCond
-        case ifThen(cond: Int)
-        case ifElse(cond: Int, thenExpr: Int)
+        case ifCond(col: Int)
+        case ifThen(col: Int, cond: Int)
+        case ifElse(col: Int, cond: Int, thenExpr: Int)
         case set([Int])
+        case setFilterDomain(variable: String)
+        case setFilterPred(variable: String, domain: Int)
         case tuple([Int])
         case record(pairs: [TLAExpr.FieldEntry], currentKey: String)
+        case funcDomain(variable: String)
+        case funcBody(variable: String, domain: Int)
+        case funcSetDomain
+        case funcSetCodomain(domain: Int)
+        case funcExceptKey(base: Int)
+        case funcExceptVal(base: Int, key: Int)
+        case funcApplyArg(base: Int)
         case call(name: String, args: [Int])
-        case quantifierDomain(isExists: Bool, variable: String)
-        case quantifierBody(isExists: Bool, variable: String, domain: Int)
+        case quantifierDomain(col: Int, isExists: Bool, variable: String)
+        case quantifierBody(col: Int, isExists: Bool, variable: String, domain: Int)
         case cardinality
     }
 
@@ -42,21 +51,21 @@ extension TLAParser {
                 try parsePrefixToken(&st)
                 continue
             }
-            if current.kind == .dot {
-                _ = advance()
-                guard case .identifier(let field) = current.kind, let base = st.values.popLast() else {
-                    throw .parseError(range: current.range, message: "expected field name after `.`")
-                }
-                _ = advance()
-                st.values.append(try alloc(.fieldAccess(base, field)))
-                continue
-            }
+            if try handlePostfix(&st) { continue }
             if st.containers.count == 1, isNextDefinitionStart() {
                 try reduceOps(minPrec: 0, &st)
                 guard let out = st.values.popLast() else {
                     throw .parseError(range: current.range, message: "empty expression")
                 }
                 return out
+            }
+            if shouldOutdentClose(st.containers.last) {
+                try reduceOps(minPrec: 0, &st)
+                guard let expr = st.values.popLast() else {
+                    throw .parseError(range: current.range, message: "missing expression")
+                }
+                if let finished = try closeContainer(expr: expr, &st) { return finished }
+                continue
             }
             if let (binOp, prec) = Self.binaryOperator(for: current.kind) {
                 _ = advance()
@@ -73,11 +82,40 @@ extension TLAParser {
         }
     }
 
+    private func shouldOutdentClose(_ top: ExprContainer?) -> Bool {
+        guard current.kind == .and || current.kind == .or else { return false }
+        let curCol = column(of: current)
+        switch top {
+            case .ifElse(let col, _, _): return curCol <= col
+            case .quantifierBody(let col, _, _, _): return curCol <= col
+            default: return false
+        }
+    }
+
+    private mutating func handlePostfix(_ st: inout ExprState) throws(TLAError) -> Bool {
+        if current.kind == .dot {
+            _ = advance()
+            guard case .identifier(let field) = current.kind, let base = st.values.popLast() else {
+                throw .parseError(range: current.range, message: "expected field name after `.`")
+            }
+            _ = advance()
+            st.values.append(try alloc(.fieldAccess(base, field)))
+            return true
+        }
+        if current.kind == .lBracket, let base = st.values.popLast() {
+            _ = advance()
+            st.ops.append(.sentinel)
+            st.containers.append(.funcApplyArg(base: base))
+            st.expectingValue = true
+            return true
+        }
+        return false
+    }
+
     private mutating func reduceOps(minPrec: Int, _ st: inout ExprState) throws(TLAError) {
         while let top = st.ops.last {
             switch top {
-                case .sentinel:
-                    return
+                case .sentinel: return
                 case .unary(let u):
                     st.ops.removeLast()
                     guard let val = st.values.popLast() else {
@@ -95,134 +133,31 @@ extension TLAParser {
         }
     }
 
-    private mutating func parsePrefixToken(_ st: inout ExprState) throws(TLAError) {
-        if current.kind == .and || current.kind == .or { _ = advance() }
-        switch current.kind {
-            case .keyword("TRUE"), .keyword("FALSE"), .integer, .string, .identifier:
-                try parseAtomicPrefix(&st)
-            case .not:
-                _ = advance()
-                st.ops.append(.unary(.not))
-            case .minus:
-                _ = advance()
-                st.ops.append(.unary(.negate))
-            case .keyword("UNCHANGED"):
-                _ = advance()
-                st.values.append(try parseUnchanged())
-                st.expectingValue = false
-            default:
-                try parseCompoundPrefix(&st)
-        }
-    }
-
-    private mutating func parseAtomicPrefix(_ st: inout ExprState) throws(TLAError) {
-        switch current.kind {
-            case .keyword("TRUE"):
-                _ = advance()
-                st.values.append(try alloc(.bool(true)))
-                st.expectingValue = false
-            case .keyword("FALSE"):
-                _ = advance()
-                st.values.append(try alloc(.bool(false)))
-                st.expectingValue = false
-            case .integer(let n):
-                _ = advance()
-                st.values.append(try alloc(.int(n)))
-                st.expectingValue = false
-            case .string(let s):
-                _ = advance()
-                st.values.append(try alloc(.string(s)))
-                st.expectingValue = false
-            case .identifier(let name):
-                _ = advance()
-                if current.kind == .prime {
-                    _ = advance()
-                    st.values.append(try alloc(.primed(name)))
-                    st.expectingValue = false
-                } else if current.kind == .lParen {
-                    _ = advance()
-                    if current.kind == .rParen {
-                        _ = advance()
-                        st.values.append(try alloc(.call(name, [])))
-                        st.expectingValue = false
-                    } else {
-                        st.ops.append(.sentinel)
-                        st.containers.append(.call(name: name, args: []))
-                    }
-                } else {
-                    st.values.append(try alloc(.ident(name)))
-                    st.expectingValue = false
-                }
-            default:
-                throw .parseError(range: current.range, message: "unexpected atomic token")
-        }
-    }
-
-    private mutating func parseCompoundPrefix(_ st: inout ExprState) throws(TLAError) {
-        switch current.kind {
-            case .keyword("Cardinality"):
-                _ = advance()
-                guard current.kind == .lParen else {
-                    throw .parseError(range: current.range, message: "expected `(` after Cardinality")
-                }
-                _ = advance()
-                st.ops.append(.sentinel)
-                st.containers.append(.cardinality)
-            case .keyword("IF"):
-                _ = advance()
-                st.ops.append(.sentinel)
-                st.containers.append(.ifCond)
-            case .exists, .forall:
-                let isExists = current.kind == .exists
-                _ = advance()
-                guard case .identifier(let variable) = current.kind else {
-                    throw .parseError(range: current.range, message: "expected bound variable")
-                }
-                _ = advance()
-                guard current.kind == .mem else {
-                    throw .parseError(range: current.range, message: "expected `\\in` in quantifier")
-                }
-                _ = advance()
-                st.ops.append(.sentinel)
-                st.containers.append(.quantifierDomain(isExists: isExists, variable: variable))
-            case .lParen:
-                _ = advance()
-                st.ops.append(.sentinel)
-                st.containers.append(.paren)
-            case .lBrace:
-                _ = advance()
-                if current.kind == .rBrace {
-                    _ = advance()
-                    st.values.append(try alloc(.setLiteral([])))
-                    st.expectingValue = false
-                } else {
-                    st.ops.append(.sentinel)
-                    st.containers.append(.set([]))
-                }
-            case .lAngle:
-                _ = advance()
-                if current.kind == .rAngle {
-                    _ = advance()
-                    st.values.append(try alloc(.tupleLiteral([])))
-                    st.expectingValue = false
-                } else {
-                    st.ops.append(.sentinel)
-                    st.containers.append(.tuple([]))
-                }
-            case .lBracket:
-                _ = advance()
-                guard case .identifier(let key) = current.kind else {
-                    throw .parseError(range: current.range, message: "expected record field")
-                }
-                _ = advance()
-                guard current.kind == .mapsTo else {
-                    throw .parseError(range: current.range, message: "expected `|->`")
-                }
-                _ = advance()
-                st.ops.append(.sentinel)
-                st.containers.append(.record(pairs: [], currentKey: key))
-            default:
-                throw .parseError(range: current.range, message: "expected expression, found `\(current.kind)`")
+    static func binaryOperator(for kind: TLAToken.Kind) -> (TLAExpr.BinaryOp, Int)? {
+        switch kind {
+            case .iff: (.iff, 1)
+            case .implies: (.implies, 2)
+            case .or: (.or, 3)
+            case .and: (.and, 4)
+            case .eq: (.eq, 5)
+            case .neq: (.neq, 5)
+            case .lt: (.lt, 5)
+            case .le: (.le, 5)
+            case .gt: (.gt, 5)
+            case .ge: (.ge, 5)
+            case .mem: (.mem, 5)
+            case .notMem: (.notMem, 5)
+            case .subseteq: (.subseteq, 5)
+            case .union: (.union, 6)
+            case .intersect: (.intersect, 6)
+            case .setMinus: (.setMinus, 6)
+            case .dotDot: (.range, 7)
+            case .plus: (.add, 8)
+            case .minus: (.sub, 8)
+            case .star: (.mul, 9)
+            case .div: (.div, 9)
+            case .mod: (.mod, 9)
+            default: nil
         }
     }
 }
