@@ -175,6 +175,16 @@ def workerSliceEnd_pre (start : Int64) (chunk : Int64) (total : Int64) : Prop :=
 def workerSliceEnd_post (start : Int64) (chunk : Int64) (total : Int64) (result : Int64) : Prop :=
   (result ≥ start) ∧ (result ≤ total)
 
+/-- Executable Lean 4 model lifted from `LeanChecker.workerSliceEnd(start:chunk:total:)`. -/
+def workerSliceEnd (start : Int64) (chunk : Int64) (total : Int64) : Int64 :=
+  let raw := (start + chunk); (if (raw < total) then raw else total)
+
+/-- Kernel-checked functional specification theorem for `LeanChecker.workerSliceEnd(start:chunk:total:)`. -/
+theorem workerSliceEnd_spec (start : Int64) (chunk : Int64) (total : Int64) :
+    workerSliceEnd_pre start chunk total → workerSliceEnd_post start chunk total (workerSliceEnd start chunk total) := by
+  unfold workerSliceEnd_pre workerSliceEnd_post workerSliceEnd
+  bv_decide
+
 /-- Precondition of `LeanExportParser.asciiDigitValue(_:)`. -/
 def asciiDigitValue_pre (byte : UInt8) : Prop :=
   (byte ≥ 48) ∧ (byte ≤ 57)

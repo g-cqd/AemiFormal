@@ -26,6 +26,8 @@ struct AemiFormalCLI {
                 await runTLC(args: rest)
             case "lean-check":
                 await runLeanCheck(args: rest)
+            case "olean-inspect":
+                runOLeanInspect(args: rest)
             case "-h", "--help", "help":
                 printUsage()
                 exit(0)

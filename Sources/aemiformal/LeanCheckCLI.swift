@@ -116,4 +116,41 @@ extension AemiFormalCLI {
         opts.filePath = positional[0]
         return opts
     }
+
+    static func runOLeanInspect(args: [String]) {
+        var positional: [String] = []
+        var jsonOutput = false
+        for arg in args {
+            if arg == "--json" { jsonOutput = true } else { positional.append(arg) }
+        }
+        guard positional.count == 1 else {
+            fail("usage: aemiformal olean-inspect <file.olean> [--json]", code: 64)
+        }
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: positional[0])) else {
+            fail("cannot read olean file \(positional[0])", code: 66)
+        }
+        do {
+            var budget = Budget(maxSteps: 50_000_000, maxDepth: 2048, maxBytes: 1024 * 1024 * 1024)
+            let reader = try LeanOLeanReader(bytes: [UInt8](data), budget: &budget)
+            let summary = try reader.inspectModule(budget: &budget)
+            if jsonOutput {
+                print(
+                    "{\"status\":\"ok\",\"leanVersion\":\"\(summary.header.leanVersion)\",\"gitHash\":\"\(summary.header.gitHash)\",\"usesGMP\":\(summary.header.usesGMP),\"imports\":\(summary.imports.count),\"constNames\":\(summary.constNames.count),\"constants\":\(summary.constantCount),\"extraConstNames\":\(summary.extraConstCount)}"
+                )
+            } else {
+                print(
+                    "aemiformal olean-inspect: Lean \(summary.header.leanVersion) (\(summary.header.gitHash.prefix(12))), \(summary.imports.count) import(s), \(summary.constNames.count) constant(s)"
+                )
+            }
+            exit(0)
+        } catch {
+            if jsonOutput {
+                let escaped = "\(error)".replacing("\"", with: "\\\"")
+                print("{\"status\":\"failed\",\"error\":\"\(escaped)\"}")
+            } else {
+                fputs("aemiformal olean-inspect: failed: \(error)\n", stderr)
+            }
+            exit(1)
+        }
+    }
 }
