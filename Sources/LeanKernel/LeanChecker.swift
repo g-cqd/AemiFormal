@@ -25,6 +25,7 @@ public struct LeanChecker: Sendable {
         case finishLam(name: String, domain: Int, info: LeanExpr.BinderInfo, fvarID: Int)
         case finishForall
         case finishProj(typeName: String, fieldIndex: Int, structExpr: Int)
+        case checkPropField(typeName: String, fieldIndex: Int)
         case checkArg(expectedDomain: Int, bodyExpr: Int, argExpr: Int)
         case checkLetVal(expectedType: Int, bodyExpr: Int)
     }
@@ -175,14 +176,28 @@ public struct LeanChecker: Sendable {
                 )
             case .finishProj(let typeName, let fieldIndex, let structExpr):
                 guard let structType = results.popLast() else { throw .invalidIndex(kind: "infer-stack", index: 0) }
-                results.append(
-                    try inferProjType(
-                        typeName: typeName,
-                        fieldIndex: fieldIndex,
-                        structExpr: structExpr,
-                        structType: structType
-                    )
+                let projInfo = try resolveProjField(
+                    typeName: typeName,
+                    fieldIndex: fieldIndex,
+                    structExpr: structExpr,
+                    structType: structType
                 )
+                results.append(projInfo.fieldDomain)
+                for (idx, fieldToCheck) in projInfo.requiredPropFields.enumerated() {
+                    stack.append(.checkPropField(typeName: typeName, fieldIndex: idx))
+                    stack.append(.infer(fieldToCheck))
+                }
+            case .checkPropField(let typeName, let fieldIndex):
+                guard let fieldSortRaw = results.popLast() else { throw .invalidIndex(kind: "infer-stack", index: 0) }
+                let fieldSort = try whnf(fieldSortRaw)
+                guard case .sort(let fieldLvl) = try env.expr(fieldSort),
+                    try env.isLevelEquiv(fieldLvl, 0, budget: &budget)
+                else {
+                    throw .typeMismatch(
+                        declaration: "proj",
+                        detail: "cannot project non-Prop field `\(typeName).\(fieldIndex)` from a Prop structure"
+                    )
+                }
             case .finishForall:
                 guard let bodySort = results.popLast(), let domSort = results.popLast() else {
                     throw .invalidIndex(kind: "infer-stack", index: 0)

@@ -1,42 +1,29 @@
 internal import FormalSupport
 
 extension LeanChecker {
-    /// Kernel `Nat` binary/unary reductions (Lean 4 `reduce_nat` extension): reduces in `O(1)` when
-    /// arguments evaluate to `.litNat`, falling back to normal unfolding for symbolic `Nat` terms.
-    mutating func reduceNatPrimitive(name: String, reversedArgs: [Int]) throws(LeanError) -> (expr: Int, consumed: Int)?
-    {
-        if name == "Nat.succ", let raw = reversedArgs.last {
-            let arg = try whnf(raw)
-            if let n = try asNatLiteral(arg) {
-                return (try env.internExpr(.litNat(n.succ()), budget: &budget), 1)
-            }
-            return nil
-        }
-        guard reversedArgs.count >= 2 else { return nil }
-        let isBinaryNat =
-            name == "Nat.add" || name == "Nat.sub" || name == "Nat.mul" || name == "Nat.div" || name == "Nat.mod"
+    /// Returns `true` for binary `Nat` kernel primitives supported in `O(1)` by `whnf`.
+    static func isBinaryNatOp(_ name: String) -> Bool {
+        name == "Nat.add" || name == "Nat.sub" || name == "Nat.mul" || name == "Nat.div" || name == "Nat.mod"
             || name == "Nat.beq" || name == "Nat.ble"
-        guard isBinaryNat else { return nil }
+    }
 
-        let lhsArg = try whnf(reversedArgs[reversedArgs.count - 1])
-        let rhsArg = try whnf(reversedArgs[reversedArgs.count - 2])
-        guard let a = try asNatLiteral(lhsArg), let b = try asNatLiteral(rhsArg) else { return nil }
-
+    /// Evaluates a binary `Nat` kernel primitive on already-reduced `BigNat` operands (strictly non-recursive).
+    mutating func evalBinaryNatOp(_ name: String, lhs a: BigNat, rhs b: BigNat) throws(LeanError) -> Int? {
         switch name {
             case "Nat.add":
-                return (try env.internExpr(.litNat(a.add(b)), budget: &budget), 2)
+                return try env.internExpr(.litNat(a.add(b)), budget: &budget)
             case "Nat.sub":
-                return (try env.internExpr(.litNat(a.sub(b)), budget: &budget), 2)
+                return try env.internExpr(.litNat(a.sub(b)), budget: &budget)
             case "Nat.mul":
-                return (try env.internExpr(.litNat(a.mul(b)), budget: &budget), 2)
+                return try env.internExpr(.litNat(a.mul(b)), budget: &budget)
             case "Nat.div":
-                return (try env.internExpr(.litNat(a.divMod(b).quotient), budget: &budget), 2)
+                return try env.internExpr(.litNat(a.divMod(b).quotient), budget: &budget)
             case "Nat.mod":
-                return (try env.internExpr(.litNat(a.divMod(b).remainder), budget: &budget), 2)
+                return try env.internExpr(.litNat(a.divMod(b).remainder), budget: &budget)
             case "Nat.beq":
-                return (try boolConst(a == b), 2)
+                return try boolConst(a == b)
             case "Nat.ble":
-                return (try boolConst(a <= b), 2)
+                return try boolConst(a <= b)
             default:
                 return nil
         }
@@ -71,34 +58,22 @@ extension LeanChecker {
         return try env.internExpr(.app(fn: forwardArgs[3], arg: mkArgs[2]), budget: &budget)
     }
 
-    /// K-recursor reduction (`k: true`, e.g. `Eq.rec`): reduces even on abstract proofs when the
-    /// major premise's inferred type equates the constructor's indices (`a ≡ b`).
-    mutating func applyKRule(
+    /// Non-recursive K-recursor reduction (`k: true`, e.g. `Eq.rec`) on direct syntactic proof terms
+    /// whose major premise has a directly known type with matching parameter/index arguments.
+    mutating func applyKRuleDirect(
         _ rec: LeanDeclaration.RecursorInfo,
         levels: [Int],
         forwardArgs: [Int],
         majorExpr: Int
     ) throws(LeanError) -> Int? {
         guard rec.isK, rec.rules.count == 1, let ruleRHS = rec.rules.values.first else { return nil }
-        guard case .inductive(let indInfo) = env.declarations[rec.inductiveName],
-            indInfo.constructors.count == 1,
-            let ctorName = indInfo.constructors.first,
-            case .constructor(let ctorInfo) = env.declarations[ctorName],
-            ctorInfo.numFields == 0
-        else { return nil }
-
-        let majorType = try whnf(try inferType(majorExpr))
+        guard case .fvar(_, _, let majorType) = try env.expr(majorExpr) else { return nil }
         let (typeHead, typeArgs) = try collectAppSpine(majorType)
-        guard case .const(let headName, let indLevels) = try env.expr(typeHead), headName == rec.inductiveName else {
-            return nil
-        }
-        // Build the constructor applied to the inductive's parameters and verify its type matches `majorType`.
-        var ctorApp = try env.internExpr(.const(name: ctorName, levels: indLevels), budget: &budget)
-        for paramArg in typeArgs.prefix(rec.numParams) {
-            ctorApp = try env.internExpr(.app(fn: ctorApp, arg: paramArg), budget: &budget)
-        }
-        let ctorType = try inferType(ctorApp)
-        guard try isDefEq(ctorType, majorType) else { return nil }
+        guard case .const(let headName, _) = try env.expr(typeHead),
+            headName == rec.inductiveName,
+            rec.numParams == 2, rec.numIndices == 1, typeArgs.count == 3,
+            typeArgs[1] == typeArgs[2]
+        else { return nil }
 
         var result = try instantiateDecl(ruleRHS, params: rec.levelParams, levels: levels)
         let prefixCount = rec.numParams + rec.numMotives + rec.numMinors

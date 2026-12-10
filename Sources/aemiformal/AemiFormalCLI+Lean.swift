@@ -59,7 +59,7 @@ extension AemiFormalCLI {
                 let escaped = "\(error)".replacing("\"", with: "\\\"")
                 print("{\"status\":\"failed\",\"error\":\"\(escaped)\"}")
             } else {
-                fputs("aemiformal lean-check: failed: \(error)\n", stderr)
+                writeStderr("aemiformal lean-check: failed: \(error)\n")
             }
             exit(1)
         }
@@ -148,7 +148,7 @@ extension AemiFormalCLI {
                 let escaped = "\(error)".replacing("\"", with: "\\\"")
                 print("{\"status\":\"failed\",\"error\":\"\(escaped)\"}")
             } else {
-                fputs("aemiformal olean-inspect: failed: \(error)\n", stderr)
+                writeStderr("aemiformal olean-inspect: failed: \(error)\n")
             }
             exit(1)
         }

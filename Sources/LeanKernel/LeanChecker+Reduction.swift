@@ -5,11 +5,14 @@ extension LeanChecker {
         case proj(typeName: String, fieldIndex: Int, savedArgs: [Int])
         case recursor(info: LeanDeclaration.RecursorInfo, levels: [Int], forwardArgs: [Int], majorIdx: Int)
         case quotLift(levels: [Int], forwardArgs: [Int])
+        case natSucc(savedArgs: [Int])
+        case natBinLhs(name: String, rhs: Int, savedArgs: [Int])
+        case natBinRhs(name: String, lhsRaw: Int, lhsVal: BigNat, savedArgs: [Int])
     }
 
     /// Iteratively reduces `exprID` to weak head normal form: β, ζ, δ, structure projection, `Nat`/`Quot.lift`, and ι-reduction.
     ///
-    /// Strictly non-recursive (uses an explicit continuation stack for projection targets and recursor major premises).
+    /// Strictly non-recursive (uses an explicit continuation stack for projection targets, `Nat` operands, and recursors).
     public mutating func whnf(_ exprID: Int) throws(LeanError) -> Int {
         if let cached = whnfCache[exprID] { return cached }
         let reduced = try whnfUncached(exprID)
@@ -47,33 +50,8 @@ extension LeanChecker {
                     current = structExpr
                     continue
                 case .const(let name, let lvls):
-                    if name == "Quot.lift", args.count >= 6 {
-                        let forward = Array(args.reversed())
-                        conts.append(.quotLift(levels: lvls, forwardArgs: forward))
-                        args = []
-                        current = forward[5]
+                    if try stepConstWhnf(name: name, levels: lvls, current: &current, args: &args, conts: &conts) {
                         continue
-                    }
-                    if let natReduced = try reduceNatPrimitive(name: name, reversedArgs: args) {
-                        args.removeLast(natReduced.consumed)
-                        current = natReduced.expr
-                        continue
-                    }
-                    if case .definition(_, let params, _, let value) = env.declarations[name],
-                        params.count == lvls.count
-                    {
-                        current = try instantiateDecl(value, params: params, levels: lvls)
-                        continue
-                    }
-                    if case .recursor(let info) = env.declarations[name] {
-                        let majorIdx = info.numParams + info.numMotives + info.numMinors + info.numIndices
-                        if args.count > majorIdx {
-                            let forward = Array(args.reversed())
-                            conts.append(.recursor(info: info, levels: lvls, forwardArgs: forward, majorIdx: majorIdx))
-                            args = []
-                            current = forward[majorIdx]
-                            continue
-                        }
                     }
                 case .bvar, .fvar, .sort, .forallE, .litNat, .litStr:
                     break
@@ -84,6 +62,51 @@ extension LeanChecker {
             current = next.current
             args = next.args
         }
+    }
+
+    private mutating func stepConstWhnf(
+        name: String,
+        levels: [Int],
+        current: inout Int,
+        args: inout [Int],
+        conts: inout [WhnfCont]
+    ) throws(LeanError) -> Bool {
+        if name == "Quot.lift", args.count >= 6 {
+            let forward = Array(args.reversed())
+            conts.append(.quotLift(levels: levels, forwardArgs: forward))
+            args = []
+            current = forward[5]
+            return true
+        }
+        if name == "Nat.succ", let arg = args.popLast() {
+            conts.append(.natSucc(savedArgs: args))
+            args = []
+            current = arg
+            return true
+        }
+        if Self.isBinaryNatOp(name), args.count >= 2 {
+            let lhs = args.removeLast()
+            let rhs = args.removeLast()
+            conts.append(.natBinLhs(name: name, rhs: rhs, savedArgs: args))
+            args = []
+            current = lhs
+            return true
+        }
+        if case .definition(_, let params, _, let value) = env.declarations[name], params.count == levels.count {
+            current = try instantiateDecl(value, params: params, levels: levels)
+            return true
+        }
+        if case .recursor(let info) = env.declarations[name] {
+            let majorIdx = info.numParams + info.numMotives + info.numMinors + info.numIndices
+            if args.count > majorIdx {
+                let forward = Array(args.reversed())
+                conts.append(.recursor(info: info, levels: levels, forwardArgs: forward, majorIdx: majorIdx))
+                args = []
+                current = forward[majorIdx]
+                return true
+            }
+        }
+        return false
     }
 
     private mutating func unwindWhnfConts(
@@ -122,9 +145,48 @@ extension LeanChecker {
                     rebuiltArgs[5] = headNormal
                     let headConst = try env.internExpr(.const(name: "Quot.lift", levels: levels), budget: &budget)
                     headNormal = try rebuildApp(head: headConst, reversedArgs: Array(rebuiltArgs.reversed()))
+                case .natSucc(let savedArgs):
+                    if let n = try asNatLiteral(headNormal) {
+                        return (try env.internExpr(.litNat(n.succ()), budget: &budget), savedArgs)
+                    }
+                    let succConst = try env.internExpr(.const(name: "Nat.succ", levels: []), budget: &budget)
+                    headNormal = try rebuildApp(head: succConst, reversedArgs: savedArgs + [headNormal])
+                case .natBinLhs(let name, let rhs, let savedArgs):
+                    if let lhsVal = try asNatLiteral(headNormal) {
+                        conts.append(.natBinRhs(name: name, lhsRaw: headNormal, lhsVal: lhsVal, savedArgs: savedArgs))
+                        return (rhs, [])
+                    }
+                    if let unfolded = try unfoldNatDef(name: name, lhs: headNormal, rhs: rhs, savedArgs: savedArgs) {
+                        return unfolded
+                    }
+                    let opConst = try env.internExpr(.const(name: name, levels: []), budget: &budget)
+                    headNormal = try rebuildApp(head: opConst, reversedArgs: savedArgs + [rhs, headNormal])
+                case .natBinRhs(let name, let lhsRaw, let lhsVal, let savedArgs):
+                    if let rhsVal = try asNatLiteral(headNormal),
+                        let evaluated = try evalBinaryNatOp(name, lhs: lhsVal, rhs: rhsVal)
+                    {
+                        return (evaluated, savedArgs)
+                    }
+                    if let unfolded = try unfoldNatDef(name: name, lhs: lhsRaw, rhs: headNormal, savedArgs: savedArgs) {
+                        return unfolded
+                    }
+                    let opConst = try env.internExpr(.const(name: name, levels: []), budget: &budget)
+                    headNormal = try rebuildApp(head: opConst, reversedArgs: savedArgs + [headNormal, lhsRaw])
             }
         }
         return nil
+    }
+
+    private mutating func unfoldNatDef(
+        name: String,
+        lhs: Int,
+        rhs: Int,
+        savedArgs: [Int]
+    ) throws(LeanError) -> (current: Int, args: [Int])? {
+        guard case .definition(_, let params, _, let value) = env.declarations[name], params.isEmpty else {
+            return nil
+        }
+        return (value, savedArgs + [rhs, lhs])
     }
 
     mutating func instantiateDecl(_ exprID: Int, params: [String], levels: [Int]) throws(LeanError) -> Int {
@@ -160,7 +222,7 @@ extension LeanChecker {
         reducedMajor: Int
     ) throws(LeanError) -> Int? {
         if rec.isK,
-            let kReduced = try applyKRule(rec, levels: levels, forwardArgs: forwardArgs, majorExpr: reducedMajor)
+            let kReduced = try applyKRuleDirect(rec, levels: levels, forwardArgs: forwardArgs, majorExpr: reducedMajor)
         {
             return kReduced
         }

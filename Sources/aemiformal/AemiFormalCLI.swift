@@ -32,7 +32,7 @@ struct AemiFormalCLI {
                 printUsage()
                 exit(0)
             default:
-                fputs("aemiformal: unknown subcommand `\(subcommand)`\n", stderr)
+                writeStderr("aemiformal: unknown subcommand `\(subcommand)`\n")
                 printUsage()
                 exit(64)
         }
@@ -148,19 +148,24 @@ struct AemiFormalCLI {
         }
     }
 
+    static func writeStderr(_ message: String) {
+        FileHandle.standardError.write(Data(message.utf8))
+    }
+
     private static func printUsage() {
-        fputs(
+        writeStderr(
             """
             usage:
-              aemiformal tlc <spec.tla> <spec.cfg> [--workers N] [--max-states N] [--json]
-              aemiformal lean-check <export.txt> [--allow-axiom NAME] [--json]
-            """,
-            stderr
+              aemiformal tlc <spec.tla> <spec.cfg> [--workers N] [--max-states N] [--no-deadlock] [--json]
+              aemiformal lean-check <export> [--workers N] [--allow-axiom NAME] [--json]
+              aemiformal olean-inspect <file.olean> [--json]
+
+            """
         )
     }
 
     static func fail(_ message: String, code: Int32) -> Never {
-        fputs("aemiformal: \(message)\n", stderr)
+        writeStderr("aemiformal: \(message)\n")
         exit(code)
     }
 }

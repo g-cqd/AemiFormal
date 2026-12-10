@@ -31,6 +31,18 @@ public enum ByteScanner {
 
     /// Computes 0-based byte offsets of every line start in a borrowed `Span<UInt8>` (always starting with `0`).
     public static func lineStarts(in bytes: Span<UInt8>, mode: ScanMode = .simd) -> [Int] {
+        lineStartsSpan(bytes, mode: mode)
+    }
+
+    /// Computes 0-based byte offsets of every line start in `bytes`.
+    public static func lineStarts(in bytes: [UInt8], mode: ScanMode = .simd) -> [Int] {
+        // SAFETY: `buf` is valid for the closure; `buf.span` is `~Escapable` and back-deployed to macOS 10.14.4+.
+        bytes.withUnsafeBufferPointer { buf in
+            lineStartsSpan(unsafe buf.span, mode: mode)
+        }
+    }
+
+    private static func lineStartsSpan(_ bytes: Span<UInt8>, mode: ScanMode) -> [Int] {
         guard !bytes.isEmpty else { return [0] }
         let totalNewlines = bytes.withUnsafeBufferPointer { buf in
             // SAFETY: Passing `nil` output buffer with capacity 0 counts newlines without writing.
@@ -55,14 +67,6 @@ public enum ByteScanner {
         return starts
     }
 
-    /// Computes 0-based byte offsets of every line start in `bytes`.
-    public static func lineStarts(in bytes: [UInt8], mode: ScanMode = .simd) -> [Int] {
-        // SAFETY: `buf` is valid for the closure; `buf.span` is `~Escapable` and back-deployed to macOS 10.14.4+.
-        bytes.withUnsafeBufferPointer { buf in
-            lineStarts(in: unsafe buf.span, mode: mode)
-        }
-    }
-
     /// Advances past whitespace or identifier bytes starting at `start` in a borrowed `Span<UInt8>`.
     public static func scan(
         _ kind: SpanKind,
@@ -70,16 +74,7 @@ public enum ByteScanner {
         from start: Int,
         mode: ScanMode = .simd
     ) -> Int {
-        guard start >= 0, start < bytes.count else { return min(max(0, start), bytes.count) }
-        return bytes.withUnsafeBufferPointer { buf in
-            // SAFETY: `buf.baseAddress` is valid for `buf.count` bytes and `start < buf.count`.
-            switch (kind, mode) {
-                case (.whitespace, .simd): Int(unsafe af_skip_ws(buf.baseAddress, buf.count, start))
-                case (.whitespace, .scalar): Int(unsafe af_skip_ws_scalar(buf.baseAddress, buf.count, start))
-                case (.identifier, .simd): Int(unsafe af_scan_ident(buf.baseAddress, buf.count, start))
-                case (.identifier, .scalar): Int(unsafe af_scan_ident_scalar(buf.baseAddress, buf.count, start))
-            }
-        }
+        scanSpan(kind, in: bytes, from: start, mode: mode)
     }
 
     /// Advances past whitespace or identifier bytes starting at `start` in `bytes`.
@@ -91,7 +86,20 @@ public enum ByteScanner {
     ) -> Int {
         // SAFETY: `buf` is valid for the closure; `buf.span` is `~Escapable`.
         bytes.withUnsafeBufferPointer { buf in
-            scan(kind, in: unsafe buf.span, from: start, mode: mode)
+            scanSpan(kind, in: unsafe buf.span, from: start, mode: mode)
+        }
+    }
+
+    private static func scanSpan(_ kind: SpanKind, in bytes: Span<UInt8>, from start: Int, mode: ScanMode) -> Int {
+        guard start >= 0, start < bytes.count else { return min(max(0, start), bytes.count) }
+        return bytes.withUnsafeBufferPointer { buf in
+            // SAFETY: `buf.baseAddress` is valid for `buf.count` bytes and `start < buf.count`.
+            switch (kind, mode) {
+                case (.whitespace, .simd): Int(unsafe af_skip_ws(buf.baseAddress, buf.count, start))
+                case (.whitespace, .scalar): Int(unsafe af_skip_ws_scalar(buf.baseAddress, buf.count, start))
+                case (.identifier, .simd): Int(unsafe af_scan_ident(buf.baseAddress, buf.count, start))
+                case (.identifier, .scalar): Int(unsafe af_scan_ident_scalar(buf.baseAddress, buf.count, start))
+            }
         }
     }
 
