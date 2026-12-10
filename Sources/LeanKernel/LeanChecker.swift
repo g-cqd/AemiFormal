@@ -45,6 +45,7 @@ public struct LeanChecker: Sendable {
             guard let decl = env.declarations[name] else {
                 throw .unknownConstant(name)
             }
+            let checkpoint = env.scratchCheckpoint()
             let typeOfType = try inferType(decl.type)
             let whnfSort = try whnf(typeOfType)
             guard case .sort = try env.expr(whnfSort) else {
@@ -61,6 +62,7 @@ public struct LeanChecker: Sendable {
                     throw .disallowedAxiom(declaration: name, axiom: axiom)
                 }
             }
+            env.restoreScratch(checkpoint)
         }
         return Report(checkedDeclarations: env.declarationOrder.count, axiomsByDeclaration: axiomsMap)
     }

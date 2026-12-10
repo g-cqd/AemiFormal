@@ -20,3 +20,9 @@ gets them from the toolchain; a hot path written against them needs no `UnsafeBu
 
 Dependencies with a lower floor are fine. Linux cannot be exercised on the development machine here, so a Linux claim rests on CI having run, and
 there is no remote yet (roadmap 0002 records the first run).
+
+## Addendum (2026-12-10): macOS 15 + Linux via `UnsafeBufferPointer.span`
+
+`Span<Element>` and `UnsafeBufferPointer.span` are back-deployed to macOS 10.14.4+ in Swift 6.2+; only `Array.span` requires macOS 26.
+Lowering `Package.swift` to `.macOS(.v15)` while bridging `[UInt8]` through `bytes.withUnsafeBufferPointer { unsafe ...($0.span) }` keeps zero-copy
+`Span<UInt8>` hot paths intact and lets macOS 15+ family packages (`fcheck`, `AnalyzerKit`, `litmus`) depend on `AemiFormal` directly.

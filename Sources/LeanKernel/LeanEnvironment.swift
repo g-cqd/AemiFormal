@@ -44,9 +44,37 @@ public struct LeanEnvironment: Sendable {
         return id
     }
 
+    /// Snapshot of arena counts for reclaiming transient checker scratch nodes after verifying a declaration.
+    public struct ScratchCheckpoint: Sendable {
+        let exprCount: Int
+        let levelCount: Int
+    }
+
+    public func scratchCheckpoint() -> ScratchCheckpoint {
+        ScratchCheckpoint(exprCount: exprs.count, levelCount: levels.count)
+    }
+
+    /// Reclaims transient scratch expressions/levels created after `checkpoint`, keeping peak RAM flat.
+    public mutating func restoreScratch(_ checkpoint: ScratchCheckpoint) {
+        if exprs.count > checkpoint.exprCount {
+            for idx in checkpoint.exprCount ..< exprs.count {
+                exprIndex.removeValue(forKey: exprs[idx])
+            }
+            exprs.removeSubrange(checkpoint.exprCount...)
+        }
+        if levels.count > checkpoint.levelCount {
+            for idx in checkpoint.levelCount ..< levels.count {
+                levelIndex.removeValue(forKey: levels[idx])
+            }
+            levels.removeSubrange(checkpoint.levelCount...)
+        }
+    }
+
     public mutating func freshFVar(name: String, type: Int, budget: inout Budget) throws(LeanError) -> Int {
         nextFVarID += 1
-        return try internExpr(.fvar(id: nextFVarID, name: name, type: type), budget: &budget)
+        let id = exprs.count
+        exprs.append(.fvar(id: nextFVarID, name: name, type: type))
+        return id
     }
 
     public mutating func add(_ declaration: LeanDeclaration) throws(LeanError) {

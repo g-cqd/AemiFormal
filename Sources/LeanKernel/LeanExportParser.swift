@@ -1,203 +1,132 @@
+internal import FormalKernels
 public import FormalSupport
 
-/// Iterative parser for Lean 4's standard `lean4export` text format (ADR-0008 / Roadmap 0020).
+/// High-throughput, zero-copy UTF-8 byte parser for Lean 4's `lean4export` text format
+/// (ADR-0008 / Roadmap 0020), accelerated by NEON/AVX2 ``ByteScanner/lineStarts(in:mode:)``.
 public enum LeanExportParser {
-    private struct State {
+    struct ParseState {
         var env = LeanEnvironment()
-        var names: [Int: String] = [0: ""]
-        var levelMap: [Int: Int] = [0: 0]
-        var exprMap: [Int: Int] = [:]
+        /// Dense lookup tables indexed by export ID (`-1` / `nil` = unset), avoiding dictionary hashing overhead.
+        var names: [String?] = [""]
+        var levelMap: [Int] = [0]
+        var exprMap: [Int] = []
+
+        mutating func setName(_ id: Int, _ value: String) {
+            if id >= names.count { names.append(contentsOf: repeatElement(nil, count: id - names.count + 1)) }
+            names[id] = value
+        }
+
+        func name(_ id: Int) -> String? { (id >= 0 && id < names.count) ? names[id] : nil }
+
+        mutating func setLevel(_ id: Int, _ value: Int) {
+            if id >= levelMap.count { levelMap.append(contentsOf: repeatElement(-1, count: id - levelMap.count + 1)) }
+            levelMap[id] = value
+        }
+
+        func level(_ id: Int) -> Int? {
+            guard id >= 0, id < levelMap.count else { return nil }
+            let v = levelMap[id]
+            return v >= 0 ? v : nil
+        }
+
+        mutating func setExpr(_ id: Int, _ value: Int) {
+            if id >= exprMap.count { exprMap.append(contentsOf: repeatElement(-1, count: id - exprMap.count + 1)) }
+            exprMap[id] = value
+        }
+
+        func expr(_ id: Int) -> Int? {
+            guard id >= 0, id < exprMap.count else { return nil }
+            let v = exprMap[id]
+            return v >= 0 ? v : nil
+        }
+    }
+
+    struct TokenSlice {
+        let start: Int
+        let end: Int
     }
 
     public static func parse(_ text: String, budget: inout Budget) throws(LeanError) -> LeanEnvironment {
-        do { try budget.checkBytes(text.utf8.count, operation: "LeanExportParser.parse") } catch { throw .limit(error) }
-        var state = State()
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
-        for (idx, rawLine) in lines.enumerated() {
+        try parse(bytes: [UInt8](text.utf8), budget: &budget)
+    }
+
+    public static func parse(bytes: [UInt8], budget: inout Budget) throws(LeanError) -> LeanEnvironment {
+        do { try budget.checkBytes(bytes.count, operation: "LeanExportParser.parse") } catch { throw .limit(error) }
+        var state = ParseState()
+        let starts = ByteScanner.lineStarts(in: bytes)
+        let lineCount = starts.count
+        var tokens: [TokenSlice] = []
+        tokens.reserveCapacity(12)
+
+        for idx in 0 ..< lineCount {
             let lineNo = idx + 1
             do { try budget.consumeSteps(operation: "LeanExportParser.parse") } catch { throw .limit(error) }
-            let tokens = rawLine.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\r" }).map(String.init)
-            guard !tokens.isEmpty else { continue }
-            if tokens[0].hasPrefix("--") || tokens[0].hasPrefix(";") { continue }
-            if lineNo == 1, tokens.count == 1, tokens[0].contains(".") { continue }
+            let lineStart = starts[idx]
+            let rawEnd = (idx + 1 < lineCount) ? (starts[idx + 1] - 1) : bytes.count
+            let lineEnd = (rawEnd > lineStart && bytes[rawEnd - 1] == 0x0D) ? (rawEnd - 1) : rawEnd
 
-            if tokens[0].hasPrefix("#") {
-                try parseDeclarationRecord(tokens, line: lineNo, state: &state)
-            } else if tokens.count >= 2, let id = Int(tokens[0]) {
-                try parseIndexedRecord(id: id, tokens: tokens, line: lineNo, state: &state, budget: &budget)
+            tokens.removeAll(keepingCapacity: true)
+            tokenizeLine(bytes, start: lineStart, end: lineEnd, into: &tokens)
+            guard !tokens.isEmpty else { continue }
+            let firstByte = bytes[tokens[0].start]
+            if firstByte == 0x3B
+                || (firstByte == 0x2D && tokens[0].end - tokens[0].start >= 2 && bytes[tokens[0].start + 1] == 0x2D)
+            {
+                continue
+            }
+            if lineNo == 1, tokens.count == 1, containsByte(bytes, slice: tokens[0], byte: 0x2E) { continue }
+
+            if firstByte == 0x23 {
+                try parseDeclarationRecord(bytes, tokens: tokens, line: lineNo, state: &state)
+            } else if tokens.count >= 2, let id = parseInt(bytes, tokens[0]), id >= 0 {
+                try parseIndexedRecord(bytes, id: id, tokens: tokens, line: lineNo, state: &state, budget: &budget)
             } else {
-                throw .parseError(line: lineNo, message: "unrecognized record `\(rawLine)`")
+                throw .parseError(line: lineNo, message: "unrecognized record")
             }
         }
         return state.env
     }
 
-    private static func parseIndexedRecord(
-        id: Int,
-        tokens: [String],
-        line: Int,
-        state: inout State,
-        budget: inout Budget
-    ) throws(LeanError) {
-        let tag = tokens[1]
-        switch tag {
-            case "#NS", "#NI":
-                guard tokens.count >= 4, let parent = Int(tokens[2]), let parentName = state.names[parent] else {
-                    throw .parseError(line: line, message: "malformed \(tag) record")
-                }
-                state.names[id] = parentName.isEmpty ? tokens[3] : "\(parentName).\(tokens[3])"
-            case "#US":
-                guard tokens.count >= 3, let inner = Int(tokens[2]).flatMap({ state.levelMap[$0] }) else {
-                    throw .parseError(line: line, message: "malformed #US record")
-                }
-                state.levelMap[id] = try state.env.internLevel(.succ(inner), budget: &budget)
-            case "#UM", "#UIM":
-                guard tokens.count >= 4,
-                    let a = Int(tokens[2]).flatMap({ state.levelMap[$0] }),
-                    let b = Int(tokens[3]).flatMap({ state.levelMap[$0] })
-                else { throw .parseError(line: line, message: "malformed \(tag) record") }
-                let level: LeanLevel = tag == "#UM" ? .max(a, b) : .imax(a, b)
-                state.levelMap[id] = try state.env.internLevel(level, budget: &budget)
-            case "#UP":
-                guard tokens.count >= 3, let nameIdx = Int(tokens[2]), let paramName = state.names[nameIdx] else {
-                    throw .parseError(line: line, message: "malformed #UP record")
-                }
-                state.levelMap[id] = try state.env.internLevel(.param(paramName), budget: &budget)
-            default:
-                try parseExprRecord(id: id, tokens: tokens, line: line, state: &state, budget: &budget)
+    private static func tokenizeLine(_ bytes: [UInt8], start: Int, end: Int, into out: inout [TokenSlice]) {
+        var i = start
+        while i < end {
+            while i < end && (bytes[i] == 0x20 || bytes[i] == 0x09) { i += 1 }
+            guard i < end else { break }
+            let tokStart = i
+            while i < end && bytes[i] != 0x20 && bytes[i] != 0x09 { i += 1 }
+            out.append(TokenSlice(start: tokStart, end: i))
         }
     }
 
-    private static func parseExprRecord(
-        id: Int,
-        tokens: [String],
-        line: Int,
-        state: inout State,
-        budget: inout Budget
-    ) throws(LeanError) {
-        let tag = tokens[1]
-        switch tag {
-            case "#EV":
-                guard tokens.count >= 3, let idx = Int(tokens[2]), idx >= 0 else {
-                    throw .parseError(line: line, message: "malformed #EV record")
-                }
-                state.exprMap[id] = try state.env.internExpr(.bvar(idx), budget: &budget)
-            case "#ES":
-                guard tokens.count >= 3, let lvl = Int(tokens[2]).flatMap({ state.levelMap[$0] }) else {
-                    throw .parseError(line: line, message: "malformed #ES record")
-                }
-                state.exprMap[id] = try state.env.internExpr(.sort(level: lvl), budget: &budget)
-            case "#EC":
-                guard tokens.count >= 3, let nameIdx = Int(tokens[2]), let name = state.names[nameIdx] else {
-                    throw .parseError(line: line, message: "malformed #EC record")
-                }
-                var lvls: [Int] = []
-                for raw in tokens.dropFirst(3) {
-                    guard let mapped = Int(raw).flatMap({ state.levelMap[$0] }) else {
-                        throw .parseError(line: line, message: "unknown universe index `\(raw)` in #EC")
-                    }
-                    lvls.append(mapped)
-                }
-                state.exprMap[id] = try state.env.internExpr(.const(name: name, levels: lvls), budget: &budget)
-            case "#EA":
-                guard tokens.count >= 4,
-                    let fn = Int(tokens[2]).flatMap({ state.exprMap[$0] }),
-                    let arg = Int(tokens[3]).flatMap({ state.exprMap[$0] })
-                else { throw .parseError(line: line, message: "malformed #EA record") }
-                state.exprMap[id] = try state.env.internExpr(.app(fn: fn, arg: arg), budget: &budget)
-            case "#EL", "#EP":
-                guard tokens.count >= 6,
-                    let binder = parseBinder(tokens[2]),
-                    let nameIdx = Int(tokens[3]), let binderName = state.names[nameIdx],
-                    let domain = Int(tokens[4]).flatMap({ state.exprMap[$0] }),
-                    let body = Int(tokens[5]).flatMap({ state.exprMap[$0] })
-                else { throw .parseError(line: line, message: "malformed \(tag) record") }
-                let expr: LeanExpr =
-                    tag == "#EL"
-                    ? .lam(name: binderName, domain: domain, body: body, info: binder)
-                    : .forallE(name: binderName, domain: domain, body: body, info: binder)
-                state.exprMap[id] = try state.env.internExpr(expr, budget: &budget)
-            case "#EZ":
-                guard tokens.count >= 6,
-                    let nameIdx = Int(tokens[2]), let binderName = state.names[nameIdx],
-                    let type = Int(tokens[3]).flatMap({ state.exprMap[$0] }),
-                    let value = Int(tokens[4]).flatMap({ state.exprMap[$0] }),
-                    let body = Int(tokens[5]).flatMap({ state.exprMap[$0] })
-                else { throw .parseError(line: line, message: "malformed #EZ record") }
-                state.exprMap[id] = try state.env.internExpr(
-                    .letE(name: binderName, type: type, value: value, body: body),
-                    budget: &budget
-                )
-            case "#EJ":
-                guard tokens.count >= 5,
-                    let typeNameIdx = Int(tokens[2]), let typeName = state.names[typeNameIdx],
-                    let fieldIdx = Int(tokens[3]), fieldIdx >= 0,
-                    let structExpr = Int(tokens[4]).flatMap({ state.exprMap[$0] })
-                else { throw .parseError(line: line, message: "malformed #EJ record") }
-                state.exprMap[id] = try state.env.internExpr(
-                    .proj(typeName: typeName, index: fieldIdx, structExpr: structExpr),
-                    budget: &budget
-                )
-            default:
-                throw .parseError(line: line, message: "unknown export tag `\(tag)`")
+    static func parseInt(_ bytes: [UInt8], _ slice: TokenSlice) -> Int? {
+        guard slice.start < slice.end else { return nil }
+        var value = 0
+        for i in slice.start ..< slice.end {
+            let b = bytes[i]
+            guard b >= 0x30 && b <= 0x39 else { return nil }
+            let (mul, ov1) = value.multipliedReportingOverflow(by: 10)
+            let (add, ov2) = mul.addingReportingOverflow(Int(b - 0x30))
+            if ov1 || ov2 { return nil }
+            value = add
         }
+        return value
     }
 
-    private static func parseDeclarationRecord(
-        _ tokens: [String],
-        line: Int,
-        state: inout State
-    ) throws(LeanError) {
-        switch tokens[0] {
-            case "#AX":
-                guard tokens.count >= 3,
-                    let nameIdx = Int(tokens[1]), let name = state.names[nameIdx],
-                    let type = Int(tokens[2]).flatMap({ state.exprMap[$0] })
-                else { throw .parseError(line: line, message: "malformed #AX record") }
-                let params = try parseNameList(tokens.dropFirst(3), line: line, names: state.names)
-                try state.env.add(.axiom(name: name, levelParams: params, type: type))
-            case "#DEF", "#THM":
-                guard tokens.count >= 4,
-                    let nameIdx = Int(tokens[1]), let name = state.names[nameIdx],
-                    let type = Int(tokens[2]).flatMap({ state.exprMap[$0] }),
-                    let value = Int(tokens[3]).flatMap({ state.exprMap[$0] })
-                else { throw .parseError(line: line, message: "malformed \(tokens[0]) record") }
-                let tail =
-                    tokens[0] == "#DEF" && tokens.count >= 5 && ["O", "R", "A"].contains(tokens[4])
-                    ? tokens.dropFirst(5) : tokens.dropFirst(4)
-                let params = try parseNameList(tail, line: line, names: state.names)
-                if tokens[0] == "#DEF" {
-                    try state.env.add(.definition(name: name, levelParams: params, type: type, value: value))
-                } else {
-                    try state.env.add(.theorem(name: name, levelParams: params, type: type, value: value))
-                }
-            case "#QUOT":
-                break
-            default:
-                throw .parseError(line: line, message: "unknown declaration tag `\(tokens[0])`")
+    static func parseBinder(_ bytes: [UInt8], _ slice: TokenSlice) -> LeanExpr.BinderInfo? {
+        guard slice.end - slice.start == 3, bytes[slice.start] == 0x23, bytes[slice.start + 1] == 0x42 else {
+            return nil
         }
-    }
-
-    private static func parseNameList(_ slice: ArraySlice<String>, line: Int, names: [Int: String]) throws(LeanError)
-        -> [String]
-    {
-        var out: [String] = []
-        for raw in slice {
-            guard let idx = Int(raw), let name = names[idx] else {
-                throw .parseError(line: line, message: "unknown name index `\(raw)`")
-            }
-            out.append(name)
-        }
-        return out
-    }
-
-    private static func parseBinder(_ raw: String) -> LeanExpr.BinderInfo? {
-        switch raw {
-            case "#BD": .default
-            case "#BI": .implicit
-            case "#BS": .strictImplicit
-            case "#BC": .instImplicit
+        return switch bytes[slice.start + 2] {
+            case 0x44: .default
+            case 0x49: .implicit
+            case 0x53: .strictImplicit
+            case 0x43: .instImplicit
             default: nil
         }
+    }
+
+    private static func containsByte(_ bytes: [UInt8], slice: TokenSlice, byte: UInt8) -> Bool {
+        for i in slice.start ..< slice.end where bytes[i] == byte { return true }
+        return false
     }
 }

@@ -119,6 +119,9 @@ struct AemiFormalCLI {
     private static func runLeanCheck(args: [String]) {
         var positional: [String] = []
         var allowed = LeanChecker.standardAxioms
+        var maxBytes = 1024 * 1024 * 1024  // 1 GiB
+        var maxNodes = 25_000_000
+        var maxSteps = 500_000_000
         var jsonOutput = false
         var idx = 0
         while idx < args.count {
@@ -126,6 +129,24 @@ struct AemiFormalCLI {
                 case "--allow-axiom":
                     guard idx + 1 < args.count else { fail("missing value for --allow-axiom", code: 64) }
                     allowed.insert(args[idx + 1])
+                    idx += 2
+                case "--max-bytes":
+                    guard idx + 1 < args.count, let n = Int(args[idx + 1]), n >= 1 else {
+                        fail("invalid --max-bytes", code: 64)
+                    }
+                    maxBytes = n
+                    idx += 2
+                case "--max-nodes":
+                    guard idx + 1 < args.count, let n = Int(args[idx + 1]), n >= 1 else {
+                        fail("invalid --max-nodes", code: 64)
+                    }
+                    maxNodes = n
+                    idx += 2
+                case "--max-steps":
+                    guard idx + 1 < args.count, let n = Int(args[idx + 1]), n >= 1 else {
+                        fail("invalid --max-steps", code: 64)
+                    }
+                    maxSteps = n
                     idx += 2
                 case "--json":
                     jsonOutput = true
@@ -136,20 +157,27 @@ struct AemiFormalCLI {
             }
         }
         guard positional.count == 1 else {
-            fail("usage: aemiformal lean-check <export.txt> [--allow-axiom NAME] [--json]", code: 64)
+            fail(
+                "usage: aemiformal lean-check <export.txt> [--allow-axiom NAME] [--max-bytes N] [--max-nodes N] [--max-steps N] [--json]",
+                code: 64
+            )
         }
-        guard let text = try? String(contentsOfFile: positional[0], encoding: .utf8) else {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: positional[0])) else {
             fail("cannot read export file \(positional[0])", code: 66)
         }
         do {
-            var budget = Budget(maxSteps: 20_000_000)
-            let env = try LeanExportParser.parse(text, budget: &budget)
+            var budget = Budget(maxSteps: maxSteps, maxDepth: 4096, maxBytes: maxBytes, maxNodes: maxNodes)
+            let env = try LeanExportParser.parse(bytes: [UInt8](data), budget: &budget)
             var checker = LeanChecker(env: env, budget: budget)
             let report = try checker.checkAll(allowedAxioms: allowed)
             if jsonOutput {
-                print("{\"status\":\"ok\",\"checkedDeclarations\":\(report.checkedDeclarations)}")
+                print(
+                    "{\"status\":\"ok\",\"checkedDeclarations\":\(report.checkedDeclarations),\"exprNodes\":\(checker.env.exprs.count)}"
+                )
             } else {
-                print("aemiformal lean-check: ok (\(report.checkedDeclarations) declaration(s) verified)")
+                print(
+                    "aemiformal lean-check: ok (\(report.checkedDeclarations) declaration(s), \(checker.env.exprs.count) expr nodes verified)"
+                )
             }
             exit(0)
         } catch {

@@ -14,7 +14,7 @@ let kernelSettings: [SwiftSetting] = strictSettings + [.strictMemorySafety()]
 
 let package = Package(
     name: "AemiFormal",
-    platforms: [.macOS(.v26)],
+    platforms: [.macOS(.v15)],
     products: [
         .library(name: "FormalKernels", targets: ["FormalKernels"]),
         .library(name: "FormalSupport", targets: ["FormalSupport"]),
@@ -40,7 +40,7 @@ let package = Package(
         ),
         .target(
             name: "LeanKernel",
-            dependencies: ["FormalSupport"],
+            dependencies: ["FormalSupport", "FormalKernels"],
             swiftSettings: kernelSettings
         ),
         .target(

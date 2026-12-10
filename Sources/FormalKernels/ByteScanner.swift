@@ -57,7 +57,10 @@ public enum ByteScanner {
 
     /// Computes 0-based byte offsets of every line start in `bytes`.
     public static func lineStarts(in bytes: [UInt8], mode: ScanMode = .simd) -> [Int] {
-        lineStarts(in: bytes.span, mode: mode)
+        // SAFETY: `buf` is valid for the closure; `buf.span` is `~Escapable` and back-deployed to macOS 10.14.4+.
+        bytes.withUnsafeBufferPointer { buf in
+            lineStarts(in: unsafe buf.span, mode: mode)
+        }
     }
 
     /// Advances past whitespace or identifier bytes starting at `start` in a borrowed `Span<UInt8>`.
@@ -86,17 +89,20 @@ public enum ByteScanner {
         from start: Int,
         mode: ScanMode = .simd
     ) -> Int {
-        scan(kind, in: bytes.span, from: start, mode: mode)
+        // SAFETY: `buf` is valid for the closure; `buf.span` is `~Escapable`.
+        bytes.withUnsafeBufferPointer { buf in
+            scan(kind, in: unsafe buf.span, from: start, mode: mode)
+        }
     }
 
     /// Skips ASCII whitespace (`' '`, `'\t'`, `'\n'`, `'\r'`) starting at `start`.
     public static func skipWhitespace(in bytes: [UInt8], from start: Int) -> Int {
-        scan(.whitespace, in: bytes.span, from: start, mode: .simd)
+        scan(.whitespace, in: bytes, from: start, mode: .simd)
     }
 
     /// Advances past ASCII identifier continuation bytes (`[A-Za-z0-9_]`) starting at `start`.
     public static func scanIdentifier(in bytes: [UInt8], from start: Int) -> Int {
-        scan(.identifier, in: bytes.span, from: start, mode: .simd)
+        scan(.identifier, in: bytes, from: start, mode: .simd)
     }
 
     /// Matches `tag` across 16 contiguous control bytes starting at `offset` in `ctrl`.
