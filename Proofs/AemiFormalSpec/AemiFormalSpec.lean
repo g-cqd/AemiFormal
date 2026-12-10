@@ -185,7 +185,7 @@ def asciiDigitValue_post (byte : UInt8) (result : Int64) : Prop :=
 
 /-- Executable Lean 4 model lifted from `LeanExportParser.asciiDigitValue(_:)`. -/
 def asciiDigitValue (byte : UInt8) : Int64 :=
-  Int(byte - 48)
+  (Int64.ofBitVec (BitVec.zeroExtend 64 ((byte - 48)).toBitVec))
 
 /-- Kernel-checked functional specification theorem for `LeanExportParser.asciiDigitValue(_:)`. -/
 theorem asciiDigitValue_spec (byte : UInt8) :
