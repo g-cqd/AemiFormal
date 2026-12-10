@@ -9,6 +9,7 @@
       "smt2:budgetRemaining",
       "smt2:canConsumeSteps",
       "smt2:clampOffset",
+      "smt2:controlTag",
       "smt2:levelIMax",
       "smt2:levelMax",
       "smt2:levelSucc",

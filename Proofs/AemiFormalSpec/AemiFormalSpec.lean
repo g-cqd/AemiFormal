@@ -39,6 +39,24 @@ theorem nextProbeSlot_spec (slot : UInt64) (capacity : UInt64) :
   unfold nextProbeSlot_pre nextProbeSlot_post nextProbeSlot
   bv_decide
 
+/-- Precondition of `FingerprintSet.controlTag(lowByte:)`. -/
+def controlTag_pre (lowByte : UInt8) : Prop :=
+  True
+
+/-- Postcondition of `FingerprintSet.controlTag(lowByte:)`. -/
+def controlTag_post (lowByte : UInt8) (result : UInt8) : Prop :=
+  (result ≥ 128) ∧ (result ≠ 0)
+
+/-- Executable Lean 4 model lifted from `FingerprintSet.controlTag(lowByte:)`. -/
+def controlTag (lowByte : UInt8) : UInt8 :=
+  (((lowByte &&& 0x7F)) ||| 0x80)
+
+/-- Kernel-checked functional specification theorem for `FingerprintSet.controlTag(lowByte:)`. -/
+theorem controlTag_spec (lowByte : UInt8) :
+    controlTag_pre lowByte → controlTag_post lowByte (controlTag lowByte) := by
+  unfold controlTag_pre controlTag_post controlTag
+  bv_decide
+
 /-- Precondition of `Budget.budgetRemaining(limit:used:)`. -/
 def budgetRemaining_pre (limit : Int64) (used : Int64) : Prop :=
   (limit ≥ 0) ∧ (used ≥ 0) ∧ (used ≤ limit)

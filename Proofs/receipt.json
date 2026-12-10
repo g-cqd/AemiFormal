@@ -8,7 +8,7 @@
     {
       "codeFingerprint" : "937b64ac1eb8a0e5282d638f725819d3c23a736fa82596056138488fe8f09088",
       "declaration" : "Fingerprint128.slotIndex(hashLo:capacity:)",
-      "line" : 33,
+      "line" : 26,
       "path" : "Sources/FormalKernels/Fingerprint128.swift",
       "reference" : "smt2:slotIndex",
       "role" : "realizes",
@@ -17,11 +17,20 @@
     {
       "codeFingerprint" : "e32a0adf71943424e510acbefd894d419ab8495f4819751f167cfd83cce0d83c",
       "declaration" : "Fingerprint128.nextProbeSlot(slot:capacity:)",
-      "line" : 42,
+      "line" : 35,
       "path" : "Sources/FormalKernels/Fingerprint128.swift",
       "reference" : "smt2:nextProbeSlot",
       "role" : "realizes",
       "statementFingerprint" : "87d0805a80c0d1d07c9074d874c7614bd17927ffd661edba26137b0a46d03f36"
+    },
+    {
+      "codeFingerprint" : "0c2e393586082a75f3bef58f4a7f8118d81d973a395c434dfc353e0fdc7e4f55",
+      "declaration" : "FingerprintSet.controlTag(lowByte:)",
+      "line" : 24,
+      "path" : "Sources/FormalKernels/FingerprintSet.swift",
+      "reference" : "smt2:controlTag",
+      "role" : "realizes",
+      "statementFingerprint" : "917ec1e1731a109d574e0d2f7939f23c6f26e311499661ba281ca1cde914ae49"
     },
     {
       "codeFingerprint" : "2aaec9ce45b0228ee70e7b20feb18617237b3d0a9d9cb3dd27dcc5649fa095d9",
@@ -101,8 +110,8 @@
     {
       "mode" : "solver",
       "prover" : "smt2",
-      "solverChecksPassed" : 10,
-      "statementsChecked" : 30,
+      "solverChecksPassed" : 11,
+      "statementsChecked" : 32,
       "toolchain" : "z3"
     }
   ],

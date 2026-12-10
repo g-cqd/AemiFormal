@@ -29,6 +29,10 @@ size_t af_skip_ws_scalar(const uint8_t *bytes, size_t len, size_t start);
 size_t af_scan_ident(const uint8_t *bytes, size_t len, size_t start);
 size_t af_scan_ident_scalar(const uint8_t *bytes, size_t len, size_t start);
 
+/* 16-way SwissTable control-byte match: bit `k` is 1 iff `ctrl[k] == tag` for `0 <= k < 16`. */
+uint16_t af_match_ctrl16(const uint8_t *ctrl, uint8_t tag);
+uint16_t af_match_ctrl16_scalar(const uint8_t *ctrl, uint8_t tag);
+
 /* Portable, bit-for-bit identical 128-bit fingerprint across NEON, AVX2, and scalar. */
 af_hash128_t af_hash128(const uint8_t *bytes, size_t len, uint64_t seed);
 af_hash128_t af_hash128_scalar(const uint8_t *bytes, size_t len, uint64_t seed);

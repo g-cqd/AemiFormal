@@ -1,11 +1,11 @@
+internal import FormalKernels
 public import FormalSupport
 public import TLACore
 
-/// Explicit-state breadth-first safety model checker for TLA+ (Roadmap 0011).
+/// Explicit-state breadth-first safety model checker for TLA+ (Roadmap 0011 + 0012).
 ///
-/// Explores reachable states from `Init` via `Next`, checks every configured `INVARIANT` and
-/// optional deadlock freedom, and reconstructs the shortest counterexample trace on failure.
-/// Strictly iterative and bounded by ``Budget`` (ADR-0003).
+/// Deduplicates visited states via the SIMD SwissTable ``FingerprintSet`` and reconstructs
+/// shortest counterexample traces on invariant violation or deadlock.
 public enum TLCChecker {
     private struct BFSNode {
         let state: TLAState
@@ -49,11 +49,10 @@ public enum TLCChecker {
         let initStates = try evaluator.initialStates(predicate: initDef.body)
         budget = evaluator.budget
 
-        var visited: [TLAState: Int] = [:]
+        var visited = FingerprintSet(initialCapacity: 64)
         var nodes: [BFSNode] = []
-        for state in initStates {
+        for state in initStates where visited.insert(state.fingerprint128) {
             do { try budget.checkStates(nodes.count + 1, operation: "TLCChecker.init") } catch { throw .limit(error) }
-            visited[state] = nodes.count
             nodes.append(BFSNode(state: state, parent: nil, depth: 0))
             if let failed = try checkInvariants(invariants, on: state, evaluator: &evaluator) {
                 budget = evaluator.budget
@@ -71,7 +70,7 @@ public enum TLCChecker {
 
     private static func runBFS(
         nodes: inout [BFSNode],
-        visited: inout [TLAState: Int],
+        visited: inout FingerprintSet,
         config: BFSConfig,
         evaluator: inout TLAEvaluator,
         budget: inout Budget
@@ -100,14 +99,13 @@ public enum TLCChecker {
             }
             for succ in successors {
                 transitions += 1
-                if visited[succ] != nil { continue }
+                guard visited.insert(succ.fingerprint128) else { continue }
                 do { try budget.checkStates(nodes.count + 1, operation: "TLCChecker.bfs") } catch {
                     throw .limit(error)
                 }
                 let succIdx = nodes.count
                 let succDepth = current.depth + 1
                 nodes.append(BFSNode(state: succ, parent: currentIdx, depth: succDepth))
-                visited[succ] = succIdx
                 diameter = maxDiameter(current: diameter, depth: succDepth)
                 if let failed = try checkInvariants(config.invariants, on: succ, evaluator: &evaluator) {
                     budget = evaluator.budget

@@ -107,7 +107,7 @@ extension TLAParser {
                     throw .parseError(range: current.range, message: "expected `,` or `)`")
                 }
             case .record(var pairs, let key):
-                pairs.append((key, expr))
+                pairs.append(TLAExpr.FieldEntry(key: key, expr: expr))
                 if current.kind == .comma {
                     _ = advance()
                     guard case .identifier(let nextKey) = current.kind else {

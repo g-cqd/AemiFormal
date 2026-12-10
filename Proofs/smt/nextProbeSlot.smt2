@@ -1,5 +1,5 @@
 ; id: nextProbeSlot
-; claim: Profile v1 contract and trap-freedom proof for Fingerprint128.nextProbeSlot(slot:capacity:)
+; claim: formal contract and trap-freedom proof for Fingerprint128.nextProbeSlot(slot:capacity:)
 ; expect: sat unsat
 (set-logic QF_BV)
 (declare-const |slot| (_ BitVec 64))

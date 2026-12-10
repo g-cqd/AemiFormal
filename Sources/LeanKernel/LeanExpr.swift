@@ -26,6 +26,8 @@ public enum LeanExpr: Hashable, Sendable {
     case forallE(name: String, domain: Int, body: Int, info: BinderInfo)
     /// Local let binding `let name : type := value; body`.
     case letE(name: String, type: Int, value: Int, body: Int)
+    /// Structure field projection `structExpr.index` for structure `typeName` (`#EJ`).
+    case proj(typeName: String, index: Int, structExpr: Int)
     /// Natural number literal.
     case litNat(UInt64)
     /// String literal.

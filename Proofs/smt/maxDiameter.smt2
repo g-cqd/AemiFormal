@@ -1,5 +1,5 @@
 ; id: maxDiameter
-; claim: Profile v1 contract and trap-freedom proof for TLCChecker.maxDiameter(current:depth:)
+; claim: formal contract and trap-freedom proof for TLCChecker.maxDiameter(current:depth:)
 ; expect: sat unsat unsat
 (set-logic QF_BV)
 (declare-const |current| (_ BitVec 64))

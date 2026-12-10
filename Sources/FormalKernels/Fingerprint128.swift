@@ -11,20 +11,13 @@ public struct Fingerprint128: Hashable, Sendable, CustomStringConvertible {
         self.hi = hi
     }
 
-    /// Computes the SIMD-accelerated 128-bit fingerprint of `bytes`.
-    public static func hash(_ bytes: [UInt8], seed: UInt64 = 0) -> Fingerprint128 {
+    /// Computes the SIMD-accelerated or scalar 128-bit fingerprint of `bytes`.
+    public static func hash(_ bytes: [UInt8], seed: UInt64 = 0, mode: ByteScanner.ScanMode = .simd) -> Fingerprint128 {
         let raw: af_hash128_t = bytes.withUnsafeBufferPointer { buf in
-            // SAFETY: `buf.baseAddress` is valid for `buf.count` bytes; `af_hash128` reads only `0..<buf.count`.
-            unsafe af_hash128(buf.baseAddress, buf.count, seed)
-        }
-        return Fingerprint128(lo: raw.lo, hi: raw.hi)
-    }
-
-    /// Computes the exact scalar reference 128-bit fingerprint of `bytes` for differential tests.
-    public static func hashScalar(_ bytes: [UInt8], seed: UInt64 = 0) -> Fingerprint128 {
-        let raw: af_hash128_t = bytes.withUnsafeBufferPointer { buf in
-            // SAFETY: `buf.baseAddress` is valid for `buf.count` bytes; `af_hash128_scalar` reads only `0..<buf.count`.
-            unsafe af_hash128_scalar(buf.baseAddress, buf.count, seed)
+            // SAFETY: `buf.baseAddress` is valid for `buf.count` bytes; reads only `0..<buf.count`.
+            mode == .scalar
+                ? unsafe af_hash128_scalar(buf.baseAddress, buf.count, seed)
+                : unsafe af_hash128(buf.baseAddress, buf.count, seed)
         }
         return Fingerprint128(lo: raw.lo, hi: raw.hi)
     }

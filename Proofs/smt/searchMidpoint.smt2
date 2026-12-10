@@ -1,5 +1,5 @@
 ; id: searchMidpoint
-; claim: Profile v1 contract and trap-freedom proof for LineMap.searchMidpoint(lo:hi:)
+; claim: formal contract and trap-freedom proof for LineMap.searchMidpoint(lo:hi:)
 ; expect: sat unsat unsat unsat unsat unsat
 (set-logic QF_BV)
 (declare-const |lo| (_ BitVec 64))

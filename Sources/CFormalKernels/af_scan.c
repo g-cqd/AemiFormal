@@ -220,3 +220,40 @@ size_t af_scan_ident(const uint8_t *bytes, size_t len, size_t start) {
     }
     return i;
 }
+
+uint16_t af_match_ctrl16_scalar(const uint8_t *ctrl, uint8_t tag) {
+    if (ctrl == NULL) {
+        return 0;
+    }
+    uint16_t mask = 0;
+    for (unsigned k = 0; k < 16; ++k) {
+        if (ctrl[k] == tag) {
+            mask |= (uint16_t)(1U << k);
+        }
+    }
+    return mask;
+}
+
+uint16_t af_match_ctrl16(const uint8_t *ctrl, uint8_t tag) {
+    if (ctrl == NULL) {
+        return 0;
+    }
+#if defined(AF_USE_NEON)
+    static const uint8_t kBitWeights[16] = {
+        1, 2, 4, 8, 16, 32, 64, 128,
+        1, 2, 4, 8, 16, 32, 64, 128
+    };
+    uint8x16_t group = vld1q_u8(ctrl);
+    uint8x16_t eq = vceqq_u8(group, vdupq_n_u8(tag));
+    uint8x16_t bits = vandq_u8(eq, vld1q_u8(kBitWeights));
+    uint8_t lo = vaddv_u8(vget_low_u8(bits));
+    uint8_t hi = vaddv_u8(vget_high_u8(bits));
+    return (uint16_t)((uint16_t)lo | ((uint16_t)hi << 8));
+#elif defined(AF_USE_AVX2)
+    __m128i group = _mm_loadu_si128((const __m128i *)(const void *)ctrl);
+    __m128i eq = _mm_cmpeq_epi8(group, _mm_set1_epi8((char)tag));
+    return (uint16_t)_mm_movemask_epi8(eq);
+#else
+    return af_match_ctrl16_scalar(ctrl, tag);
+#endif
+}

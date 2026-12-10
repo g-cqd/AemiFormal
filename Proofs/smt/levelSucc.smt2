@@ -1,5 +1,5 @@
 ; id: levelSucc
-; claim: Profile v1 contract and trap-freedom proof for LeanLevel.levelSucc(_:)
+; claim: formal contract and trap-freedom proof for LeanLevel.levelSucc(_:)
 ; expect: sat unsat unsat unsat
 (set-logic QF_BV)
 (declare-const |level| (_ BitVec 64))

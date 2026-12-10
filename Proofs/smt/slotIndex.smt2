@@ -1,5 +1,5 @@
 ; id: slotIndex
-; claim: Profile v1 contract and trap-freedom proof for Fingerprint128.slotIndex(hashLo:capacity:)
+; claim: formal contract and trap-freedom proof for Fingerprint128.slotIndex(hashLo:capacity:)
 ; expect: sat unsat
 (set-logic QF_BV)
 (declare-const |hashLo| (_ BitVec 64))

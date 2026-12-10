@@ -23,6 +23,7 @@ public struct LeanChecker: Sendable {
         case finishApp(argExpr: Int)
         case finishLam(name: String, domain: Int, info: LeanExpr.BinderInfo, fvarID: Int)
         case finishForall
+        case finishProj(typeName: String, fieldIndex: Int, structExpr: Int)
         case checkArg(expectedDomain: Int, bodyExpr: Int, argExpr: Int)
         case checkLetVal(expectedType: Int, bodyExpr: Int)
     }
@@ -122,6 +123,9 @@ public struct LeanChecker: Sendable {
                 stack.append(.checkLetVal(expectedType: type, bodyExpr: substituted))
                 stack.append(.infer(value))
                 stack.append(.infer(type))
+            case .proj(let typeName, let index, let structExpr):
+                stack.append(.finishProj(typeName: typeName, fieldIndex: index, structExpr: structExpr))
+                stack.append(.infer(structExpr))
             case .litNat:
                 guard env.declarations["Nat"] != nil else { throw .unknownConstant("Nat") }
                 results.append(try env.internExpr(.const(name: "Nat", levels: []), budget: &budget))
@@ -170,11 +174,21 @@ public struct LeanChecker: Sendable {
                 guard case .sort = try env.expr(try whnf(domSort)) else {
                     throw .expectedSort("lambda domain `\(name)` is not a Sort")
                 }
-                let abstracted = try abstractFVar(bodyType, fvarID: fvarID)
+                let abstracted = try env.abstractFVar(bodyType, fvarID: fvarID, budget: &budget)
                 results.append(
                     try env.internExpr(
                         .forallE(name: name, domain: domain, body: abstracted, info: info),
                         budget: &budget
+                    )
+                )
+            case .finishProj(let typeName, let fieldIndex, let structExpr):
+                guard let structType = results.popLast() else { throw .invalidIndex(kind: "infer-stack", index: 0) }
+                results.append(
+                    try inferProjType(
+                        typeName: typeName,
+                        fieldIndex: fieldIndex,
+                        structExpr: structExpr,
+                        structType: structType
                     )
                 )
             case .finishForall:

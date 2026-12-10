@@ -1,5 +1,5 @@
 ; id: clampOffset
-; claim: Profile v1 contract and trap-freedom proof for LineMap.clampOffset(_:count:)
+; claim: formal contract and trap-freedom proof for LineMap.clampOffset(_:count:)
 ; expect: sat unsat unsat
 (set-logic QF_BV)
 (declare-const |offset| (_ BitVec 64))

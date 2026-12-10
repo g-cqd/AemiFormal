@@ -1,5 +1,5 @@
 ; id: budgetRemaining
-; claim: Profile v1 contract and trap-freedom proof for Budget.budgetRemaining(limit:used:)
+; claim: formal contract and trap-freedom proof for Budget.budgetRemaining(limit:used:)
 ; expect: sat unsat unsat unsat unsat
 (set-logic QF_BV)
 (declare-const |limit| (_ BitVec 64))

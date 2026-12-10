@@ -1,5 +1,5 @@
 ; id: canConsumeSteps
-; claim: Profile v1 contract and trap-freedom proof for Budget.canConsumeSteps(limit:used:delta:)
+; claim: formal contract and trap-freedom proof for Budget.canConsumeSteps(limit:used:delta:)
 ; expect: sat unsat unsat
 (set-logic QF_BV)
 (declare-const |limit| (_ BitVec 64))

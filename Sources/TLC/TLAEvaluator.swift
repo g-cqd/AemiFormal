@@ -104,8 +104,8 @@ public struct TLAEvaluator: Sendable {
                 stack.append(.buildTuple(elems.count))
                 for elem in elems.reversed() { stack.append(.eval(elem, env)) }
             case .recordLiteral(let pairs):
-                stack.append(.buildRecord(pairs.map(\.0)))
-                for (_, expr) in pairs.reversed() { stack.append(.eval(expr, env)) }
+                stack.append(.buildRecord(pairs.map(\.key)))
+                for entry in pairs.reversed() { stack.append(.eval(entry.expr, env)) }
             case .fieldAccess(let base, let field):
                 stack.append(.field(field))
                 stack.append(.eval(base, env))

@@ -128,6 +128,16 @@ public enum LeanExportParser {
                     .letE(name: binderName, type: type, value: value, body: body),
                     budget: &budget
                 )
+            case "#EJ":
+                guard tokens.count >= 5,
+                    let typeNameIdx = Int(tokens[2]), let typeName = state.names[typeNameIdx],
+                    let fieldIdx = Int(tokens[3]), fieldIdx >= 0,
+                    let structExpr = Int(tokens[4]).flatMap({ state.exprMap[$0] })
+                else { throw .parseError(line: line, message: "malformed #EJ record") }
+                state.exprMap[id] = try state.env.internExpr(
+                    .proj(typeName: typeName, index: fieldIdx, structExpr: structExpr),
+                    budget: &budget
+                )
             default:
                 throw .parseError(line: line, message: "unknown export tag `\(tag)`")
         }

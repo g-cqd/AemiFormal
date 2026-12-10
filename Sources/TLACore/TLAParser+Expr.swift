@@ -15,7 +15,7 @@ extension TLAParser {
         case ifElse(cond: Int, thenExpr: Int)
         case set([Int])
         case tuple([Int])
-        case record(pairs: [(String, Int)], currentKey: String)
+        case record(pairs: [TLAExpr.FieldEntry], currentKey: String)
         case call(name: String, args: [Int])
         case quantifierDomain(isExists: Bool, variable: String)
         case quantifierBody(isExists: Bool, variable: String, domain: Int)

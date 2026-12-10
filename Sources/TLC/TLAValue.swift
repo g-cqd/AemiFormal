@@ -42,13 +42,23 @@ public enum TLAValue: Hashable, Sendable, CustomStringConvertible {
         return .record(sorted)
     }
 
+    private enum DisplayItem {
+        case value(TLAValue)
+        case text(String)
+    }
+
+    private func pushDelimited(_ elems: [TLAValue], open: String, close: String, onto stack: inout [DisplayItem]) {
+        stack.append(.text(close))
+        for idx in stride(from: elems.count - 1, through: 0, by: -1) {
+            stack.append(.value(elems[idx]))
+            if idx > 0 { stack.append(.text(", ")) }
+        }
+        stack.append(.text(open))
+    }
+
     /// Iterative canonical display string (explicit stack, zero recursion).
     public var description: String {
-        enum Item {
-            case value(TLAValue)
-            case text(String)
-        }
-        var stack: [Item] = [.value(self)]
+        var stack: [DisplayItem] = [.value(self)]
         var out = ""
         while let item = stack.popLast() {
             switch item {
@@ -63,19 +73,9 @@ public enum TLAValue: Hashable, Sendable, CustomStringConvertible {
                         case .string(let s):
                             out += "\"\(s)\""
                         case .set(let elems):
-                            stack.append(.text("}"))
-                            for idx in stride(from: elems.count - 1, through: 0, by: -1) {
-                                stack.append(.value(elems[idx]))
-                                if idx > 0 { stack.append(.text(", ")) }
-                            }
-                            stack.append(.text("{"))
+                            pushDelimited(elems, open: "{", close: "}", onto: &stack)
                         case .tuple(let elems):
-                            stack.append(.text(">>"))
-                            for idx in stride(from: elems.count - 1, through: 0, by: -1) {
-                                stack.append(.value(elems[idx]))
-                                if idx > 0 { stack.append(.text(", ")) }
-                            }
-                            stack.append(.text("<<"))
+                            pushDelimited(elems, open: "<<", close: ">>", onto: &stack)
                         case .record(let fields):
                             stack.append(.text("]"))
                             for idx in stride(from: fields.count - 1, through: 0, by: -1) {

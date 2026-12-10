@@ -20,6 +20,7 @@ public enum LeanStandardEmitter {
         case finishLam(name: String)
         case finishForall(name: String)
         case finishLet(name: String)
+        case finishProj(Int)
     }
 
     public static func emitProject(
@@ -71,6 +72,12 @@ public enum LeanStandardEmitter {
                     lines.append("theorem \(name)\(uParams) : \(typeStr) := \(valStr)")
                 case .quotient:
                     lines.append("-- quotient \(name)\(uParams) : \(typeStr)")
+                case .inductive(let info):
+                    lines.append("inductive \(info.name)\(uParams) : \(typeStr)")
+                case .constructor(let info):
+                    lines.append("-- ctor \(info.name) : \(typeStr)")
+                case .recursor(let info):
+                    lines.append("-- rec \(info.name) : \(typeStr)")
             }
             lines.append("")
         }
@@ -127,6 +134,9 @@ public enum LeanStandardEmitter {
                     throw .invalidIndex(kind: "render", index: 0)
                 }
                 out.append("(let \(name) : \(type) := \(value); \(body))")
+            case .finishProj(let index):
+                guard let s = out.popLast() else { throw .invalidIndex(kind: "render", index: 0) }
+                out.append("(\(s).\(index + 1))")
         }
     }
 
@@ -182,6 +192,9 @@ public enum LeanStandardEmitter {
                 stack.append(.visit(body, binders: binders + [name]))
                 stack.append(.visit(value, binders: binders))
                 stack.append(.visit(type, binders: binders))
+            case .proj(_, let index, let structExpr):
+                stack.append(.finishProj(index))
+                stack.append(.visit(structExpr, binders: binders))
             case .litNat(let n):
                 out.append("\(n)")
             case .litStr(let s):

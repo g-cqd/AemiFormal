@@ -1,5 +1,5 @@
 ; id: levelMax
-; claim: Profile v1 contract and trap-freedom proof for LeanLevel.levelMax(_:_:)
+; claim: formal contract and trap-freedom proof for LeanLevel.levelMax(_:_:)
 ; expect: sat unsat unsat unsat
 (set-logic QF_BV)
 (declare-const |a| (_ BitVec 64))
