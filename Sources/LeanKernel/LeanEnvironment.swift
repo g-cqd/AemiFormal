@@ -37,6 +37,28 @@ public struct LeanEnvironment: Sendable {
         isSealed = true
         exprIndex.removeAll(keepingCapacity: false)
         levelIndex.removeAll(keepingCapacity: false)
+        scratchExprIndex.removeAll(keepingCapacity: false)
+        scratchLevelIndex.removeAll(keepingCapacity: false)
+    }
+
+    /// Appends a pre-deduplicated level directly during export parsing without touching hash tables.
+    public mutating func appendParsedLevel(_ level: LeanLevel, budget: inout Budget) throws(LeanError) -> Int {
+        do {
+            try budget.checkNodes(levels.count + exprs.count + 1, operation: "LeanEnvironment.appendParsedLevel")
+        } catch { throw .limit(error) }
+        let id = levels.count
+        levels.append(level)
+        return id
+    }
+
+    /// Appends a pre-deduplicated expression directly during export parsing without touching hash tables.
+    public mutating func appendParsedExpr(_ expr: LeanExpr, budget: inout Budget) throws(LeanError) -> Int {
+        do {
+            try budget.checkNodes(levels.count + exprs.count + 1, operation: "LeanEnvironment.appendParsedExpr")
+        } catch { throw .limit(error) }
+        let id = exprs.count
+        exprs.append(expr)
+        return id
     }
 
     public mutating func internLevel(_ level: LeanLevel, budget: inout Budget) throws(LeanError) -> Int {

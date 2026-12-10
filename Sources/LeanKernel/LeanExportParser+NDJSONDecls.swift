@@ -3,53 +3,40 @@ internal import FormalSupport
 
 extension LeanExportParser {
     static func parseNDJSONDecl(
-        _ root: JSON,
+        key: String,
+        value: JSON,
         line: Int,
         state: inout ParseState
     ) throws(LeanError) {
-        let axNode = root["axiom"]
-        if axNode.exists {
-            for obj in try declEntries(axNode, line: line) {
-                guard let nameIdx = obj["name"].int, let name = state.name(nameIdx),
-                    let type = obj["type"].int.flatMap({ state.expr($0) })
-                else { throw .parseError(line: line, message: "malformed NDJSON axiom") }
-                let params = try parseNDJSONNames(obj["levelParams"], line: line, state: state)
-                try state.env.add(.axiom(name: name, levelParams: params, type: type))
-            }
-            return
+        switch key {
+            case "axiom":
+                for obj in try declEntries(value, line: line) {
+                    guard let nameIdx = obj["name"].int, let name = state.name(nameIdx),
+                        let type = obj["type"].int.flatMap({ state.expr($0) })
+                    else { throw .parseError(line: line, message: "malformed NDJSON axiom") }
+                    let params = try parseNDJSONNames(obj["levelParams"], line: line, state: state)
+                    try state.env.add(.axiom(name: name, levelParams: params, type: type))
+                }
+            case "def":
+                try parseValueDeclNode(value, kind: .def, line: line, state: &state)
+            case "opaque":
+                try parseValueDeclNode(value, kind: .opaque, line: line, state: &state)
+            case "thm":
+                try parseValueDeclNode(value, kind: .thm, line: line, state: &state)
+            case "quot":
+                for obj in try declEntries(value, line: line) {
+                    guard let nameIdx = obj["name"].int, let name = state.name(nameIdx),
+                        let type = obj["type"].int.flatMap({ state.expr($0) })
+                    else { throw .parseError(line: line, message: "malformed NDJSON quot") }
+                    let params = try parseNDJSONNames(obj["levelParams"], line: line, state: state)
+                    try state.env.add(.quotient(name: name, levelParams: params, type: type))
+                }
+            case "inductive":
+                guard value.isObject else { throw .parseError(line: line, message: "malformed NDJSON inductive") }
+                try parseNDJSONInductive(value, line: line, state: &state)
+            default:
+                throw .parseError(line: line, message: "unknown NDJSON declaration record `\(key)`")
         }
-        let defNode = root["def"]
-        if defNode.exists {
-            try parseValueDeclNode(defNode, kind: .def, line: line, state: &state)
-            return
-        }
-        let opqNode = root["opaque"]
-        if opqNode.exists {
-            try parseValueDeclNode(opqNode, kind: .opaque, line: line, state: &state)
-            return
-        }
-        let thmNode = root["thm"]
-        if thmNode.exists {
-            try parseValueDeclNode(thmNode, kind: .thm, line: line, state: &state)
-            return
-        }
-        let quotNode = root["quot"]
-        if quotNode.exists {
-            for obj in try declEntries(quotNode, line: line) {
-                guard let nameIdx = obj["name"].int, let name = state.name(nameIdx),
-                    let type = obj["type"].int.flatMap({ state.expr($0) })
-                else { throw .parseError(line: line, message: "malformed NDJSON quot") }
-                let params = try parseNDJSONNames(obj["levelParams"], line: line, state: state)
-                try state.env.add(.quotient(name: name, levelParams: params, type: type))
-            }
-            return
-        }
-        let indNode = root["inductive"]
-        if indNode.isObject {
-            try parseNDJSONInductive(indNode, line: line, state: &state)
-            return
-        }
-        throw .parseError(line: line, message: "unknown NDJSON declaration record")
     }
 
     private enum ValueDeclKind { case def, opaque, thm }

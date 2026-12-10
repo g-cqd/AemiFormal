@@ -82,6 +82,7 @@ jobs:
           cp Proofs/AemiFormalSpec/.lake/build/lib/lean/AemiFormalSpec.olean /tmp/real-oleans/
           LEAN_LIBDIR="$(lake -d Proofs/AemiFormalSpec env lean --print-libdir)"
           cp "$LEAN_LIBDIR/Init/Prelude.olean" /tmp/real-oleans/lib/Init/Prelude.olean
+          cp "$LEAN_LIBDIR/Init/SizeOf.olean" /tmp/real-oleans/lib/Init/SizeOf.olean
           cp "$LEAN_LIBDIR/Init/Core.olean" /tmp/real-oleans/lib/Init/Core.olean
 
           # Benchmark Lean 4.21.0's own C++ kernel (Environment.addDeclCore) replaying Init.Prelude on this runner!
@@ -114,34 +115,41 @@ jobs:
 
           python3 - <<'PY' > /tmp/real-oleans/prelude-axioms.txt
           import struct
-          with open("/tmp/real-oleans/lib/Init/Prelude.olean", "rb") as f: b = f.read()
-          base = struct.unpack_from("<Q", b, 80)[0]
-          root = struct.unpack_from("<Q", b, 88)[0] - base
-          def u64(off): return struct.unpack_from("<Q", b, off)[0]
-          def ptr(w): return None if (w & 1) else (w - base)
-          def read_str(off):
-              sz = u64(off + 8)
-              s = b[off+32:off+32+sz]
-              return s[:-1].decode("utf-8", "replace") if s.endswith(b"\0") else s.decode("utf-8", "replace")
-          def read_name(w):
-              parts = []
-              while True:
-                  if w & 1: return ".".join(reversed(parts))
-                  off = w - base
-                  tag = b[off + 7]
-                  if tag == 1: parts.append(read_str(ptr(u64(off + 16)))); w = u64(off + 8)
-                  elif tag == 2: parts.append(str(u64(off + 16) >> 1)); w = u64(off + 8)
-                  else: return "?"
-          consts_off = ptr(u64(root + 8 + 2*8))
-          cnt = u64(consts_off + 8)
-          for i in range(cnt):
-              ci = ptr(u64(consts_off + 24 + i*8))
-              if b[ci + 7] == 0:
-                  val = ptr(u64(ci + 8))
-                  cval = ptr(u64(val + 8))
-                  name = read_name(u64(cval + 8))
-                  if name != "sorryAx":
-                      print(f"--allow-axiom {name}")
+          seen = set()
+          for path in [
+              "/tmp/real-oleans/lib/Init/Prelude.olean",
+              "/tmp/real-oleans/lib/Init/SizeOf.olean",
+              "/tmp/real-oleans/lib/Init/Core.olean",
+          ]:
+              with open(path, "rb") as f: b = f.read()
+              base = struct.unpack_from("<Q", b, 80)[0]
+              root = struct.unpack_from("<Q", b, 88)[0] - base
+              def u64(off): return struct.unpack_from("<Q", b, off)[0]
+              def ptr(w): return None if (w & 1) else (w - base)
+              def read_str(off):
+                  sz = u64(off + 8)
+                  s = b[off+32:off+32+sz]
+                  return s[:-1].decode("utf-8", "replace") if s.endswith(b"\0") else s.decode("utf-8", "replace")
+              def read_name(w):
+                  parts = []
+                  while True:
+                      if w & 1: return ".".join(reversed(parts))
+                      off = w - base
+                      tag = b[off + 7]
+                      if tag == 1: parts.append(read_str(ptr(u64(off + 16)))); w = u64(off + 8)
+                      elif tag == 2: parts.append(str(u64(off + 16) >> 1)); w = u64(off + 8)
+                      else: return "?"
+              consts_off = ptr(u64(root + 8 + 2*8))
+              cnt = u64(consts_off + 8)
+              for i in range(cnt):
+                  ci = ptr(u64(consts_off + 24 + i*8))
+                  if b[ci + 7] == 0:
+                      val = ptr(u64(ci + 8))
+                      cval = ptr(u64(val + 8))
+                      name = read_name(u64(cval + 8))
+                      if name != "sorryAx" and name not in seen:
+                          seen.add(name)
+                          print(f"--allow-axiom {name}")
           PY
           ls -lh /tmp/real-oleans/ /tmp/real-oleans/lib/Init/
 
@@ -183,6 +191,7 @@ jobs:
           mapfile -t AXIOM_ARGS < <(tr ' ' '\n' < /tmp/real-oleans/prelude-axioms.txt)
           time .build/release/aemiformal lean-check /tmp/real-oleans/lib/Init/Prelude.olean --workers 1 "${AXIOM_ARGS[@]}" --json
           time .build/release/aemiformal lean-check /tmp/real-oleans/lib/Init/Prelude.olean --workers 4 "${AXIOM_ARGS[@]}" --json
-          # Multi-module .olean dependency loading test: Init/Core.olean importing Init/Prelude.olean
+          # Multi-module .olean dependency loading + full CIC check: Init/Core.olean -> Init/SizeOf.olean -> Init/Prelude.olean
           time .build/release/aemiformal olean-inspect /tmp/real-oleans/lib/Init/Core.olean --load --json
+          time .build/release/aemiformal lean-check /tmp/real-oleans/lib/Init/Core.olean --olean-path /tmp/real-oleans/lib --workers 4 "${AXIOM_ARGS[@]}" --json
 

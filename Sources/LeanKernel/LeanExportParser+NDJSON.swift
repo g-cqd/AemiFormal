@@ -1,5 +1,5 @@
 internal import AemiJSONEngine
-internal import FormalSupport
+public import FormalSupport
 
 extension LeanExportParser {
     static func isNDJSON(_ bytes: [UInt8]) -> Bool {
@@ -16,146 +16,213 @@ extension LeanExportParser {
         return false
     }
 
-    /// Parses Lean 4 Export v3.0 / v3.1 NDJSON using `AemiJSONEngine` zero-copy `RawSpan` tape parsing
-    /// over line boundaries computed by NEON/AVX2 `ByteScanner.lineStarts`.
+    /// Streams NDJSON chunks from `readChunk` (returning `[]` on EOF), parsing ~256 KiB batches through
+    /// `AemiJSON.withParsed` to keep peak I/O RAM O(1) while driving `AemiJSON`'s SIMD Stage-1 scanner.
+    public static func parseNDJSONStream(
+        readChunk: () throws(LeanError) -> [UInt8],
+        budget: inout Budget
+    ) throws(LeanError) -> LeanEnvironment {
+        var state = ParseState()
+        state.env.sealForChecking()
+        var carry: [UInt8] = []
+        var batchBuf: [UInt8] = []
+        batchBuf.reserveCapacity(262_144)
+        var totalBytes = 0
+        var lineNo = 1
+
+        while true {
+            let chunk = try readChunk()
+            if chunk.isEmpty { break }
+            totalBytes += chunk.count
+            do { try budget.checkBytes(totalBytes, operation: "LeanExportParser.parseNDJSONStream") } catch {
+                throw .limit(error)
+            }
+            carry.append(contentsOf: chunk)
+            if let lastNL = carry.lastIndex(of: 0x0A) {
+                let splitEnd = lastNL + 1
+                try parseNDJSONSliceRange(
+                    carry,
+                    range: 0 ..< splitEnd,
+                    startLine: &lineNo,
+                    batchBuf: &batchBuf,
+                    state: &state,
+                    budget: &budget
+                )
+                carry.removeFirst(splitEnd)
+            }
+        }
+        if !carry.isEmpty {
+            try parseNDJSONSliceRange(
+                carry,
+                range: 0 ..< carry.count,
+                startLine: &lineNo,
+                batchBuf: &batchBuf,
+                state: &state,
+                budget: &budget
+            )
+        }
+        return state.env
+    }
+
+    /// Parses in-memory NDJSON bytes in ~256 KiB batched JSON arrays via `AemiJSONEngine` `RawSpan`.
     static func parseNDJSON(
         bytes: [UInt8],
         lineStarts: [Int],
         budget: inout Budget
     ) throws(LeanError) -> LeanEnvironment {
         var state = ParseState()
-        // Export files assign unique dense IDs; skipping the parse-time hash table cuts RAM & parse CPU sharply.
         state.env.sealForChecking()
-        let lineCount = lineStarts.count
-        let result: Result<LeanEnvironment, LeanError> = bytes.withUnsafeBytes { rawBuf in
-            guard let base = rawBuf.baseAddress else { return .success(state.env) }
-            for idx in 0 ..< lineCount {
-                let lineNo = idx + 1
-                do throws(LimitError) {
-                    try budget.consumeSteps(operation: "LeanExportParser.parseNDJSON")
-                } catch { return .failure(.limit(error)) }
+        var batchBuf: [UInt8] = []
+        batchBuf.reserveCapacity(min(bytes.count + 2, 262_144))
+        var lineNo = 1
+        var cursor = 0
+        let batchTarget = 256 * 1024
 
-                var lineStart = lineStarts[idx]
-                var lineEnd = (idx + 1 < lineCount) ? (lineStarts[idx + 1] - 1) : bytes.count
-                while lineStart < lineEnd && (bytes[lineStart] == 0x20 || bytes[lineStart] == 0x09) {
-                    lineStart += 1
-                }
-                while lineEnd > lineStart
-                    && (bytes[lineEnd - 1] == 0x0D || bytes[lineEnd - 1] == 0x20 || bytes[lineEnd - 1] == 0x09)
-                {
-                    lineEnd -= 1
-                }
-                guard lineStart < lineEnd else { continue }
+        while cursor < bytes.count {
+            var end = min(bytes.count, cursor + batchTarget)
+            if end < bytes.count {
+                while end < bytes.count && bytes[end] != 0x0A { end += 1 }
+                if end < bytes.count { end += 1 }
+            }
+            try parseNDJSONSliceRange(
+                bytes,
+                range: cursor ..< end,
+                startLine: &lineNo,
+                batchBuf: &batchBuf,
+                state: &state,
+                budget: &budget
+            )
+            cursor = end
+        }
+        return state.env
+    }
 
-                let lineRaw = unsafe UnsafeRawBufferPointer(start: base + lineStart, count: lineEnd - lineStart)
-                let lineSpan = unsafe RawSpan(_unsafeBytes: lineRaw)
-                do {
-                    let lineResult: Result<Void, LeanError> = try AemiJSON.withParsed(lineSpan) { doc in
-                        do throws(LeanError) {
-                            try parseNDJSONObject(doc.root, line: lineNo, state: &state, budget: &budget)
-                            return .success(())
+    private static func parseNDJSONSliceRange(
+        _ bytes: [UInt8],
+        range: Range<Int>,
+        startLine: inout Int,
+        batchBuf: inout [UInt8],
+        state: inout ParseState,
+        budget: inout Budget
+    ) throws(LeanError) {
+        let start = range.lowerBound
+        let end = range.upperBound
+        var lineNumbers: [Int] = []
+        lineNumbers.reserveCapacity(4096)
+        batchBuf.removeAll(keepingCapacity: true)
+        batchBuf.append(0x5B)  // '['
+
+        var pos = start
+        if pos == 0, end >= 3, bytes[0] == 0xEF, bytes[1] == 0xBB, bytes[2] == 0xBF { pos = 3 }
+        var curLine = startLine
+        var emittedAny = false
+
+        while pos < end {
+            var lineEnd = pos
+            while lineEnd < end && bytes[lineEnd] != 0x0A { lineEnd += 1 }
+            let nextPos = (lineEnd < end) ? (lineEnd + 1) : end
+
+            var s = pos
+            var e = lineEnd
+            while s < e && (bytes[s] == 0x20 || bytes[s] == 0x09) { s += 1 }
+            while e > s && (bytes[e - 1] == 0x0D || bytes[e - 1] == 0x20 || bytes[e - 1] == 0x09) { e -= 1 }
+            if s < e {
+                if emittedAny { batchBuf.append(0x2C) }  // ','
+                batchBuf.append(contentsOf: bytes[s ..< e])
+                lineNumbers.append(curLine)
+                emittedAny = true
+            }
+            curLine += 1
+            pos = nextPos
+        }
+        batchBuf.append(0x5D)  // ']'
+        let initialLine = startLine
+        startLine = curLine
+        guard emittedAny else { return }
+
+        let batchOutcome: Result<Void, LeanError>? = batchBuf.withUnsafeBytes { rawBuf in
+            guard let base = rawBuf.baseAddress else { return .success(()) }
+            let span = unsafe RawSpan(_unsafeBytes: UnsafeRawBufferPointer(start: base, count: batchBuf.count))
+            do {
+                return try AemiJSON.withParsed(span) { doc in
+                    var failure: LeanError?
+                    var idx = 0
+                    doc.root.forEachElement { elem in
+                        guard failure == nil else { return }
+                        let ln = idx < lineNumbers.count ? lineNumbers[idx] : initialLine
+                        idx += 1
+                        do throws(LimitError) {
+                            try budget.consumeSteps(operation: "LeanExportParser.parseNDJSON")
                         } catch {
-                            return .failure(error)
+                            failure = .limit(error)
+                            return
+                        }
+                        do throws(LeanError) {
+                            try parseNDJSONObject(elem, line: ln, state: &state, budget: &budget)
+                        } catch {
+                            failure = error
                         }
                     }
-                    if case .failure(let err) = lineResult { return .failure(err) }
-                } catch {
-                    return .failure(.parseError(line: lineNo, message: "invalid NDJSON: \(error)"))
+                    if let err = failure { return .failure(err) }
+                    return .success(())
                 }
+            } catch {
+                return nil  // Syntax error in batch: fall back to per-line parse for exact line number.
             }
-            return .success(state.env)
         }
-        return try result.get()
+        if let outcome = batchOutcome {
+            try outcome.get()
+            return
+        }
+        try parseNDJSONLineByLineFallback(
+            bytes,
+            start: start,
+            end: end,
+            initialLine: initialLine,
+            state: &state,
+            budget: &budget
+        )
     }
 
-    private static func parseNDJSONObject(
-        _ root: JSON,
-        line: Int,
+    private static func parseNDJSONLineByLineFallback(
+        _ bytes: [UInt8],
+        start: Int,
+        end: Int,
+        initialLine: Int,
         state: inout ParseState,
         budget: inout Budget
     ) throws(LeanError) {
-        guard root.isObject else { throw .parseError(line: line, message: "expected JSON object") }
-        if root["meta"].exists { return }
-
-        if let nameID = root["in"].int {
-            try parseNDJSONName(root, id: nameID, line: line, state: &state)
-            return
-        }
-        if let levelID = root["il"].int {
-            try parseNDJSONLevel(root, id: levelID, line: line, state: &state, budget: &budget)
-            return
-        }
-        if let exprID = root["ie"].int {
-            try parseNDJSONExpr(root, id: exprID, line: line, state: &state, budget: &budget)
-            return
-        }
-        try parseNDJSONDecl(root, line: line, state: &state)
-    }
-
-    private static func parseNDJSONName(
-        _ root: JSON,
-        id: Int,
-        line: Int,
-        state: inout ParseState
-    ) throws(LeanError) {
-        let strObj = root["str"]
-        if strObj.isObject {
-            guard let pre = strObj["pre"].int, let parent = state.name(pre), let part = strObj["str"].string else {
-                throw .parseError(line: line, message: "malformed NDJSON Name.str")
+        var pos = start
+        var curLine = initialLine
+        let result: Result<Void, LeanError> = bytes.withUnsafeBytes { rawBuf in
+            guard let base = rawBuf.baseAddress else { return .success(()) }
+            while pos < end {
+                var lineEnd = pos
+                while lineEnd < end && bytes[lineEnd] != 0x0A { lineEnd += 1 }
+                let nextPos = (lineEnd < end) ? (lineEnd + 1) : end
+                var s = pos
+                var e = lineEnd
+                while s < e && (bytes[s] == 0x20 || bytes[s] == 0x09) { s += 1 }
+                while e > s && (bytes[e - 1] == 0x0D || bytes[e - 1] == 0x20 || bytes[e - 1] == 0x09) { e -= 1 }
+                if s < e {
+                    let span = unsafe RawSpan(_unsafeBytes: UnsafeRawBufferPointer(start: base + s, count: e - s))
+                    do {
+                        let lineRes: Result<Void, LeanError> = try AemiJSON.withParsed(span) { doc in
+                            do throws(LeanError) {
+                                try parseNDJSONObject(doc.root, line: curLine, state: &state, budget: &budget)
+                                return .success(())
+                            } catch { return .failure(error) }
+                        }
+                        if case .failure(let err) = lineRes { return .failure(err) }
+                    } catch {
+                        return .failure(.parseError(line: curLine, message: "invalid NDJSON: \(error)"))
+                    }
+                }
+                curLine += 1
+                pos = nextPos
             }
-            state.setName(id, parent.isEmpty ? part : "\(parent).\(part)")
-            return
+            return .success(())
         }
-        let numObj = root["num"]
-        if numObj.isObject {
-            guard let pre = numObj["pre"].int, let parent = state.name(pre), let num = numObj["i"].int else {
-                throw .parseError(line: line, message: "malformed NDJSON Name.num")
-            }
-            state.setName(id, parent.isEmpty ? "\(num)" : "\(parent).\(num)")
-            return
-        }
-        throw .parseError(line: line, message: "unknown NDJSON name record")
-    }
-
-    private static func parseNDJSONLevel(
-        _ root: JSON,
-        id: Int,
-        line: Int,
-        state: inout ParseState,
-        budget: inout Budget
-    ) throws(LeanError) {
-        if let innerIdx = root["succ"].int {
-            guard let inner = state.level(innerIdx) else {
-                throw .parseError(line: line, message: "unknown level index in succ")
-            }
-            state.setLevel(id, try state.env.internLevel(.succ(inner), budget: &budget))
-            return
-        }
-        if let paramNameIdx = root["param"].int {
-            guard let name = state.name(paramNameIdx) else {
-                throw .parseError(line: line, message: "unknown name index in level param")
-            }
-            state.setLevel(id, try state.env.internLevel(.param(name), budget: &budget))
-            return
-        }
-        let maxArr = root["max"]
-        if maxArr.isArray {
-            guard maxArr.count == 2,
-                let a = maxArr[index: 0].int.flatMap({ state.level($0) }),
-                let b = maxArr[index: 1].int.flatMap({ state.level($0) })
-            else { throw .parseError(line: line, message: "malformed NDJSON Level.max") }
-            state.setLevel(id, try state.env.internLevel(.max(a, b), budget: &budget))
-            return
-        }
-        let imaxArr = root["imax"]
-        if imaxArr.isArray {
-            guard imaxArr.count == 2,
-                let a = imaxArr[index: 0].int.flatMap({ state.level($0) }),
-                let b = imaxArr[index: 1].int.flatMap({ state.level($0) })
-            else { throw .parseError(line: line, message: "malformed NDJSON Level.imax") }
-            state.setLevel(id, try state.env.internLevel(.imax(a, b), budget: &budget))
-            return
-        }
-        throw .parseError(line: line, message: "unknown NDJSON level record")
+        try result.get()
     }
 }

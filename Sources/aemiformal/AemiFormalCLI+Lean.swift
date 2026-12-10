@@ -22,9 +22,10 @@ extension AemiFormalCLI {
 
     static func runLeanCheck(args: [String]) async {
         let options = parseLeanCheckOptions(args)
-        guard let data = try? Data(contentsOf: URL(fileURLWithPath: options.filePath)) else {
+        guard let handle = try? FileHandle(forReadingFrom: URL(fileURLWithPath: options.filePath)) else {
             fail("cannot read export file \(options.filePath)", code: 66)
         }
+        defer { try? handle.close() }
         do {
             var budget = Budget(
                 maxSteps: options.maxSteps,
@@ -32,21 +33,40 @@ extension AemiFormalCLI {
                 maxBytes: options.maxBytes,
                 maxNodes: options.maxNodes
             )
-            let bytes = [UInt8](data)
+            let peekData = (try? handle.read(upToCount: 64)) ?? Data()
+            try? handle.seek(toOffset: 0)
+            let peekBytes = [UInt8](peekData)
             var env: LeanEnvironment
             if !options.oleanPaths.isEmpty {
+                guard let data = try? Data(contentsOf: URL(fileURLWithPath: options.filePath)) else {
+                    fail("cannot read export file \(options.filePath)", code: 66)
+                }
                 let rootName = URL(fileURLWithPath: options.filePath).deletingPathExtension().lastPathComponent
                 let loaded = try LeanOLeanLoader.loadWithImports(
                     rootName: rootName,
-                    rootBytes: bytes,
+                    rootBytes: [UInt8](data),
                     resolveImport: { modName throws(LeanError) in
                         try resolveOLeanFile(moduleName: modName, searchPaths: options.oleanPaths)
                     },
                     budget: &budget
                 )
                 env = loaded.environment
+            } else if peekBytes.first == 0x7B
+                || (peekBytes.count >= 4 && peekBytes[0] == 0xEF && peekBytes[1] == 0xBB && peekBytes[2] == 0xBF
+                    && peekBytes[3] == 0x7B)
+            {
+                env = try LeanExportParser.parseNDJSONStream(
+                    readChunk: { () throws(LeanError) -> [UInt8] in
+                        guard let chunk = try? handle.read(upToCount: 256 * 1024), !chunk.isEmpty else { return [] }
+                        return [UInt8](chunk)
+                    },
+                    budget: &budget
+                )
             } else {
-                env = try LeanExportParser.parse(bytes: bytes, budget: &budget)
+                guard let data = try? Data(contentsOf: URL(fileURLWithPath: options.filePath)) else {
+                    fail("cannot read export file \(options.filePath)", code: 66)
+                }
+                env = try LeanExportParser.parse(bytes: [UInt8](data), budget: &budget)
             }
             env.sealForChecking()
             let report: LeanChecker.Report
