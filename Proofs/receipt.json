@@ -8,7 +8,7 @@
     {
       "codeFingerprint" : "937b64ac1eb8a0e5282d638f725819d3c23a736fa82596056138488fe8f09088",
       "declaration" : "Fingerprint128.slotIndex(hashLo:capacity:)",
-      "line" : 26,
+      "line" : 33,
       "path" : "Sources/FormalKernels/Fingerprint128.swift",
       "reference" : "smt2:slotIndex",
       "role" : "realizes",
@@ -17,7 +17,7 @@
     {
       "codeFingerprint" : "e32a0adf71943424e510acbefd894d419ab8495f4819751f167cfd83cce0d83c",
       "declaration" : "Fingerprint128.nextProbeSlot(slot:capacity:)",
-      "line" : 35,
+      "line" : 42,
       "path" : "Sources/FormalKernels/Fingerprint128.swift",
       "reference" : "smt2:nextProbeSlot",
       "role" : "realizes",

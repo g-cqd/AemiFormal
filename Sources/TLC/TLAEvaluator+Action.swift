@@ -166,12 +166,10 @@ extension TLAEvaluator {
         context: ActionContext,
         worklist: inout [ActionBranch]
     ) throws(TLAError) {
-        for variable in vars {
-            guard let curVal = context.currentState[variable] else {
-                throw .evalError("UNCHANGED variable `\(variable)` missing")
-            }
-            if let existing = branch.assigned[variable], existing != curVal { return }
-            branch.assigned[variable] = curVal
+        for v in vars {
+            guard let cur = context.currentState[v] else { throw .evalError("UNCHANGED variable `\(v)` missing") }
+            if let existing = branch.assigned[v], existing != cur { return }
+            branch.assigned[v] = cur
         }
         worklist.append(branch)
     }
@@ -183,19 +181,14 @@ extension TLAEvaluator {
         context: ActionContext,
         worklist: inout [ActionBranch]
     ) throws(TLAError) {
-        if let target = assignmentTarget(pair.lhs, isInit: context.isInit) {
-            let val = try eval(
-                pair.rhs,
-                state: context.currentState,
-                nextState: branch.assigned,
-                bindings: branch.bindings
-            )
-            if let existing = branch.assigned[target], existing != val { return }
-            branch.assigned[target] = val
-            worklist.append(branch)
-        } else if try evalBoolGuard(exprID, branch: branch, context: context) {
-            worklist.append(branch)
+        guard let target = assignmentTarget(pair.lhs, isInit: context.isInit) else {
+            if try evalBoolGuard(exprID, branch: branch, context: context) { worklist.append(branch) }
+            return
         }
+        let val = try eval(pair.rhs, state: context.currentState, nextState: branch.assigned, bindings: branch.bindings)
+        if let existing = branch.assigned[target], existing != val { return }
+        branch.assigned[target] = val
+        worklist.append(branch)
     }
 
     private mutating func stepAssignMem(
@@ -205,25 +198,22 @@ extension TLAEvaluator {
         context: ActionContext,
         worklist: inout [ActionBranch]
     ) throws(TLAError) {
-        if let target = assignmentTarget(pair.lhs, isInit: context.isInit) {
-            guard
-                case .set(let elements) = try eval(
-                    pair.rhs,
-                    state: context.currentState,
-                    nextState: branch.assigned,
-                    bindings: branch.bindings
-                )
-            else {
-                throw .evalError("`\\in` assignment RHS must evaluate to a set")
-            }
-            for elem in elements.reversed() {
-                if let existing = branch.assigned[target], existing != elem { continue }
-                var child = branch
-                child.assigned[target] = elem
-                worklist.append(child)
-            }
-        } else if try evalBoolGuard(exprID, branch: branch, context: context) {
-            worklist.append(branch)
+        guard let target = assignmentTarget(pair.lhs, isInit: context.isInit) else {
+            if try evalBoolGuard(exprID, branch: branch, context: context) { worklist.append(branch) }
+            return
+        }
+        guard
+            case .set(let elements) = try eval(
+                pair.rhs,
+                state: context.currentState,
+                nextState: branch.assigned,
+                bindings: branch.bindings
+            )
+        else { throw .evalError("`\\in` assignment RHS must evaluate to a set") }
+        for elem in elements.reversed() where branch.assigned[target] == nil || branch.assigned[target] == elem {
+            var child = branch
+            child.assigned[target] = elem
+            worklist.append(child)
         }
     }
 
