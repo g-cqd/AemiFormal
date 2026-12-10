@@ -101,20 +101,98 @@ extension LeanChecker {
             majorExpanded = reducedMajor
         }
         let (ctorHead, ctorArgs) = try collectAppSpine(majorExpanded)
-        guard case .const(let ctorName, _) = try env.expr(ctorHead),
+        if case .const(let ctorName, _) = try env.expr(ctorHead),
             case .constructor(let ctorInfo) = env.declarations[ctorName],
             let ruleRHS = rec.rules[ctorName],
             ctorArgs.count == ctorInfo.numParams + ctorInfo.numFields
+        {
+            var result = try instantiateDecl(ruleRHS, params: rec.levelParams, levels: levels)
+            let prefixCount = rec.numParams + rec.numMotives + rec.numMinors
+            for arg in forwardArgs[0 ..< prefixCount] {
+                result = try env.internExpr(.app(fn: result, arg: arg), budget: &budget)
+            }
+            for field in ctorArgs[ctorInfo.numParams...] {
+                result = try env.internExpr(.app(fn: result, arg: field), budget: &budget)
+            }
+            return result
+        }
+        return try applyStructEtaRecursor(rec, levels: levels, forwardArgs: forwardArgs, reducedMajor: majorExpanded)
+    }
+
+    /// Structure η-reduction for recursors (`to_ctor_when_structure`): expands an abstract major premise
+    /// of a non-Prop, single-constructor, non-indexed structure into projections `x.0 ... x.{k-1}`.
+    private mutating func applyStructEtaRecursor(
+        _ rec: LeanDeclaration.RecursorInfo,
+        levels: [Int],
+        forwardArgs: [Int],
+        reducedMajor: Int
+    ) throws(LeanError) -> Int? {
+        guard case .inductive(let indInfo) = env.declarations[rec.inductiveName],
+            indInfo.constructors.count == 1,
+            indInfo.numIndices == 0,
+            let ctorName = indInfo.constructors.first,
+            case .constructor(let ctorInfo) = env.declarations[ctorName],
+            let ruleRHS = rec.rules[ctorName]
         else { return nil }
+
+        // Only expand non-Prop structures (preserves Prop projection soundness).
+        var typeCur = indInfo.type
+        while case .forallE(_, _, let body, _) = try env.expr(typeCur) { typeCur = body }
+        if case .sort(let lvl) = try env.expr(typeCur), try env.isLevelEquiv(lvl, 0, budget: &budget) {
+            return nil
+        }
+
+        // Guard against recursive single-constructor inductives (e.g. Acc) to guarantee termination.
+        if try exprMentionsConst(ctorInfo.type, name: indInfo.name, excludingReturnHead: true) {
+            return nil
+        }
+
         var result = try instantiateDecl(ruleRHS, params: rec.levelParams, levels: levels)
         let prefixCount = rec.numParams + rec.numMotives + rec.numMinors
         for arg in forwardArgs[0 ..< prefixCount] {
             result = try env.internExpr(.app(fn: result, arg: arg), budget: &budget)
         }
-        for field in ctorArgs[ctorInfo.numParams...] {
-            result = try env.internExpr(.app(fn: result, arg: field), budget: &budget)
+        for i in 0 ..< ctorInfo.numFields {
+            let fieldProj = try env.internExpr(
+                .proj(typeName: indInfo.name, index: i, structExpr: reducedMajor),
+                budget: &budget
+            )
+            result = try env.internExpr(.app(fn: result, arg: fieldProj), budget: &budget)
         }
         return result
+    }
+
+    private func exprMentionsConst(_ exprID: Int, name: String, excludingReturnHead: Bool) throws(LeanError) -> Bool {
+        var cur = exprID
+        var stack: [Int] = []
+        if excludingReturnHead {
+            while case .forallE(_, let dom, let body, _) = try env.expr(cur) {
+                stack.append(dom)
+                cur = body
+            }
+        } else {
+            stack.append(exprID)
+        }
+        var visited: Set<Int> = []
+        while let id = stack.popLast() {
+            if !visited.insert(id).inserted { continue }
+            switch try env.expr(id) {
+                case .const(let n, _): if n == name { return true }
+                case .app(let f, let a):
+                    stack.append(f)
+                    stack.append(a)
+                case .lam(_, let d, let b, _), .forallE(_, let d, let b, _):
+                    stack.append(d)
+                    stack.append(b)
+                case .letE(_, let t, let v, let b):
+                    stack.append(t)
+                    stack.append(v)
+                    stack.append(b)
+                case .proj(_, _, let s): stack.append(s)
+                case .bvar, .fvar, .sort, .litNat, .litStr: break
+            }
+        }
+        return false
     }
 
     private mutating func boolConst(_ value: Bool) throws(LeanError) -> Int {
