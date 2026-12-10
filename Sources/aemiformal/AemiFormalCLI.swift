@@ -25,7 +25,7 @@ struct AemiFormalCLI {
             case "tlc":
                 await runTLC(args: rest)
             case "lean-check":
-                runLeanCheck(args: rest)
+                await runLeanCheck(args: rest)
             case "-h", "--help", "help":
                 printUsage()
                 exit(0)
@@ -116,81 +116,6 @@ struct AemiFormalCLI {
         }
     }
 
-    private static func runLeanCheck(args: [String]) {
-        var positional: [String] = []
-        var allowed = LeanChecker.standardAxioms
-        var maxBytes = 1024 * 1024 * 1024  // 1 GiB
-        var maxNodes = 25_000_000
-        var maxSteps = 500_000_000
-        var jsonOutput = false
-        var idx = 0
-        while idx < args.count {
-            switch args[idx] {
-                case "--allow-axiom":
-                    guard idx + 1 < args.count else { fail("missing value for --allow-axiom", code: 64) }
-                    allowed.insert(args[idx + 1])
-                    idx += 2
-                case "--max-bytes":
-                    guard idx + 1 < args.count, let n = Int(args[idx + 1]), n >= 1 else {
-                        fail("invalid --max-bytes", code: 64)
-                    }
-                    maxBytes = n
-                    idx += 2
-                case "--max-nodes":
-                    guard idx + 1 < args.count, let n = Int(args[idx + 1]), n >= 1 else {
-                        fail("invalid --max-nodes", code: 64)
-                    }
-                    maxNodes = n
-                    idx += 2
-                case "--max-steps":
-                    guard idx + 1 < args.count, let n = Int(args[idx + 1]), n >= 1 else {
-                        fail("invalid --max-steps", code: 64)
-                    }
-                    maxSteps = n
-                    idx += 2
-                case "--json":
-                    jsonOutput = true
-                    idx += 1
-                default:
-                    positional.append(args[idx])
-                    idx += 1
-            }
-        }
-        guard positional.count == 1 else {
-            fail(
-                "usage: aemiformal lean-check <export.txt> [--allow-axiom NAME] [--max-bytes N] [--max-nodes N] [--max-steps N] [--json]",
-                code: 64
-            )
-        }
-        guard let data = try? Data(contentsOf: URL(fileURLWithPath: positional[0])) else {
-            fail("cannot read export file \(positional[0])", code: 66)
-        }
-        do {
-            var budget = Budget(maxSteps: maxSteps, maxDepth: 4096, maxBytes: maxBytes, maxNodes: maxNodes)
-            let env = try LeanExportParser.parse(bytes: [UInt8](data), budget: &budget)
-            var checker = LeanChecker(env: env, budget: budget)
-            let report = try checker.checkAll(allowedAxioms: allowed)
-            if jsonOutput {
-                print(
-                    "{\"status\":\"ok\",\"checkedDeclarations\":\(report.checkedDeclarations),\"exprNodes\":\(checker.env.exprs.count)}"
-                )
-            } else {
-                print(
-                    "aemiformal lean-check: ok (\(report.checkedDeclarations) declaration(s), \(checker.env.exprs.count) expr nodes verified)"
-                )
-            }
-            exit(0)
-        } catch {
-            if jsonOutput {
-                let escaped = "\(error)".replacing("\"", with: "\\\"")
-                print("{\"status\":\"failed\",\"error\":\"\(escaped)\"}")
-            } else {
-                fputs("aemiformal lean-check: failed: \(error)\n", stderr)
-            }
-            exit(1)
-        }
-    }
-
     private static func emitTLCResult(_ result: TLCResult, json: Bool) {
         let verdictStr: String
         let detail: String?
@@ -232,7 +157,7 @@ struct AemiFormalCLI {
         )
     }
 
-    private static func fail(_ message: String, code: Int32) -> Never {
+    static func fail(_ message: String, code: Int32) -> Never {
         fputs("aemiformal: \(message)\n", stderr)
         exit(code)
     }

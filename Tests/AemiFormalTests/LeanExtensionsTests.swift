@@ -1,0 +1,122 @@
+import FormalSupport
+import LeanKernel
+import Testing
+
+@Suite("LeanKernel Nat/Quot/K-rule & Parallel Checking")
+struct LeanExtensionsTests {
+    @Test("BigNat handles 2^64 (UInt64.size) and arbitrary-precision arithmetic")
+    func bigNatArithmetic() {
+        let two64 = BigNat(decimalString: "18446744073709551616")
+        #expect(two64 != nil)
+        #expect(two64?.decimalDescription == "18446744073709551616")
+        #expect(two64?.pred() == BigNat(UInt64.max))
+        #expect(BigNat(UInt64.max).succ() == two64)
+
+        let sum = two64!.add(BigNat(42))
+        #expect(sum.decimalDescription == "18446744073709551658")
+        #expect(sum.sub(two64!) == BigNat(42))
+        #expect(BigNat(3).sub(BigNat(10)) == .zero)
+
+        let prod = two64!.mul(two64!)
+        #expect(prod.decimalDescription == "340282366920938463463374607431768211456")
+        let (q, r) = prod.add(BigNat(7)).divMod(two64!)
+        #expect(q == two64)
+        #expect(r == BigNat(7))
+    }
+
+    @Test("kernel Nat reduction evaluates 2^64 + 5 and matches Nat.zero/Nat.succ")
+    func kernelNatReduction() throws {
+        var budget = Budget(maxSteps: 50_000)
+        var env = LeanEnvironment()
+        let type0 = try env.internExpr(.sort(level: try env.internLevel(.succ(0), budget: &budget)), budget: &budget)
+        try env.add(.axiom(name: "Nat", levelParams: [], type: type0))
+        let nat = try env.internExpr(.const(name: "Nat", levels: []), budget: &budget)
+        let natToNat = try env.internExpr(.forallE(name: "n", domain: nat, body: nat, info: .default), budget: &budget)
+        let natBin = try env.internExpr(
+            .forallE(name: "m", domain: nat, body: natToNat, info: .default),
+            budget: &budget
+        )
+        try env.add(.axiom(name: "Nat.zero", levelParams: [], type: nat))
+        try env.add(.axiom(name: "Nat.succ", levelParams: [], type: natToNat))
+        try env.add(.axiom(name: "Nat.add", levelParams: [], type: natBin))
+
+        let two64 = try env.internExpr(.litNat(BigNat(decimalString: "18446744073709551616")!), budget: &budget)
+        let five = try env.internExpr(.litNat(5), budget: &budget)
+        let expected = try env.internExpr(.litNat(BigNat(decimalString: "18446744073709551621")!), budget: &budget)
+        let addConst = try env.internExpr(.const(name: "Nat.add", levels: []), budget: &budget)
+        let add1 = try env.internExpr(.app(fn: addConst, arg: two64), budget: &budget)
+        let addExpr = try env.internExpr(.app(fn: add1, arg: five), budget: &budget)
+
+        var checker = LeanChecker(env: env, budget: budget)
+        #expect(try checker.isDefEq(addExpr, expected))
+
+        let zeroLit = try checker.env.internExpr(.litNat(0), budget: &checker.budget)
+        let zeroConst = try checker.env.internExpr(.const(name: "Nat.zero", levels: []), budget: &checker.budget)
+        #expect(try checker.isDefEq(zeroLit, zeroConst))
+
+        let oneLit = try checker.env.internExpr(.litNat(1), budget: &checker.budget)
+        let succConst = try checker.env.internExpr(.const(name: "Nat.succ", levels: []), budget: &checker.budget)
+        let succZero = try checker.env.internExpr(.app(fn: succConst, arg: zeroConst), budget: &checker.budget)
+        #expect(try checker.isDefEq(oneLit, succZero))
+    }
+
+    @Test("Quot.lift reduces Quot.mk a to f a")
+    func quotientLiftReduction() throws {
+        var budget = Budget(maxSteps: 50_000)
+        var env = LeanEnvironment()
+        let type0 = try env.internExpr(.sort(level: try env.internLevel(.succ(0), budget: &budget)), budget: &budget)
+        try env.add(.axiom(name: "A", levelParams: [], type: type0))
+        let aType = try env.internExpr(.const(name: "A", levels: []), budget: &budget)
+        try env.add(.axiom(name: "r", levelParams: [], type: aType))
+        try env.add(.axiom(name: "f", levelParams: [], type: aType))
+        try env.add(.axiom(name: "h", levelParams: [], type: aType))
+        try env.add(.axiom(name: "x", levelParams: [], type: aType))
+        try env.add(.quotient(name: "Quot.mk", levelParams: [], type: aType))
+        try env.add(.quotient(name: "Quot.lift", levelParams: [], type: aType))
+
+        let r = try env.internExpr(.const(name: "r", levels: []), budget: &budget)
+        let f = try env.internExpr(.const(name: "f", levels: []), budget: &budget)
+        let h = try env.internExpr(.const(name: "h", levels: []), budget: &budget)
+        let x = try env.internExpr(.const(name: "x", levels: []), budget: &budget)
+        let mk = try env.internExpr(.const(name: "Quot.mk", levels: []), budget: &budget)
+        let lift = try env.internExpr(.const(name: "Quot.lift", levels: []), budget: &budget)
+
+        var mkApp = try env.internExpr(.app(fn: mk, arg: aType), budget: &budget)
+        mkApp = try env.internExpr(.app(fn: mkApp, arg: r), budget: &budget)
+        mkApp = try env.internExpr(.app(fn: mkApp, arg: x), budget: &budget)
+
+        var liftApp = lift
+        for arg in [aType, r, aType, f, h, mkApp] {
+            liftApp = try env.internExpr(.app(fn: liftApp, arg: arg), budget: &budget)
+        }
+        let fx = try env.internExpr(.app(fn: f, arg: x), budget: &budget)
+
+        var checker = LeanChecker(env: env, budget: budget)
+        #expect(try checker.isDefEq(liftApp, fx))
+    }
+
+    @Test("parallel checker matches serial checker across multiple workers")
+    func parallelMatchesSerial() async throws {
+        var lines = [
+            "0.1.0",
+            "1 #NS 0 u", "2 #NS 0 A", "3 #NS 0 x",
+            "1 #UP 1",
+            "0 #ES 1", "1 #EV 0", "2 #EV 1",
+            "3 #EP #BD 3 1 2", "4 #EP #BD 2 0 3",
+            "5 #EL #BD 3 1 1", "6 #EL #BD 2 0 5"
+        ]
+        for i in 0 ..< 40 {
+            let nid = 10 + i
+            lines.append("\(nid) #NS 0 id\(i)")
+            lines.append("#DEF \(nid) 4 6 1")
+        }
+        var budget = Budget(maxSteps: 200_000)
+        let env = try LeanExportParser.parse(lines.joined(separator: "\n"), budget: &budget)
+
+        var serial = LeanChecker(env: env, budget: budget)
+        let serialReport = try serial.checkAll()
+        let parallelReport = try await LeanChecker.checkAllParallel(env: env, budget: budget, workers: 4)
+        #expect(parallelReport == serialReport)
+        #expect(parallelReport.checkedDeclarations == 40)
+    }
+}

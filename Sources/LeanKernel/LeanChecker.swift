@@ -38,32 +38,7 @@ public struct LeanChecker: Sendable {
 
     /// Checks all declarations in `env` in declaration order and audits transitive axioms.
     public mutating func checkAll(allowedAxioms: Set<String> = standardAxioms) throws(LeanError) -> Report {
-        let effectiveAllowed = allowedAxioms.subtracting(["sorryAx"])
-        var axiomsMap: [String: [String]] = [:]
-
-        for name in env.declarationOrder {
-            guard let decl = env.declarations[name] else {
-                throw .unknownConstant(name)
-            }
-            let checkpoint = env.scratchCheckpoint()
-            let typeOfType = try inferType(decl.type)
-            let whnfSort = try whnf(typeOfType)
-            guard case .sort = try env.expr(whnfSort) else {
-                throw .expectedSort("declaration `\(name)` type is not a Sort")
-            }
-            if let value = decl.value {
-                let inferred = try inferType(value)
-                guard try isDefEq(inferred, decl.type) else {
-                    throw .typeMismatch(declaration: name, detail: "inferred value type does not match declared type")
-                }
-                let used = try env.collectAxioms(of: name, budget: &budget)
-                axiomsMap[name] = used
-                for axiom in used where !effectiveAllowed.contains(axiom) {
-                    throw .disallowedAxiom(declaration: name, axiom: axiom)
-                }
-            }
-            env.restoreScratch(checkpoint)
-        }
+        let axiomsMap = try checkRange(0 ..< env.declarationOrder.count, allowedAxioms: allowedAxioms)
         return Report(checkedDeclarations: env.declarationOrder.count, axiomsByDeclaration: axiomsMap)
     }
 

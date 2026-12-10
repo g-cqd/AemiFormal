@@ -28,8 +28,8 @@ public enum LeanExpr: Hashable, Sendable {
     case letE(name: String, type: Int, value: Int, body: Int)
     /// Structure field projection `structExpr.index` for structure `typeName` (`#EJ`).
     case proj(typeName: String, index: Int, structExpr: Int)
-    /// Natural number literal.
-    case litNat(UInt64)
+    /// Natural number literal (arbitrary precision, supporting `2^64` and beyond).
+    case litNat(BigNat)
     /// String literal.
     case litStr(String)
 }

@@ -62,6 +62,7 @@ public enum LeanDeclaration: Hashable, Sendable {
         public let numMotives: Int
         public let numMinors: Int
         public let numIndices: Int
+        public let isK: Bool
         public let rules: [String: Int]
 
         public init(
@@ -73,6 +74,7 @@ public enum LeanDeclaration: Hashable, Sendable {
             numMotives: Int,
             numMinors: Int,
             numIndices: Int,
+            isK: Bool = false,
             rules: [String: Int]
         ) {
             self.name = name
@@ -83,6 +85,7 @@ public enum LeanDeclaration: Hashable, Sendable {
             self.numMotives = numMotives
             self.numMinors = numMinors
             self.numIndices = numIndices
+            self.isK = isK
             self.rules = rules
         }
     }

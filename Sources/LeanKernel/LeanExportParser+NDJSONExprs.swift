@@ -85,7 +85,7 @@ extension LeanExportParser {
             )
             return
         }
-        if let natStr = root["natVal"].string, let val = UInt64(natStr) {
+        if let natStr = root["natVal"].string, let val = BigNat(decimalString: natStr) {
             state.setExpr(id, try state.env.internExpr(.litNat(val), budget: &budget))
             return
         }

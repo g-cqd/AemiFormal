@@ -164,6 +164,7 @@ extension LeanExportParser {
                     numMotives: numMotives,
                     numMinors: numMinors,
                     numIndices: numIndices,
+                    isK: obj["k"].bool ?? false,
                     rules: rules
                 )
             )

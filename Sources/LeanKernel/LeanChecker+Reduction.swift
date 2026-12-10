@@ -4,9 +4,10 @@ extension LeanChecker {
     private enum WhnfCont {
         case proj(typeName: String, fieldIndex: Int, savedArgs: [Int])
         case recursor(info: LeanDeclaration.RecursorInfo, levels: [Int], forwardArgs: [Int], majorIdx: Int)
+        case quotLift(levels: [Int], forwardArgs: [Int])
     }
 
-    /// Iteratively reduces `exprID` to weak head normal form: β, ζ, δ, structure projection, and ι-reduction.
+    /// Iteratively reduces `exprID` to weak head normal form: β, ζ, δ, structure projection, `Nat`/`Quot.lift`, and ι-reduction.
     ///
     /// Strictly non-recursive (uses an explicit continuation stack for projection targets and recursor major premises).
     public mutating func whnf(_ exprID: Int) throws(LeanError) -> Int {
@@ -39,6 +40,18 @@ extension LeanChecker {
                     current = structExpr
                     continue
                 case .const(let name, let lvls):
+                    if name == "Quot.lift", args.count >= 6 {
+                        let forward = Array(args.reversed())
+                        conts.append(.quotLift(levels: lvls, forwardArgs: forward))
+                        args = []
+                        current = forward[5]
+                        continue
+                    }
+                    if let natReduced = try reduceNatPrimitive(name: name, reversedArgs: args) {
+                        args.removeLast(natReduced.consumed)
+                        current = natReduced.expr
+                        continue
+                    }
                     if case .definition(_, let params, _, let value) = env.declarations[name],
                         params.count == lvls.count
                     {
@@ -94,6 +107,14 @@ extension LeanChecker {
                     rebuiltArgs[majorIdx] = headNormal
                     let headConst = try env.internExpr(.const(name: info.name, levels: levels), budget: &budget)
                     headNormal = try rebuildApp(head: headConst, reversedArgs: Array(rebuiltArgs.reversed()))
+                case .quotLift(let levels, let forwardArgs):
+                    if let reduced = try reduceQuotLift(forwardArgs: forwardArgs, reducedMajor: headNormal) {
+                        return (reduced, Array(forwardArgs[6...].reversed()))
+                    }
+                    var rebuiltArgs = forwardArgs
+                    rebuiltArgs[5] = headNormal
+                    let headConst = try env.internExpr(.const(name: "Quot.lift", levels: levels), budget: &budget)
+                    headNormal = try rebuildApp(head: headConst, reversedArgs: Array(rebuiltArgs.reversed()))
             }
         }
         return nil
@@ -131,7 +152,18 @@ extension LeanChecker {
         forwardArgs: [Int],
         reducedMajor: Int
     ) throws(LeanError) -> Int? {
-        let (ctorHead, ctorArgs) = try collectAppSpine(reducedMajor)
+        if rec.isK,
+            let kReduced = try applyKRule(rec, levels: levels, forwardArgs: forwardArgs, majorExpr: reducedMajor)
+        {
+            return kReduced
+        }
+        let majorExpanded: Int
+        if case .litNat(let n) = try env.expr(reducedMajor) {
+            majorExpanded = try natLitToCtor(n)
+        } else {
+            majorExpanded = reducedMajor
+        }
+        let (ctorHead, ctorArgs) = try collectAppSpine(majorExpanded)
         guard case .const(let ctorName, _) = try env.expr(ctorHead),
             case .constructor(let ctorInfo) = env.declarations[ctorName],
             let ruleRHS = rec.rules[ctorName],

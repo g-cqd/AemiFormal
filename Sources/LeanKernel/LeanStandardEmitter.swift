@@ -199,7 +199,7 @@ public enum LeanStandardEmitter {
                 stack.append(.finishProj(index))
                 stack.append(.visit(structExpr, binders: binders))
             case .litNat(let n):
-                out.append("\(n)")
+                out.append(n.decimalDescription)
             case .litStr(let s):
                 out.append("\"\(s)\"")
         }

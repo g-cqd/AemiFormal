@@ -100,6 +100,12 @@ extension LeanChecker {
                 )
                 return true
             case (.litNat(let n1), .litNat(let n2)): return n1 == n2
+            case (.litNat(let n), _):
+                worklist.append((try natLitToCtor(n), b))
+                return true
+            case (_, .litNat(let n)):
+                worklist.append((a, try natLitToCtor(n)))
+                return true
             case (.litStr(let s1), .litStr(let s2)): return s1 == s2
             default: return false
         }
