@@ -131,6 +131,68 @@ theorem clampOffset_spec (offset : Int64) (count : Int64) :
   unfold clampOffset_pre clampOffset_post clampOffset
   bv_decide
 
+/-- Precondition of `BigNat.bigNatBitLength(limbCount:leadingZeros:)`. -/
+def bigNatBitLength_pre (limbCount : Int64) (leadingZeros : Int64) : Prop :=
+  (limbCount ≥ 1) ∧ (limbCount ≤ 1_000_000) ∧ (leadingZeros ≥ 0) ∧ (leadingZeros < 64)
+
+/-- Postcondition of `BigNat.bigNatBitLength(limbCount:leadingZeros:)`. -/
+def bigNatBitLength_post (limbCount : Int64) (leadingZeros : Int64) (result : Int64) : Prop :=
+  (result ≥ 1) ∧ (result ≤ (limbCount * 64))
+
+/-- Executable Lean 4 model lifted from `BigNat.bigNatBitLength(limbCount:leadingZeros:)`. -/
+def bigNatBitLength (limbCount : Int64) (leadingZeros : Int64) : Int64 :=
+  ((limbCount * 64) - leadingZeros)
+
+/-- Kernel-checked functional specification theorem for `BigNat.bigNatBitLength(limbCount:leadingZeros:)`. -/
+theorem bigNatBitLength_spec (limbCount : Int64) (leadingZeros : Int64) :
+    bigNatBitLength_pre limbCount leadingZeros → bigNatBitLength_post limbCount leadingZeros (bigNatBitLength limbCount leadingZeros) := by
+  unfold bigNatBitLength_pre bigNatBitLength_post bigNatBitLength
+  bv_decide
+
+/-- Precondition of `LeanChecker.partitionChunkSize(total:workers:)`. -/
+def partitionChunkSize_pre (total : Int64) (workers : Int64) : Prop :=
+  (total ≥ 1) ∧ (workers ≥ 1) ∧ (workers ≤ total) ∧ (total ≤ 1_000_000_000)
+
+/-- Postcondition of `LeanChecker.partitionChunkSize(total:workers:)`. -/
+def partitionChunkSize_post (total : Int64) (workers : Int64) (result : Int64) : Prop :=
+  (result ≥ 1) ∧ (result ≤ total)
+
+/-- Executable Lean 4 model lifted from `LeanChecker.partitionChunkSize(total:workers:)`. -/
+def partitionChunkSize (total : Int64) (workers : Int64) : Int64 :=
+  ((((total + workers) - 1)) / workers)
+
+/-- Kernel-checked functional specification theorem for `LeanChecker.partitionChunkSize(total:workers:)`. -/
+theorem partitionChunkSize_spec (total : Int64) (workers : Int64) :
+    partitionChunkSize_pre total workers → partitionChunkSize_post total workers (partitionChunkSize total workers) := by
+  unfold partitionChunkSize_pre partitionChunkSize_post partitionChunkSize
+  bv_decide
+
+/-- Precondition of `LeanChecker.workerSliceEnd(start:chunk:total:)`. -/
+def workerSliceEnd_pre (start : Int64) (chunk : Int64) (total : Int64) : Prop :=
+  (start ≥ 0) ∧ (chunk ≥ 1) ∧ (total ≥ 0) ∧ (start ≤ total) ∧ (chunk ≤ total) ∧ (total ≤ 1_000_000_000)
+
+/-- Postcondition of `LeanChecker.workerSliceEnd(start:chunk:total:)`. -/
+def workerSliceEnd_post (start : Int64) (chunk : Int64) (total : Int64) (result : Int64) : Prop :=
+  (result ≥ start) ∧ (result ≤ total)
+
+/-- Precondition of `LeanExportParser.asciiDigitValue(_:)`. -/
+def asciiDigitValue_pre (byte : UInt8) : Prop :=
+  (byte ≥ 48) ∧ (byte ≤ 57)
+
+/-- Postcondition of `LeanExportParser.asciiDigitValue(_:)`. -/
+def asciiDigitValue_post (byte : UInt8) (result : Int64) : Prop :=
+  (result ≥ 0) ∧ (result ≤ 9)
+
+/-- Executable Lean 4 model lifted from `LeanExportParser.asciiDigitValue(_:)`. -/
+def asciiDigitValue (byte : UInt8) : Int64 :=
+  Int(byte - 48)
+
+/-- Kernel-checked functional specification theorem for `LeanExportParser.asciiDigitValue(_:)`. -/
+theorem asciiDigitValue_spec (byte : UInt8) :
+    asciiDigitValue_pre byte → asciiDigitValue_post byte (asciiDigitValue byte) := by
+  unfold asciiDigitValue_pre asciiDigitValue_post asciiDigitValue
+  bv_decide
+
 /-- Precondition of `LeanLevel.levelMax(_:_:)`. -/
 def levelMax_pre (a : Int64) (b : Int64) : Prop :=
   (a ≥ 0) ∧ (b ≥ 0)

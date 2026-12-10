@@ -103,6 +103,19 @@ public struct BigNat: Hashable, Comparable, Sendable, ExpressibleByIntegerLitera
         return BigNat(limbs: out)
     }
 
+    /// Computes the exact bit length of a non-empty `BigNat` from its limb count and top-limb leading zeros.
+    ///
+    /// @fc:proof realizes smt2:bigNatBitLength
+    /// @fc:spec requires: limbCount >= 1
+    /// @fc:spec requires: limbCount <= 1_000_000
+    /// @fc:spec requires: leadingZeros >= 0
+    /// @fc:spec requires: leadingZeros < 64
+    /// @fc:spec ensures: result >= 1
+    /// @fc:spec ensures: result <= limbCount * 64
+    static func bigNatBitLength(limbCount: Int, leadingZeros: Int) -> Int {
+        limbCount * 64 - leadingZeros
+    }
+
     /// Quotient and remainder (`Nat.div` / `Nat.mod` semantics: dividing by `0` returns `(0, self)`).
     public func divMod(_ divisor: BigNat) -> (quotient: BigNat, remainder: BigNat) {
         if divisor.isZero { return (.zero, self) }
@@ -110,7 +123,10 @@ public struct BigNat: Hashable, Comparable, Sendable, ExpressibleByIntegerLitera
         if let a = uint64Value, let b = divisor.uint64Value {
             return (BigNat(a / b), BigNat(a % b))
         }
-        let bitCount = limbs.count * 64 - limbs[limbs.count - 1].leadingZeroBitCount
+        let bitCount = Self.bigNatBitLength(
+            limbCount: limbs.count,
+            leadingZeros: limbs[limbs.count - 1].leadingZeroBitCount
+        )
         var qLimbs = [UInt64](repeating: 0, count: limbs.count)
         var rem = BigNat.zero
         for bit in stride(from: bitCount - 1, through: 0, by: -1) {

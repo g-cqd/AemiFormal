@@ -101,6 +101,17 @@ public enum LeanExportParser {
         }
     }
 
+    /// Converts an ASCII decimal digit byte (`0x30...0x39`) to its numeric value `0...9`.
+    ///
+    /// @fc:proof realizes smt2:asciiDigitValue
+    /// @fc:spec requires: byte >= 48
+    /// @fc:spec requires: byte <= 57
+    /// @fc:spec ensures: result >= 0
+    /// @fc:spec ensures: result <= 9
+    static func asciiDigitValue(_ byte: UInt8) -> Int {
+        Int(byte - 48)
+    }
+
     static func parseInt(_ bytes: [UInt8], _ slice: TokenSlice) -> Int? {
         guard slice.start < slice.end else { return nil }
         var value = 0
@@ -108,7 +119,7 @@ public enum LeanExportParser {
             let b = bytes[i]
             guard b >= 0x30 && b <= 0x39 else { return nil }
             let (mul, ov1) = value.multipliedReportingOverflow(by: 10)
-            let (add, ov2) = mul.addingReportingOverflow(Int(b - 0x30))
+            let (add, ov2) = mul.addingReportingOverflow(asciiDigitValue(b))
             if ov1 || ov2 { return nil }
             value = add
         }

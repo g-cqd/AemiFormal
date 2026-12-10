@@ -6,6 +6,8 @@
       "verify": true
     },
     "require": [
+      "smt2:asciiDigitValue",
+      "smt2:bigNatBitLength",
       "smt2:budgetRemaining",
       "smt2:canConsumeSteps",
       "smt2:clampOffset",
@@ -16,8 +18,10 @@
       "smt2:maxDiameter",
       "smt2:minLowLink",
       "smt2:nextProbeSlot",
+      "smt2:partitionChunkSize",
       "smt2:searchMidpoint",
-      "smt2:slotIndex"
+      "smt2:slotIndex",
+      "smt2:workerSliceEnd"
     ]
   }
 }

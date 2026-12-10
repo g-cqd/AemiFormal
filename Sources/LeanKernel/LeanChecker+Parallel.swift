@@ -43,6 +43,35 @@ extension LeanChecker {
         return axiomsMap
     }
 
+    /// Computes the ceiling chunk size for parallel declaration checking without overflow or division-by-zero.
+    ///
+    /// @fc:proof realizes smt2:partitionChunkSize
+    /// @fc:spec requires: total >= 1
+    /// @fc:spec requires: workers >= 1
+    /// @fc:spec requires: workers <= total
+    /// @fc:spec requires: total <= 1_000_000_000
+    /// @fc:spec ensures: result >= 1
+    /// @fc:spec ensures: result <= total
+    static func partitionChunkSize(total: Int, workers: Int) -> Int {
+        (total + workers - 1) / workers
+    }
+
+    /// Computes the clamped end index of a parallel worker slice `[start, end)` within `0 ..< total`.
+    ///
+    /// @fc:proof realizes smt2:workerSliceEnd
+    /// @fc:spec requires: start >= 0
+    /// @fc:spec requires: chunk >= 1
+    /// @fc:spec requires: total >= 0
+    /// @fc:spec requires: start <= total
+    /// @fc:spec requires: chunk <= total
+    /// @fc:spec requires: total <= 1_000_000_000
+    /// @fc:spec ensures: result >= start
+    /// @fc:spec ensures: result <= total
+    static func workerSliceEnd(start: Int, chunk: Int, total: Int) -> Int {
+        let raw = start + chunk
+        return raw < total ? raw : total
+    }
+
     /// Checks all declarations across `workers` structured-concurrency tasks (comparable to `nanoda_lib`'s `num_threads`).
     ///
     /// Each worker owns an isolated `LeanChecker` value sharing the immutable parsed `env` via copy-on-write
@@ -59,11 +88,11 @@ extension LeanChecker {
             var checker = LeanChecker(env: env, budget: budget)
             return try checker.checkAll(allowedAxioms: allowedAxioms)
         }
-        let chunkSize = (total + clampedWorkers - 1) / clampedWorkers
+        let chunkSize = partitionChunkSize(total: total, workers: clampedWorkers)
         let merged = try await withThrowingTaskGroup(of: [String: [String]].self) { group in
             for w in 0 ..< clampedWorkers {
                 let start = w * chunkSize
-                let end = min(total, start + chunkSize)
+                let end = workerSliceEnd(start: start, chunk: chunkSize, total: total)
                 guard start < end else { continue }
                 group.addTask {
                     var localChecker = LeanChecker(env: env, budget: budget)

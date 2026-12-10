@@ -8,7 +8,7 @@
     {
       "codeFingerprint" : "937b64ac1eb8a0e5282d638f725819d3c23a736fa82596056138488fe8f09088",
       "declaration" : "Fingerprint128.slotIndex(hashLo:capacity:)",
-      "line" : 33,
+      "line" : 36,
       "path" : "Sources/FormalKernels/Fingerprint128.swift",
       "reference" : "smt2:slotIndex",
       "role" : "realizes",
@@ -17,7 +17,7 @@
     {
       "codeFingerprint" : "e32a0adf71943424e510acbefd894d419ab8495f4819751f167cfd83cce0d83c",
       "declaration" : "Fingerprint128.nextProbeSlot(slot:capacity:)",
-      "line" : 42,
+      "line" : 45,
       "path" : "Sources/FormalKernels/Fingerprint128.swift",
       "reference" : "smt2:nextProbeSlot",
       "role" : "realizes",
@@ -67,6 +67,42 @@
       "reference" : "smt2:clampOffset",
       "role" : "realizes",
       "statementFingerprint" : "be7b9f8f823ce6961fbf875af4b8106a533cb01d6b42ee86ff47470a276dda21"
+    },
+    {
+      "codeFingerprint" : "70e1cdd9356fb22af32e55970fdb62245f218895fae1ccc2c5dbb9b9e014a1c2",
+      "declaration" : "BigNat.bigNatBitLength(limbCount:leadingZeros:)",
+      "line" : 108,
+      "path" : "Sources/LeanKernel/BigNat.swift",
+      "reference" : "smt2:bigNatBitLength",
+      "role" : "realizes",
+      "statementFingerprint" : "011e52202a33c2c5365f814c53f49ac107102e4109f86df2dc46296be3432588"
+    },
+    {
+      "codeFingerprint" : "bcb3f002cb1b5f7f27694ed263fab7b001fb87ee65b266a23aa10ed8cf50ab37",
+      "declaration" : "LeanChecker.partitionChunkSize(total:workers:)",
+      "line" : 48,
+      "path" : "Sources/LeanKernel/LeanChecker+Parallel.swift",
+      "reference" : "smt2:partitionChunkSize",
+      "role" : "realizes",
+      "statementFingerprint" : "4cb6f2c33c4a9ac3312a3532da8bfb14006840fceeace73859bf8e88e05d42c7"
+    },
+    {
+      "codeFingerprint" : "4a2a2c96a0f5d0df313531885854f8fcc5a8b6086a0068ac5f631499a20e15ee",
+      "declaration" : "LeanChecker.workerSliceEnd(start:chunk:total:)",
+      "line" : 61,
+      "path" : "Sources/LeanKernel/LeanChecker+Parallel.swift",
+      "reference" : "smt2:workerSliceEnd",
+      "role" : "realizes",
+      "statementFingerprint" : "13254bfd3268a7572b4b82872a8084f27679c73f88650a995009073d3842c020"
+    },
+    {
+      "codeFingerprint" : "2d11755a3526682b45610972201063cd359dad3d561fa29deb1c6d4df8a3a5fd",
+      "declaration" : "LeanExportParser.asciiDigitValue(_:)",
+      "line" : 106,
+      "path" : "Sources/LeanKernel/LeanExportParser.swift",
+      "reference" : "smt2:asciiDigitValue",
+      "role" : "realizes",
+      "statementFingerprint" : "1fbb57218b11e9573ac6395f98c2589774875f776ee5ee6eaaf5e1afd5f3062a"
     },
     {
       "codeFingerprint" : "fc1217e97a65cf5ebeca49183c3a69eca8e1f34861b194ea93089242a77073fd",
@@ -119,8 +155,8 @@
     {
       "mode" : "solver",
       "prover" : "smt2",
-      "solverChecksPassed" : 12,
-      "statementsChecked" : 35,
+      "solverChecksPassed" : 16,
+      "statementsChecked" : 47,
       "toolchain" : "z3"
     }
   ],
