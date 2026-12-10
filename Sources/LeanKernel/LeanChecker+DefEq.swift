@@ -1,21 +1,24 @@
 internal import FormalSupport
 
 extension LeanChecker {
-    /// Iteratively checks definitional equality (β/ζ/δ/ι/proj, universe equivalence, η, and proof irrelevance).
+    /// Iteratively checks definitional equality (β/ζ/δ/ι/proj, universe equivalence, η, proof irrelevance)
+    /// accelerated by a per-declaration `EquivManager` union-find cache.
     public mutating func isDefEq(_ lhsID: Int, _ rhsID: Int) throws(LeanError) -> Bool {
+        if lhsID == rhsID || equivFind(lhsID) == equivFind(rhsID) { return true }
         var worklist: [(Int, Int)] = [(lhsID, rhsID)]
         while let (rawA, rawB) = worklist.popLast() {
             do {
                 try budget.consumeSteps(operation: "LeanChecker.isDefEq")
                 try budget.checkDepth(worklist.count, operation: "LeanChecker.isDefEq")
             } catch { throw .limit(error) }
-            if rawA == rawB { continue }
+            if rawA == rawB || equivFind(rawA) == equivFind(rawB) { continue }
             let a = try whnf(rawA)
             let b = try whnf(rawB)
-            if a == b { continue }
+            if a == b || equivFind(a) == equivFind(b) { continue }
             if try samePropType(a, b, worklist: &worklist) { continue }
             if try !stepDefEq(a, b, worklist: &worklist) { return false }
         }
+        equivUnion(lhsID, rhsID)
         return true
     }
 

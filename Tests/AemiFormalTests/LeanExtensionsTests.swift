@@ -119,4 +119,82 @@ struct LeanExtensionsTests {
         #expect(parallelReport == serialReport)
         #expect(parallelReport.checkedDeclarations == 40)
     }
+
+    @Test("rejects non-strictly-positive inductive (Bad : Type | mk : (Bad -> False) -> Bad)")
+    func rejectsNegativeOccurrenceInductive() throws {
+        var budget = Budget(maxSteps: 50_000)
+        var env = LeanEnvironment()
+        let type0 = try env.internExpr(.sort(level: try env.internLevel(.succ(0), budget: &budget)), budget: &budget)
+        let prop = try env.internExpr(.sort(level: 0), budget: &budget)
+        try env.add(.axiom(name: "False", levelParams: [], type: prop))
+        let falseConst = try env.internExpr(.const(name: "False", levels: []), budget: &budget)
+        let badConst = try env.internExpr(.const(name: "Bad", levels: []), budget: &budget)
+        // (Bad -> False) -> Bad
+        let badToFalse = try env.internExpr(
+            .forallE(name: "x", domain: badConst, body: falseConst, info: .default),
+            budget: &budget
+        )
+        let mkType = try env.internExpr(
+            .forallE(name: "f", domain: badToFalse, body: badConst, info: .default),
+            budget: &budget
+        )
+        try env.add(
+            .inductive(
+                .init(
+                    name: "Bad",
+                    levelParams: [],
+                    type: type0,
+                    numParams: 0,
+                    numIndices: 0,
+                    constructors: ["Bad.mk"]
+                )
+            )
+        )
+        try env.add(
+            .constructor(
+                .init(
+                    name: "Bad.mk",
+                    inductiveName: "Bad",
+                    levelParams: [],
+                    type: mkType,
+                    numParams: 0,
+                    numFields: 1,
+                    ctorIndex: 0
+                )
+            )
+        )
+
+        var checker = LeanChecker(env: env, budget: budget)
+        #expect(throws: LeanError.self) {
+            _ = try checker.checkAll()
+        }
+    }
+
+    @Test("verifies 30-level shared DAG (2^30 tree nodes) in O(N) via inferCache and EquivManager")
+    func handlesExponentialDAGLinearly() throws {
+        var budget = Budget(maxSteps: 50_000)
+        var env = LeanEnvironment()
+        let type0 = try env.internExpr(.sort(level: try env.internLevel(.succ(0), budget: &budget)), budget: &budget)
+        try env.add(.axiom(name: "T", levelParams: [], type: type0))
+        let t = try env.internExpr(.const(name: "T", levels: []), budget: &budget)
+        let tToT = try env.internExpr(.forallE(name: "_", domain: t, body: t, info: .default), budget: &budget)
+        let combineType = try env.internExpr(
+            .forallE(name: "_", domain: t, body: tToT, info: .default),
+            budget: &budget
+        )
+        try env.add(.axiom(name: "base", levelParams: [], type: t))
+        try env.add(.axiom(name: "combine", levelParams: [], type: combineType))
+
+        let combine = try env.internExpr(.const(name: "combine", levels: []), budget: &budget)
+        var cur = try env.internExpr(.const(name: "base", levels: []), budget: &budget)
+        for _ in 0 ..< 30 {
+            let half = try env.internExpr(.app(fn: combine, arg: cur), budget: &budget)
+            cur = try env.internExpr(.app(fn: half, arg: cur), budget: &budget)
+        }
+        try env.add(.definition(name: "hugeDAG", levelParams: [], type: t, value: cur))
+
+        var checker = LeanChecker(env: env, budget: budget)
+        let report = try checker.checkAll(allowedAxioms: ["T", "base", "combine"])
+        #expect(report.checkedDeclarations == 4)
+    }
 }

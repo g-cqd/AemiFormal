@@ -20,6 +20,7 @@ public struct LeanChecker: Sendable {
 
     private enum InferFrame {
         case infer(Int)
+        case storeInfer(Int)
         case finishApp(argExpr: Int)
         case finishLam(name: String, domain: Int, info: LeanExpr.BinderInfo, fvarID: Int)
         case finishForall
@@ -30,6 +31,9 @@ public struct LeanChecker: Sendable {
 
     public var env: LeanEnvironment
     public var budget: Budget
+    var whnfCache: [Int: Int] = [:]
+    var inferCache: [Int: Int] = [:]
+    var equivParent: [Int: Int] = [:]
 
     public init(env: LeanEnvironment, budget: Budget = Budget()) {
         self.env = env
@@ -42,8 +46,10 @@ public struct LeanChecker: Sendable {
         return Report(checkedDeclarations: env.declarationOrder.count, axiomsByDeclaration: axiomsMap)
     }
 
-    /// Iteratively infers the CIC type of `exprID` using an explicit continuation stack (zero recursion).
+    /// Iteratively infers the CIC type of `exprID` using an explicit continuation stack (zero recursion)
+    /// and per-declaration DAG memoization (`inferCache`).
     public mutating func inferType(_ exprID: Int) throws(LeanError) -> Int {
+        if let cached = inferCache[exprID] { return cached }
         var stack: [InferFrame] = [.infer(exprID)]
         var results: [Int] = []
 
@@ -56,7 +62,16 @@ public struct LeanChecker: Sendable {
             }
             switch frame {
                 case .infer(let id):
-                    try stepInferExpr(id, stack: &stack, results: &results)
+                    if let cached = inferCache[id] {
+                        results.append(cached)
+                    } else {
+                        stack.append(.storeInfer(id))
+                        try stepInferExpr(id, stack: &stack, results: &results)
+                    }
+                case .storeInfer(let id):
+                    if let inferred = results.last {
+                        inferCache[id] = inferred
+                    }
                 default:
                     try stepInferContinuation(frame, stack: &stack, results: &results)
             }
@@ -128,7 +143,7 @@ public struct LeanChecker: Sendable {
         results: inout [Int]
     ) throws(LeanError) {
         switch frame {
-            case .infer:
+            case .infer, .storeInfer:
                 break
             case .finishApp(let argExpr):
                 guard let fnType = results.popLast() else { throw .invalidIndex(kind: "infer-stack", index: 0) }

@@ -21,6 +21,11 @@ extension LeanChecker {
             guard case .sort = try env.expr(whnfSort) else {
                 throw .expectedSort("declaration `\(name)` type is not a Sort")
             }
+            if case .inductive(let indInfo) = decl {
+                try validateInductive(indInfo)
+            } else if case .recursor(let recInfo) = decl {
+                try validateRecursor(recInfo)
+            }
             if let value = decl.value {
                 let inferred = try inferType(value)
                 guard try isDefEq(inferred, decl.type) else {
@@ -32,6 +37,7 @@ extension LeanChecker {
                     throw .disallowedAxiom(declaration: name, axiom: axiom)
                 }
             }
+            clearCaches()
             env.restoreScratch(checkpoint)
         }
         return axiomsMap

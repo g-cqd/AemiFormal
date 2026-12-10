@@ -11,6 +11,13 @@ extension LeanChecker {
     ///
     /// Strictly non-recursive (uses an explicit continuation stack for projection targets and recursor major premises).
     public mutating func whnf(_ exprID: Int) throws(LeanError) -> Int {
+        if let cached = whnfCache[exprID] { return cached }
+        let reduced = try whnfUncached(exprID)
+        whnfCache[exprID] = reduced
+        return reduced
+    }
+
+    private mutating func whnfUncached(_ exprID: Int) throws(LeanError) -> Int {
         var current = exprID
         var args: [Int] = []
         var conts: [WhnfCont] = []
