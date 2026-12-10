@@ -15,6 +15,12 @@ extension TLAParser {
             case .keyword("DOMAIN"):
                 _ = advance()
                 st.ops.append(.unary(.domain))
+            case .keyword("UNION"):
+                _ = advance()
+                st.ops.append(.unary(.bigUnion))
+            case .keyword("SUBSET"):
+                _ = advance()
+                st.ops.append(.unary(.subset))
             case .keyword("UNCHANGED"):
                 _ = advance()
                 st.values.append(try parseUnchanged())
@@ -116,6 +122,18 @@ extension TLAParser {
                 _ = advance()
                 st.ops.append(.sentinel)
                 st.containers.append(.ifCond(col: col))
+            case .keyword("LET"):
+                let col = column(of: current)
+                _ = advance()
+                guard case .identifier(let name) = current.kind, peek(1).kind == .define else {
+                    throw .parseError(range: current.range, message: "expected `name == expr` after LET")
+                }
+                _ = advance()
+                _ = advance()
+                st.ops.append(.sentinel)
+                st.containers.append(.letVal(col: col, name: name))
+            case .keyword("CASE"):
+                try parseCasePrefix(&st)
             case .exists, .forall:
                 let col = column(of: current)
                 let isExists = current.kind == .exists
@@ -161,6 +179,22 @@ extension TLAParser {
                 }
             default:
                 throw .parseError(range: current.range, message: "expected expression, found `\(current.kind)`")
+        }
+    }
+
+    private mutating func parseCasePrefix(_ st: inout ExprState) throws(TLAError) {
+        let col = column(of: current)
+        _ = advance()
+        st.ops.append(.sentinel)
+        if current.kind == .keyword("OTHER") {
+            _ = advance()
+            guard current.kind == .arrow else {
+                throw .parseError(range: current.range, message: "expected `->` after OTHER")
+            }
+            _ = advance()
+            st.containers.append(.caseBody(col: col, arms: [], cond: nil))
+        } else {
+            st.containers.append(.caseCond(col: col, arms: []))
         }
     }
 }

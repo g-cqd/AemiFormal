@@ -7,6 +7,7 @@ extension TLAParser {
             case .root: return expr
             case .paren, .cardinality: try closeGrouped(container: container, expr: expr, &st)
             case .ifCond, .ifThen, .ifElse: try closeIf(container: container, expr: expr, &st)
+            case .letVal, .letBody, .caseCond, .caseBody: try closeLetOrCase(container: container, expr: expr, &st)
             case .set, .setFilterDomain, .setFilterPred, .tuple, .record, .call:
                 try closeCollection(container: container, expr: expr, &st)
             case .funcDomain, .funcBody, .funcSetDomain, .funcSetCodomain, .funcExceptKey, .funcExceptVal,
@@ -60,140 +61,51 @@ extension TLAParser {
             case .ifElse(_, let cond, let thenExpr):
                 _ = st.ops.popLast()
                 st.values.append(try alloc(.ifThenElse(cond: cond, thenBranch: thenExpr, elseBranch: expr)))
-            default: break
+            default:
+                break
         }
     }
 
-    private mutating func closeFunctionForm(container: ExprContainer, expr: Int, _ st: inout ExprState) throws(TLAError)
-    {
+    private mutating func closeLetOrCase(container: ExprContainer, expr: Int, _ st: inout ExprState) throws(TLAError) {
         switch container {
-            case .funcDomain(let variable):
-                guard current.kind == .mapsTo else {
-                    throw .parseError(range: current.range, message: "expected `|->`")
+            case .letVal(let col, let name):
+                guard current.kind == .keyword("IN") else {
+                    throw .parseError(range: current.range, message: "expected `IN` after LET binding")
                 }
                 _ = advance()
-                st.containers.append(.funcBody(variable: variable, domain: expr))
+                st.containers.append(.letBody(col: col, name: name, value: expr))
                 st.expectingValue = true
-            case .funcBody(let variable, let domain):
-                guard current.kind == .rBracket else {
-                    throw .parseError(range: current.range, message: "expected `]`")
+            case .letBody(_, let name, let value):
+                _ = st.ops.popLast()
+                st.values.append(try alloc(.letIn(name: name, value: value, body: expr)))
+            case .caseCond(let col, let arms):
+                guard current.kind == .arrow else {
+                    throw .parseError(range: current.range, message: "expected `->` in CASE arm")
                 }
                 _ = advance()
-                _ = st.ops.popLast()
-                st.values.append(try alloc(.funcLiteral(variable: variable, domain: domain, body: expr)))
-            case .funcSetDomain:
-                guard current.kind == .arrow else { throw .parseError(range: current.range, message: "expected `->`") }
-                _ = advance()
-                st.containers.append(.funcSetCodomain(domain: expr))
+                st.containers.append(.caseBody(col: col, arms: arms, cond: expr))
                 st.expectingValue = true
-            case .funcSetCodomain(let domain):
-                guard current.kind == .rBracket else {
-                    throw .parseError(range: current.range, message: "expected `]`")
-                }
-                _ = advance()
-                _ = st.ops.popLast()
-                st.values.append(try alloc(.funcSet(domain: domain, codomain: expr)))
-            case .funcExceptKey(let base):
-                guard current.kind == .rBracket, peek(1).kind == .eq else {
-                    throw .parseError(range: current.range, message: "expected `] =` in EXCEPT")
-                }
-                _ = advance()
-                _ = advance()
-                st.containers.append(.funcExceptVal(base: base, key: expr))
-                st.expectingValue = true
-            case .funcExceptVal(let base, let key):
-                guard current.kind == .rBracket else {
-                    throw .parseError(range: current.range, message: "expected `]` after EXCEPT")
-                }
-                _ = advance()
-                _ = st.ops.popLast()
-                st.values.append(try alloc(.funcExcept(base: base, key: key, value: expr)))
-            case .funcApplyArg(let base):
-                guard current.kind == .rBracket else {
-                    throw .parseError(range: current.range, message: "expected `]` in function application")
-                }
-                _ = advance()
-                _ = st.ops.popLast()
-                st.values.append(try alloc(.funcApply(funcExpr: base, arg: expr)))
-            default: break
-        }
-    }
-
-    private mutating func closeCollection(container: ExprContainer, expr: Int, _ st: inout ExprState) throws(TLAError) {
-        switch container {
-            case .set(var elems):
-                elems.append(expr)
-                if current.kind == .comma {
+            case .caseBody(let col, var arms, let cond):
+                arms.append(TLAExpr.CaseArm(condition: cond, body: expr))
+                if current.kind == .box {
                     _ = advance()
-                    st.containers.append(.set(elems))
-                    st.expectingValue = true
-                } else if current.kind == .rBrace {
-                    _ = advance()
-                    _ = st.ops.popLast()
-                    st.values.append(try alloc(.setLiteral(elems)))
-                } else {
-                    throw .parseError(range: current.range, message: "expected `,` or `}`")
-                }
-            case .setFilterDomain(let variable):
-                guard current.kind == .colon else {
-                    throw .parseError(range: current.range, message: "expected `:` in set comprehension")
-                }
-                _ = advance()
-                st.containers.append(.setFilterPred(variable: variable, domain: expr))
-                st.expectingValue = true
-            case .setFilterPred(let variable, let domain):
-                guard current.kind == .rBrace else { throw .parseError(range: current.range, message: "expected `}`") }
-                _ = advance()
-                _ = st.ops.popLast()
-                st.values.append(try alloc(.setFilter(variable: variable, domain: domain, predicate: expr)))
-            case .tuple(var elems):
-                elems.append(expr)
-                if current.kind == .comma {
-                    _ = advance()
-                    st.containers.append(.tuple(elems))
-                    st.expectingValue = true
-                } else if current.kind == .rAngle {
-                    _ = advance()
-                    _ = st.ops.popLast()
-                    st.values.append(try alloc(.tupleLiteral(elems)))
-                } else {
-                    throw .parseError(range: current.range, message: "expected `,` or `>>`")
-                }
-            case .call(let name, var args):
-                args.append(expr)
-                if current.kind == .comma {
-                    _ = advance()
-                    st.containers.append(.call(name: name, args: args))
-                    st.expectingValue = true
-                } else if current.kind == .rParen {
-                    _ = advance()
-                    _ = st.ops.popLast()
-                    st.values.append(try alloc(.call(name, args)))
-                } else {
-                    throw .parseError(range: current.range, message: "expected `,` or `)`")
-                }
-            case .record(var pairs, let key):
-                pairs.append(TLAExpr.FieldEntry(key: key, expr: expr))
-                if current.kind == .comma {
-                    _ = advance()
-                    guard case .identifier(let nextKey) = current.kind else {
-                        throw .parseError(range: current.range, message: "expected record key")
+                    if current.kind == .keyword("OTHER") {
+                        _ = advance()
+                        guard current.kind == .arrow else {
+                            throw .parseError(range: current.range, message: "expected `->` after OTHER")
+                        }
+                        _ = advance()
+                        st.containers.append(.caseBody(col: col, arms: arms, cond: nil))
+                    } else {
+                        st.containers.append(.caseCond(col: col, arms: arms))
                     }
-                    _ = advance()
-                    guard current.kind == .mapsTo else {
-                        throw .parseError(range: current.range, message: "expected `|->`")
-                    }
-                    _ = advance()
-                    st.containers.append(.record(pairs: pairs, currentKey: nextKey))
                     st.expectingValue = true
-                } else if current.kind == .rBracket {
-                    _ = advance()
-                    _ = st.ops.popLast()
-                    st.values.append(try alloc(.recordLiteral(pairs)))
                 } else {
-                    throw .parseError(range: current.range, message: "expected `,` or `]`")
+                    _ = st.ops.popLast()
+                    st.values.append(try alloc(.caseExpr(arms)))
                 }
-            default: break
+            default:
+                break
         }
     }
 

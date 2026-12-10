@@ -9,6 +9,8 @@ public struct TLAEvaluator: Sendable {
         case binary(TLAExpr.BinaryOp)
         case shortCircuit(kind: TLAExpr.BinaryOp, rhs: Int, [String: TLAValue])
         case ifBranch(thenID: Int, elseID: Int, [String: TLAValue])
+        case letBind(name: String, body: Int, [String: TLAValue])
+        case caseCheck(body: Int, rest: [TLAExpr.CaseArm], [String: TLAValue])
         case buildSet(Int)
         case buildTuple(Int)
         case buildRecord([String])
@@ -16,6 +18,7 @@ public struct TLAEvaluator: Sendable {
         case applyFunc
         case applyExcept
         case field(String)
+        case finishBuiltinCall(name: String, count: Int)
         case finishCall(TLAModule.Definition, [String: TLAValue])
         case iterStart(IterSpec)
         case iterStep(IterSpec, current: TLAValue, remaining: [TLAValue], acc: [(TLAValue, TLAValue)])
@@ -116,9 +119,15 @@ public struct TLAEvaluator: Sendable {
             case .ifThenElse(let cond, let thenB, let elseB):
                 stack.append(.ifBranch(thenID: thenB, elseID: elseB, env))
                 stack.append(.eval(cond, env))
+            case .letIn(let name, let value, let body):
+                stack.append(.letBind(name: name, body: body, env))
+                stack.append(.eval(value, env))
+            case .caseExpr(let arms):
+                try pushCaseArms(arms, env: env, stack: &stack)
             case .unchanged(let vars):
                 guard let next = nextState else { throw .evalError("UNCHANGED without next state") }
-                results.append(.bool(vars.allSatisfy { state[$0] != nil && state[$0] == next[$0] }))
+                let expanded = expandUnchangedVars(vars)
+                results.append(.bool(expanded.allSatisfy { state[$0] != nil && state[$0] == next[$0] }))
             default:
                 try stepEvalCompound(module.exprs[id], env: env, stack: &stack)
         }
@@ -152,11 +161,15 @@ public struct TLAEvaluator: Sendable {
                 stack.append(.field(field))
                 stack.append(.eval(base, env))
             case .call(let name, let args):
-                guard let def = module.definitions[name], def.parameters.count == args.count else {
+                if ["Len", "Head", "Tail", "Append", "SubSeq"].contains(name) {
+                    stack.append(.finishBuiltinCall(name: name, count: args.count))
+                    for a in args.reversed() { stack.append(.eval(a, env)) }
+                } else if let def = module.definitions[name], def.parameters.count == args.count {
+                    stack.append(.finishCall(def, env))
+                    for a in args.reversed() { stack.append(.eval(a, env)) }
+                } else {
                     throw .evalError("unknown operator `\(name)`")
                 }
-                stack.append(.finishCall(def, env))
-                for a in args.reversed() { stack.append(.eval(a, env)) }
             case .exists(let v, let dom, let body):
                 stack.append(.iterStart(IterSpec(mode: .exists, variable: v, body: body, env: env)))
                 stack.append(.eval(dom, env))
@@ -198,6 +211,24 @@ public struct TLAEvaluator: Sendable {
             case .ifBranch(let thenID, let elseID, let env):
                 guard case .bool(let cond) = results.popLast() else { throw .evalError("IF expects Bool") }
                 stack.append(.eval(cond ? thenID : elseID, env))
+            case .letBind(let name, let body, let env):
+                guard let val = results.popLast() else { throw .evalError("missing LET value") }
+                var nextEnv = env
+                nextEnv[name] = val
+                stack.append(.eval(body, nextEnv))
+            case .caseCheck(let body, let rest, let env):
+                guard case .bool(let matched) = results.popLast() else { throw .evalError("CASE guard must be Bool") }
+                if matched {
+                    stack.append(.eval(body, env))
+                } else {
+                    try pushCaseArms(rest, env: env, stack: &stack)
+                }
+            case .finishBuiltinCall(let name, let count):
+                let vals = try popValues(count, from: &results)
+                guard let out = try applySequenceBuiltin(name: name, args: vals) else {
+                    throw .evalError("invalid arguments to built-in `\(name)`")
+                }
+                results.append(out)
             case .buildSet(let count): results.append(.makeSet(try popValues(count, from: &results)))
             case .buildTuple(let count): results.append(.tuple(try popValues(count, from: &results)))
             case .buildRecord(let keys):

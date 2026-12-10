@@ -13,6 +13,10 @@ extension TLAParser {
         case ifCond(col: Int)
         case ifThen(col: Int, cond: Int)
         case ifElse(col: Int, cond: Int, thenExpr: Int)
+        case letVal(col: Int, name: String)
+        case letBody(col: Int, name: String, value: Int)
+        case caseCond(col: Int, arms: [TLAExpr.CaseArm])
+        case caseBody(col: Int, arms: [TLAExpr.CaseArm], cond: Int?)
         case set([Int])
         case setFilterDomain(variable: String)
         case setFilterPred(variable: String, domain: Int)
@@ -87,6 +91,8 @@ extension TLAParser {
         let curCol = column(of: current)
         switch top {
             case .ifElse(let col, _, _): return curCol <= col
+            case .letBody(let col, _, _): return curCol <= col
+            case .caseBody(let col, _, _): return curCol <= col
             case .quantifierBody(let col, _, _, _): return curCol <= col
             default: return false
         }
@@ -151,6 +157,7 @@ extension TLAParser {
             case .union: (.union, 6)
             case .intersect: (.intersect, 6)
             case .setMinus: (.setMinus, 6)
+            case .concat: (.concat, 6)
             case .dotDot: (.range, 7)
             case .plus: (.add, 8)
             case .minus: (.sub, 8)

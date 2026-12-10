@@ -34,6 +34,7 @@ public struct TLAToken: Hashable, Sendable {
         case union
         case intersect
         case setMinus
+        case concat
         case exists
         case forall
         case lParen
@@ -42,6 +43,7 @@ public struct TLAToken: Hashable, Sendable {
         case rBrace
         case lBracket
         case rBracket
+        case box
         case lAngle
         case rAngle
         case comma

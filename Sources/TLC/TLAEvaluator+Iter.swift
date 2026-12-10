@@ -65,4 +65,34 @@ extension TLAEvaluator {
         stack.append(.iterStep(spec, current: next, remaining: rest, acc: nextAcc))
         stack.append(.eval(spec.body, nextEnv))
     }
+
+    func pushCaseArms(_ arms: [TLAExpr.CaseArm], env: [String: TLAValue], stack: inout [EvalFrame]) throws(TLAError) {
+        guard let first = arms.first else { throw .evalError("no CASE arm matched") }
+        if let cond = first.condition {
+            stack.append(.caseCheck(body: first.body, rest: Array(arms.dropFirst()), env))
+            stack.append(.eval(cond, env))
+        } else {
+            stack.append(.eval(first.body, env))
+        }
+    }
+
+    /// Expands `UNCHANGED vars` when a name refers to a 0-arg operator whose body is `<<v1, v2, ...>>`.
+    func expandUnchangedVars(_ names: [String]) -> [String] {
+        var expanded: [String] = []
+        for name in names {
+            if let def = module.definitions[name], def.parameters.isEmpty,
+                def.body >= 0, def.body < module.exprs.count,
+                case .tupleLiteral(let elems) = module.exprs[def.body]
+            {
+                for elemID in elems {
+                    if elemID >= 0, elemID < module.exprs.count, case .ident(let v) = module.exprs[elemID] {
+                        expanded.append(v)
+                    }
+                }
+            } else {
+                expanded.append(name)
+            }
+        }
+        return expanded
+    }
 }

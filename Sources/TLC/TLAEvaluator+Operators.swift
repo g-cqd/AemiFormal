@@ -17,8 +17,58 @@ extension TLAEvaluator {
                 return .makeSet(fields.map { .string($0.key) })
             case (.domain, .tuple(let elems)):
                 return .set(elems.isEmpty ? [] : (1 ... elems.count).map { .int($0) })
+            case (.bigUnion, .set(let sets)):
+                var merged: [TLAValue] = []
+                for elem in sets {
+                    guard case .set(let inner) = elem else { throw .evalError("UNION requires a set of sets") }
+                    merged.append(contentsOf: inner)
+                }
+                return .makeSet(merged)
+            case (.subset, .set(let elems)):
+                guard elems.count <= 16 else { throw .evalError("SUBSET domain too large (\(elems.count))") }
+                var subsets: [TLAValue] = [.set([])]
+                for elem in elems {
+                    let count = subsets.count
+                    for idx in 0 ..< count {
+                        if case .set(let existing) = subsets[idx] {
+                            subsets.append(.makeSet(existing + [elem]))
+                        }
+                    }
+                }
+                return .makeSet(subsets)
             default:
                 throw .evalError("type error in unary operator")
+        }
+    }
+
+    func applySequenceBuiltin(name: String, args: [TLAValue]) throws(TLAError) -> TLAValue? {
+        switch (name, args.count) {
+            case ("Len", 1):
+                guard case .tuple(let elems) = args[0] else { throw .evalError("Len expects a sequence") }
+                return .int(elems.count)
+            case ("Head", 1):
+                guard case .tuple(let elems) = args[0], let first = elems.first else {
+                    throw .evalError("Head expects a non-empty sequence")
+                }
+                return first
+            case ("Tail", 1):
+                guard case .tuple(let elems) = args[0], !elems.isEmpty else {
+                    throw .evalError("Tail expects a non-empty sequence")
+                }
+                return .tuple(Array(elems.dropFirst()))
+            case ("Append", 2):
+                guard case .tuple(let elems) = args[0] else { throw .evalError("Append expects a sequence") }
+                return .tuple(elems + [args[1]])
+            case ("SubSeq", 3):
+                guard case .tuple(let elems) = args[0],
+                    case .int(let m) = args[1],
+                    case .int(let n) = args[2]
+                else { throw .evalError("SubSeq expects (seq, Int, Int)") }
+                if m > n { return .tuple([]) }
+                guard m >= 1, n <= elems.count else { throw .evalError("SubSeq bounds \(m)..\(n) out of range") }
+                return .tuple(Array(elems[(m - 1) ..< n]))
+            default:
+                return nil
         }
     }
 
@@ -101,6 +151,11 @@ extension TLAEvaluator {
                 guard case .set(let a) = lhs, case .set(let b) = rhs else { throw .evalError("`\\` expects sets") }
                 let setB = Set(b)
                 return .makeSet(a.filter { !setB.contains($0) })
+            case .concat:
+                guard case .tuple(let a) = lhs, case .tuple(let b) = rhs else {
+                    throw .evalError("`\\o` expects sequences")
+                }
+                return .tuple(a + b)
             default:
                 throw .evalError("unexpected binary operator")
         }

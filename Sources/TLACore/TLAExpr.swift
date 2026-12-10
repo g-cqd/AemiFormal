@@ -10,11 +10,24 @@ public enum TLAExpr: Hashable, Sendable {
         }
     }
 
+    public struct CaseArm: Hashable, Sendable {
+        /// `nil` represents the `OTHER` default arm.
+        public let condition: Int?
+        public let body: Int
+
+        public init(condition: Int?, body: Int) {
+            self.condition = condition
+            self.body = body
+        }
+    }
+
     public enum UnaryOp: Hashable, Sendable {
         case not
         case negate
         case cardinality
         case domain
+        case bigUnion
+        case subset
     }
 
     public enum BinaryOp: Hashable, Sendable {
@@ -40,6 +53,7 @@ public enum TLAExpr: Hashable, Sendable {
         case union
         case intersect
         case setMinus
+        case concat
     }
 
     case bool(Bool)
@@ -50,6 +64,8 @@ public enum TLAExpr: Hashable, Sendable {
     case unary(UnaryOp, Int)
     case binary(BinaryOp, Int, Int)
     case ifThenElse(cond: Int, thenBranch: Int, elseBranch: Int)
+    case letIn(name: String, value: Int, body: Int)
+    case caseExpr([CaseArm])
     case setLiteral([Int])
     case setFilter(variable: String, domain: Int, predicate: Int)
     case tupleLiteral([Int])

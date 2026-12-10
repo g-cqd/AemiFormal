@@ -284,4 +284,72 @@ struct TLCCheckerTests {
             Issue.record("expected StoredTokenUsable violation when MaySaveFail = TRUE, got \(failResult.verdict)")
         }
     }
+
+    @Test
+    func `TLCChecker verifies Sequences, LET, CASE, UNION, SUBSET, and UNCHANGED vars on bounded stack automaton`()
+        throws
+    {
+        let spec = """
+            ---- MODULE BoundedStack ----
+            EXTENDS Naturals, Sequences, FiniteSets
+            CONSTANTS MaxDepth
+            VARIABLES input, pos, stack, status
+
+            vars == <<input, pos, stack, status>>
+
+            Init ==
+                /\\ input \\in {<<1, 1, 2, 2>>, <<1, 2>>, <<1, 2, 2>>}
+                /\\ pos = 0
+                /\\ stack = <<>>
+                /\\ status = "run"
+
+            Step ==
+                /\\ status = "run"
+                /\\ pos < Len(input)
+                /\\ LET tok == input[pos + 1] IN
+                   CASE tok = 1 ->
+                            IF Len(stack) < MaxDepth
+                            THEN /\\ stack' = Append(stack, 1) /\\ pos' = pos + 1 /\\ status' = "run"
+                            ELSE /\\ status' = "overflow" /\\ UNCHANGED <<pos, stack>>
+                     [] tok = 2 ->
+                            IF Len(stack) > 0
+                            THEN /\\ stack' = SubSeq(stack, 1, Len(stack) - 1) /\\ pos' = pos + 1 /\\ status' = "run"
+                            ELSE /\\ status' = "underflow" /\\ UNCHANGED <<pos, stack>>
+                     [] OTHER ->
+                            /\\ status' = "bad" /\\ UNCHANGED <<pos, stack>>
+                /\\ UNCHANGED input
+
+            Finish ==
+                /\\ status = "run"
+                /\\ pos = Len(input)
+                /\\ status' = IF Len(stack) = 0 THEN "ok" ELSE "unclosed"
+                /\\ UNCHANGED <<input, pos, stack>>
+
+            Stutter ==
+                /\\ status # "run"
+                /\\ UNCHANGED vars
+
+            Next == Step \\/ Finish \\/ Stutter
+
+            DepthBound == Len(stack) <= MaxDepth
+            ValidStatus == status \\in UNION {{"run", "ok"}, {"overflow", "underflow", "unclosed"}}
+            PrefixConcatOK == (Len(stack) > 0) => (<<Head(stack)>> \\o Tail(stack) = stack)
+            ====
+            """
+        let cfg = """
+            INIT Init
+            NEXT Next
+            CONSTANT MaxDepth = 2
+            INVARIANTS
+                DepthBound
+                ValidStatus
+                PrefixConcatOK
+            """
+        var budget = Budget()
+        let module = try TLAParser.parse(spec, budget: &budget)
+        let config = try TLAConfig.parse(cfg, budget: &budget)
+        let result = try TLCChecker.check(module: module, config: config, budget: &budget)
+        #expect(result.verdict == .ok)
+        #expect(result.distinctStates >= 10)
+    }
 }

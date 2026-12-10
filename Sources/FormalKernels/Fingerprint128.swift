@@ -11,8 +11,10 @@ public struct Fingerprint128: Hashable, Sendable, CustomStringConvertible {
         self.hi = hi
     }
 
-    /// Computes the SIMD-accelerated or scalar 128-bit fingerprint of `bytes`.
-    public static func hash(_ bytes: [UInt8], seed: UInt64 = 0, mode: ByteScanner.ScanMode = .simd) -> Fingerprint128 {
+    /// Computes the SIMD-accelerated or scalar 128-bit fingerprint of a borrowed `Span<UInt8>`.
+    public static func hash(_ bytes: Span<UInt8>, seed: UInt64 = 0, mode: ByteScanner.ScanMode = .simd)
+        -> Fingerprint128
+    {
         let raw: af_hash128_t = bytes.withUnsafeBufferPointer { buf in
             // SAFETY: `buf.baseAddress` is valid for `buf.count` bytes; reads only `0..<buf.count`.
             mode == .scalar
@@ -20,6 +22,11 @@ public struct Fingerprint128: Hashable, Sendable, CustomStringConvertible {
                 : unsafe af_hash128(buf.baseAddress, buf.count, seed)
         }
         return Fingerprint128(lo: raw.lo, hi: raw.hi)
+    }
+
+    /// Computes the SIMD-accelerated or scalar 128-bit fingerprint of `bytes`.
+    public static func hash(_ bytes: [UInt8], seed: UInt64 = 0, mode: ByteScanner.ScanMode = .simd) -> Fingerprint128 {
+        hash(bytes.span, seed: seed, mode: mode)
     }
 
     /// Computes the open-addressing table slot index for a power-of-two capacity (`mask = capacity - 1`).

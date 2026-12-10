@@ -107,8 +107,14 @@ extension TLAEvaluator {
                 }
                 branch.todo.append(b ? thenID : elseID)
                 worklist.append(branch)
+            case .letIn(let name, let valID, let bodyID):
+                branch.bindings[name] = try eval(valID, state: context.currentState, bindings: branch.bindings)
+                branch.todo.append(bodyID)
+                worklist.append(branch)
+            case .caseExpr(let arms):
+                try stepCaseAction(arms, branch: &branch, context: context, worklist: &worklist)
             case .unchanged(let vars):
-                try stepUnchanged(vars, branch: &branch, context: context, worklist: &worklist)
+                try stepUnchanged(expandUnchangedVars(vars), branch: &branch, context: context, worklist: &worklist)
             case .binary(.eq, let lhsID, let rhsID):
                 try stepAssignEq(exprID, pair: (lhsID, rhsID), branch: &branch, context: context, worklist: &worklist)
             case .binary(.mem, let lhsID, let rhsID):
@@ -133,6 +139,30 @@ extension TLAEvaluator {
         }
         branch.todo.append(def.body)
         worklist.append(branch)
+    }
+
+    private mutating func stepCaseAction(
+        _ arms: [TLAExpr.CaseArm],
+        branch: inout ActionBranch,
+        context: ActionContext,
+        worklist: inout [ActionBranch]
+    ) throws(TLAError) {
+        for arm in arms {
+            guard let condID = arm.condition else {
+                branch.todo.append(arm.body)
+                worklist.append(branch)
+                return
+            }
+            guard case .bool(let ok) = try eval(condID, state: context.currentState, bindings: branch.bindings) else {
+                throw .evalError("CASE condition in action must be Bool")
+            }
+            if ok {
+                branch.todo.append(arm.body)
+                worklist.append(branch)
+                return
+            }
+        }
+        throw .evalError("no CASE arm matched in action")
     }
 
     private func stepUnchanged(
