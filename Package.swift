@@ -24,10 +24,7 @@ let package = Package(
         .executable(name: "aemiformal", targets: ["aemiformal"])
     ],
     dependencies: [
-        .package(
-            url: "https://github.com/g-cqd/AemiJSON.git",
-            revision: "00ee8a5cb333b90980828c997c2ae979be833d25"
-        )
+        .package(url: "https://github.com/g-cqd/AemiJSON.git", from: "0.2.5")
     ],
     targets: [
         .target(
