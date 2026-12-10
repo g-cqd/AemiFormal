@@ -106,10 +106,9 @@ public enum LeanExportParser {
     /// @fc:proof realizes smt2:asciiDigitValue
     /// @fc:spec requires: byte >= 48
     /// @fc:spec requires: byte <= 57
-    /// @fc:spec ensures: result >= 0
     /// @fc:spec ensures: result <= 9
-    static func asciiDigitValue(_ byte: UInt8) -> Int {
-        Int(byte - 48)
+    static func asciiDigitValue(_ byte: UInt8) -> UInt8 {
+        byte - 48
     }
 
     static func parseInt(_ bytes: [UInt8], _ slice: TokenSlice) -> Int? {
@@ -119,7 +118,7 @@ public enum LeanExportParser {
             let b = bytes[i]
             guard b >= 0x30 && b <= 0x39 else { return nil }
             let (mul, ov1) = value.multipliedReportingOverflow(by: 10)
-            let (add, ov2) = mul.addingReportingOverflow(asciiDigitValue(b))
+            let (add, ov2) = mul.addingReportingOverflow(Int(asciiDigitValue(b)))
             if ov1 || ov2 { return nil }
             value = add
         }

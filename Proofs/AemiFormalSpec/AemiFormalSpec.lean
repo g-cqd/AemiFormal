@@ -180,12 +180,12 @@ def asciiDigitValue_pre (byte : UInt8) : Prop :=
   (byte ≥ 48) ∧ (byte ≤ 57)
 
 /-- Postcondition of `LeanExportParser.asciiDigitValue(_:)`. -/
-def asciiDigitValue_post (byte : UInt8) (result : Int64) : Prop :=
-  (result ≥ 0) ∧ (result ≤ 9)
+def asciiDigitValue_post (byte : UInt8) (result : UInt8) : Prop :=
+  (result ≤ 9)
 
 /-- Executable Lean 4 model lifted from `LeanExportParser.asciiDigitValue(_:)`. -/
-def asciiDigitValue (byte : UInt8) : Int64 :=
-  (Int64.ofBitVec (BitVec.zeroExtend 64 ((byte - 48)).toBitVec))
+def asciiDigitValue (byte : UInt8) : UInt8 :=
+  (byte - 48)
 
 /-- Kernel-checked functional specification theorem for `LeanExportParser.asciiDigitValue(_:)`. -/
 theorem asciiDigitValue_spec (byte : UInt8) :

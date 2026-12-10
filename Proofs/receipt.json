@@ -96,13 +96,13 @@
       "statementFingerprint" : "13254bfd3268a7572b4b82872a8084f27679c73f88650a995009073d3842c020"
     },
     {
-      "codeFingerprint" : "2d11755a3526682b45610972201063cd359dad3d561fa29deb1c6d4df8a3a5fd",
+      "codeFingerprint" : "3aa3bdcc28faa3f4ed9234df03bcdc18b6a249b3025596d509e6e263250034bb",
       "declaration" : "LeanExportParser.asciiDigitValue(_:)",
       "line" : 106,
       "path" : "Sources/LeanKernel/LeanExportParser.swift",
       "reference" : "smt2:asciiDigitValue",
       "role" : "realizes",
-      "statementFingerprint" : "1fbb57218b11e9573ac6395f98c2589774875f776ee5ee6eaaf5e1afd5f3062a"
+      "statementFingerprint" : "2a35f5a359e0b62a56bb6e127c91f54e79d18c6c7bd36d5cd6296c2e72e68892"
     },
     {
       "codeFingerprint" : "fc1217e97a65cf5ebeca49183c3a69eca8e1f34861b194ea93089242a77073fd",
