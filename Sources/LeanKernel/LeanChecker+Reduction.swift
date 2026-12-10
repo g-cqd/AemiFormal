@@ -215,40 +215,6 @@ extension LeanChecker {
         return applied[target]
     }
 
-    private mutating func applyRecursorRule(
-        _ rec: LeanDeclaration.RecursorInfo,
-        levels: [Int],
-        forwardArgs: [Int],
-        reducedMajor: Int
-    ) throws(LeanError) -> Int? {
-        if rec.isK,
-            let kReduced = try applyKRuleDirect(rec, levels: levels, forwardArgs: forwardArgs, majorExpr: reducedMajor)
-        {
-            return kReduced
-        }
-        let majorExpanded: Int
-        if case .litNat(let n) = try env.expr(reducedMajor) {
-            majorExpanded = try natLitToCtor(n)
-        } else {
-            majorExpanded = reducedMajor
-        }
-        let (ctorHead, ctorArgs) = try collectAppSpine(majorExpanded)
-        guard case .const(let ctorName, _) = try env.expr(ctorHead),
-            case .constructor(let ctorInfo) = env.declarations[ctorName],
-            let ruleRHS = rec.rules[ctorName],
-            ctorArgs.count == ctorInfo.numParams + ctorInfo.numFields
-        else { return nil }
-        var result = try instantiateDecl(ruleRHS, params: rec.levelParams, levels: levels)
-        let prefixCount = rec.numParams + rec.numMotives + rec.numMinors
-        for arg in forwardArgs[0 ..< prefixCount] {
-            result = try env.internExpr(.app(fn: result, arg: arg), budget: &budget)
-        }
-        for field in ctorArgs[ctorInfo.numParams...] {
-            result = try env.internExpr(.app(fn: result, arg: field), budget: &budget)
-        }
-        return result
-    }
-
     private mutating func rebuildApp(head: Int, reversedArgs: [Int]) throws(LeanError) -> Int {
         var out = head
         for arg in reversedArgs.reversed() {
