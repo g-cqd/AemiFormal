@@ -17,8 +17,9 @@ extension LeanOLeanReader {
             guard case .object(let infoOff) = entry else {
                 throw .parseError(line: 0, message: "unexpected scalar in ModuleData.constants")
             }
-            let decl = try decodeConstantInfo(at: infoOff, state: &state, budget: &budget)
+            let (decl, isUnsafeOrPartial) = try decodeConstantInfo(at: infoOff, state: &state, budget: &budget)
             try state.env.add(decl)
+            if isUnsafeOrPartial { state.env.unsafeDeclarations.insert(decl.name) }
             loaded += 1
         }
         env = state.env
@@ -42,7 +43,7 @@ extension LeanOLeanReader {
         at offset: Int,
         state: inout DecodeState,
         budget: inout Budget
-    ) throws(LeanError) -> LeanDeclaration {
+    ) throws(LeanError) -> (decl: LeanDeclaration, isUnsafeOrPartial: Bool) {
         let wrapper = try readCtor(at: offset, budget: &budget)
         guard wrapper.fields.count >= 1, case .object(let valOff) = wrapper.fields[0] else {
             throw .parseError(line: 0, message: "malformed ConstantInfo wrapper at \(offset)")
@@ -55,27 +56,40 @@ extension LeanOLeanReader {
 
         switch wrapper.tag {
             case 0:
-                return .axiom(name: base.name, levelParams: base.levelParams, type: base.type)
+                let isUnsafe = val.scalarBytes.first.map { $0 != 0 } ?? false
+                return (.axiom(name: base.name, levelParams: base.levelParams, type: base.type), isUnsafe)
             case 1, 2, 3:
                 guard val.fields.count >= 2 else {
                     throw .parseError(line: 0, message: "ConstantInfo tag \(wrapper.tag) missing value at \(valOff)")
                 }
                 let valueID = try decodeExpr(val.fields[1], state: &state, budget: &budget)
                 if wrapper.tag == 1 {
-                    return .definition(name: base.name, levelParams: base.levelParams, type: base.type, value: valueID)
+                    let safety = val.scalarBytes.first ?? 1
+                    return (
+                        .definition(name: base.name, levelParams: base.levelParams, type: base.type, value: valueID),
+                        safety != 1
+                    )
                 }
                 if wrapper.tag == 2 {
-                    return .theorem(name: base.name, levelParams: base.levelParams, type: base.type, value: valueID)
+                    return (
+                        .theorem(name: base.name, levelParams: base.levelParams, type: base.type, value: valueID), false
+                    )
                 }
-                return .opaque(name: base.name, levelParams: base.levelParams, type: base.type, value: valueID)
+                let isUnsafe = val.scalarBytes.first.map { $0 != 0 } ?? false
+                return (
+                    .opaque(name: base.name, levelParams: base.levelParams, type: base.type, value: valueID), isUnsafe
+                )
             case 4:
-                return .quotient(name: base.name, levelParams: base.levelParams, type: base.type)
+                return (.quotient(name: base.name, levelParams: base.levelParams, type: base.type), false)
             case 5:
-                return try decodeInductiveVal(val, base: base, budget: &budget)
+                let isUnsafe = val.scalarBytes.count > 1 && val.scalarBytes[1] != 0
+                return (try decodeInductiveVal(val, base: base, budget: &budget), isUnsafe)
             case 6:
-                return try decodeConstructorVal(val, base: base, budget: &budget)
+                let isUnsafe = val.scalarBytes.first.map { $0 != 0 } ?? false
+                return (try decodeConstructorVal(val, base: base, budget: &budget), isUnsafe)
             case 7:
-                return try decodeRecursorVal(val, base: base, state: &state, budget: &budget)
+                let isUnsafe = val.scalarBytes.count > 1 && val.scalarBytes[1] != 0
+                return (try decodeRecursorVal(val, base: base, state: &state, budget: &budget), isUnsafe)
             default:
                 throw .parseError(line: 0, message: "unsupported ConstantInfo tag \(wrapper.tag) at \(offset)")
         }

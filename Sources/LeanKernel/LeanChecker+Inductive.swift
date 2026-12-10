@@ -20,11 +20,12 @@ extension LeanChecker {
 
     /// Validates a recursor's reduction rules (valid constructors and well-typed rule bodies).
     mutating func validateRecursor(_ info: LeanDeclaration.RecursorInfo) throws(LeanError) {
+        let isPrimaryRec = info.name == "\(info.inductiveName).rec"
         for (ctorName, ruleRHS) in info.rules {
             guard case .constructor(let ctorInfo) = env.declarations[ctorName] else {
                 throw .unknownConstant(ctorName)
             }
-            guard ctorInfo.inductiveName == info.inductiveName else {
+            if isPrimaryRec && ctorInfo.inductiveName != info.inductiveName {
                 throw .typeMismatch(
                     declaration: info.name,
                     detail: "recursor rule constructor `\(ctorName)` does not belong to `\(info.inductiveName)`"

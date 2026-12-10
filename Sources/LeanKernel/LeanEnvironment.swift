@@ -8,6 +8,8 @@ public struct LeanEnvironment: Sendable {
     public private(set) var exprs: [LeanExpr]
     public private(set) var declarations: [String: LeanDeclaration]
     public private(set) var declarationOrder: [String]
+    /// Names of `unsafe` or `partial` declarations (skipped during safe replay, forbidden from safe declarations).
+    public var unsafeDeclarations: Set<String>
     private var levelIndex: [LeanLevel: Int]
     private var exprIndex: [LeanExpr: Int]
     private var nextFVarID: Int
@@ -17,6 +19,7 @@ public struct LeanEnvironment: Sendable {
         self.exprs = []
         self.declarations = [:]
         self.declarationOrder = []
+        self.unsafeDeclarations = []
         self.levelIndex = [.zero: 0]
         self.exprIndex = [:]
         self.nextFVarID = 0

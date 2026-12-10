@@ -16,42 +16,13 @@ extension LeanChecker {
             let b = try whnf(rawB)
             if a == b || equivFind(a) == equivFind(b) { continue }
             if try samePropType(a, b, worklist: &worklist) { continue }
-            if try !stepDefEq(a, b, worklist: &worklist) { return false }
+            if try stepDefEq(a, b, worklist: &worklist) { continue }
+            if try tryEtaStruct(a, b, worklist: &worklist) { continue }
+            if try tryEtaStruct(b, a, worklist: &worklist) { continue }
+            return false
         }
         equivUnion(lhsID, rhsID)
         return true
-    }
-
-    /// Acyclic proof-irrelevance check: equates types of directly Prop-typed terms without calling `inferType`.
-    private mutating func samePropType(_ a: Int, _ b: Int, worklist: inout [(Int, Int)]) throws(LeanError) -> Bool {
-        guard let typeA = try directKnownType(a), let typeB = try directKnownType(b) else { return false }
-        guard try isSyntacticProp(typeA), try isSyntacticProp(typeB) else { return false }
-        worklist.append((typeA, typeB))
-        return true
-    }
-
-    private mutating func directKnownType(_ id: Int) throws(LeanError) -> Int? {
-        switch try env.expr(id) {
-            case .fvar(_, _, let type): return type
-            case .const(let name, let lvls):
-                guard let decl = env.declarations[name], decl.levelParams.count == lvls.count else { return nil }
-                return try instantiateDecl(decl.type, params: decl.levelParams, levels: lvls)
-            default: return nil
-        }
-    }
-
-    private func isSyntacticProp(_ typeID: Int) throws(LeanError) -> Bool {
-        switch try env.expr(typeID) {
-            case .fvar(_, _, let metaType):
-                if case .sort(let lvl) = try env.expr(metaType) { return lvl == 0 }
-                return false
-            case .const(let name, _):
-                guard let decl = env.declarations[name] else { return false }
-                if case .sort(let lvl) = try env.expr(decl.type) { return lvl == 0 }
-                return false
-            default:
-                return false
-        }
     }
 
     private mutating func stepDefEq(_ a: Int, _ b: Int, worklist: inout [(Int, Int)]) throws(LeanError) -> Bool {

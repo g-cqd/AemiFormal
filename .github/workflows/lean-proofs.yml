@@ -109,11 +109,46 @@ jobs:
           name: lean-4.21-oleans
           path: /tmp/real-oleans
 
-      - name: Build aemiformal and decode real Lean 4.21.0 .olean modules
+      - name: Build aemiformal and decode + CIC-check real Lean 4.21.0 .olean modules
         shell: bash
         run: |
           swift build -c release --product aemiformal
           ls -lh /tmp/real-oleans/
           time .build/release/aemiformal olean-inspect /tmp/real-oleans/AemiFormalSpec.olean --load --json
           time .build/release/aemiformal olean-inspect /tmp/real-oleans/Prelude.olean --load --json
+          PRELUDE_AXIOMS=$(python3 - <<'PY'
+          import struct
+          with open("/tmp/real-oleans/Prelude.olean", "rb") as f: b = f.read()
+          base = struct.unpack_from("<Q", b, 80)[0]
+          root = struct.unpack_from("<Q", b, 88)[0] - base
+          def u64(off): return struct.unpack_from("<Q", b, off)[0]
+          def ptr(w): return None if (w & 1) else (w - base)
+          def read_str(off):
+              sz = u64(off + 8)
+              s = b[off+32:off+32+sz]
+              return s[:-1].decode("utf-8", "replace") if s.endswith(b"\0") else s.decode("utf-8", "replace")
+          def read_name(w):
+              parts = []
+              while True:
+                  if w & 1: return ".".join(reversed(parts))
+                  off = w - base
+                  tag = b[off + 7]
+                  if tag == 1: parts.append(read_str(ptr(u64(off + 16)))); w = u64(off + 8)
+                  elif tag == 2: parts.append(str(u64(off + 16) >> 1)); w = u64(off + 8)
+                  else: return "?"
+          consts_off = ptr(u64(root + 8 + 2*8))
+          cnt = u64(consts_off + 8)
+          out = []
+          for i in range(cnt):
+              ci = ptr(u64(consts_off + 24 + i*8))
+              if b[ci + 7] == 0:
+                  val = ptr(u64(ci + 8))
+                  cval = ptr(u64(val + 8))
+                  out.append(f"--allow-axiom {read_name(u64(cval + 8))}")
+          print(" ".join(out))
+          PY
+          )
+          # Full independent CIC type-check of all safe declarations in real Lean 4.21.0 Init/Prelude.olean
+          # (note: sorryAx is always rejected by LeanChecker even if passed to --allow-axiom).
+          time .build/release/aemiformal lean-check /tmp/real-oleans/Prelude.olean --workers 4 $PRELUDE_AXIOMS --json
 

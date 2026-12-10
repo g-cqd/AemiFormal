@@ -197,4 +197,51 @@ struct LeanExtensionsTests {
         let report = try checker.checkAll(allowedAxioms: ["T", "base", "combine"])
         #expect(report.checkedDeclarations == 4)
     }
+
+    @Test("verifies structure eta (PLift.up (PLift.down b) == b) and imax 1 u == u")
+    func structureEtaAndIMaxOneRule() throws {
+        var budget = Budget(maxSteps: 100_000)
+        var env = LeanEnvironment()
+        let u = try env.internLevel(.param("u"), budget: &budget)
+        let one = try env.internLevel(.succ(0), budget: &budget)
+        let imax1u = try env.internLevel(.imax(one, u), budget: &budget)
+        #expect(try env.isLevelEquiv(imax1u, u, budget: &budget))
+        let imaxUU = try env.internLevel(.imax(u, u), budget: &budget)
+        #expect(try env.isLevelEquiv(imaxUU, u, budget: &budget))
+
+        let type0 = try env.internExpr(.sort(level: one), budget: &budget)
+        try env.add(
+            .inductive(
+                .init(name: "Box", levelParams: [], type: type0, numParams: 0, numIndices: 0, constructors: ["Box.mk"])
+            )
+        )
+        let box = try env.internExpr(.const(name: "Box", levels: []), budget: &budget)
+        try env.add(.axiom(name: "Nat", levelParams: [], type: type0))
+        let nat = try env.internExpr(.const(name: "Nat", levels: []), budget: &budget)
+        let mkType = try env.internExpr(.forallE(name: "v", domain: nat, body: box, info: .default), budget: &budget)
+        try env.add(
+            .constructor(
+                .init(
+                    name: "Box.mk",
+                    inductiveName: "Box",
+                    levelParams: [],
+                    type: mkType,
+                    numParams: 0,
+                    numFields: 1,
+                    ctorIndex: 0
+                )
+            )
+        )
+
+        var checker = LeanChecker(env: env, budget: budget)
+        let bVar = try checker.env.freshFVar(name: "b", type: box, budget: &checker.budget)
+        let proj0 = try checker.env.internExpr(
+            .proj(typeName: "Box", index: 0, structExpr: bVar),
+            budget: &checker.budget
+        )
+        let mkConst = try checker.env.internExpr(.const(name: "Box.mk", levels: []), budget: &checker.budget)
+        let reconstructed = try checker.env.internExpr(.app(fn: mkConst, arg: proj0), budget: &checker.budget)
+        #expect(try checker.isDefEq(reconstructed, bVar))
+        #expect(try checker.isDefEq(bVar, reconstructed))
+    }
 }

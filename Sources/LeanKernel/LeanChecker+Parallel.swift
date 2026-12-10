@@ -12,9 +12,11 @@ extension LeanChecker {
 
         for idx in range {
             let name = env.declarationOrder[idx]
+            if env.unsafeDeclarations.contains(name) { continue }
             guard let decl = env.declarations[name] else {
                 throw .unknownConstant(name)
             }
+            currentDeclName = name
             let checkpoint = env.scratchCheckpoint()
             let typeOfType = try inferType(decl.type)
             let whnfSort = try whnf(typeOfType)

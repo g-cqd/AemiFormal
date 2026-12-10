@@ -32,6 +32,7 @@ public struct LeanChecker: Sendable {
 
     public var env: LeanEnvironment
     public var budget: Budget
+    var currentDeclName: String = ""
     var whnfCache: [Int: Int] = [:]
     var inferCache: [Int: Int] = [:]
     var equivParent: [Int: Int] = [:]
@@ -157,7 +158,10 @@ public struct LeanChecker: Sendable {
             case .checkArg(let expectedDomain, let bodyExpr, let argExpr):
                 guard let argType = results.popLast() else { throw .invalidIndex(kind: "infer-stack", index: 0) }
                 guard try isDefEq(argType, expectedDomain) else {
-                    throw .typeMismatch(declaration: "app", detail: "argument type does not match parameter domain")
+                    throw .typeMismatch(
+                        declaration: currentDeclName.isEmpty ? "app" : currentDeclName,
+                        detail: "argument type does not match parameter domain"
+                    )
                 }
                 results.append(try env.instantiate(bodyExpr, with: argExpr, budget: &budget))
             case .finishLam(let name, let domain, let info, let fvarID):

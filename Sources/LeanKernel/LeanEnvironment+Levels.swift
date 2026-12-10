@@ -104,6 +104,10 @@ extension LeanEnvironment {
                         results.append(NormalLevel(constant: 0))
                     } else if rhs.isNonZero {
                         results.append(NormalLevel.max(lhs, rhs))
+                    } else if lhs.params.isEmpty && lhs.constant <= 1 {
+                        results.append(rhs)
+                    } else if lhs == rhs {
+                        results.append(lhs)
                     } else if lhs.params.isEmpty && rhs.params.isEmpty {
                         results.append(NormalLevel(constant: LeanLevel.levelIMax(lhs.constant, rhs.constant)))
                     } else {
