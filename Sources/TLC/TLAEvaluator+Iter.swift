@@ -66,6 +66,68 @@ extension TLAEvaluator {
         stack.append(.eval(spec.body, nextEnv))
     }
 
+    func stepEvalCompound(_ expr: TLAExpr, env: [String: TLAValue], stack: inout [EvalFrame]) throws(TLAError) {
+        switch expr {
+            case .setLiteral(let elems):
+                stack.append(.buildSet(elems.count))
+                for e in elems.reversed() { stack.append(.eval(e, env)) }
+            case .tupleLiteral(let elems):
+                stack.append(.buildTuple(elems.count))
+                for e in elems.reversed() { stack.append(.eval(e, env)) }
+            case .recordLiteral(let pairs):
+                stack.append(.buildRecord(pairs.map(\.key)))
+                for p in pairs.reversed() { stack.append(.eval(p.expr, env)) }
+            case .funcSet(let dom, let cod):
+                stack.append(.buildFuncSet)
+                stack.append(.eval(cod, env))
+                stack.append(.eval(dom, env))
+            case .funcApply(let fn, let arg):
+                stack.append(.applyFunc)
+                stack.append(.eval(arg, env))
+                stack.append(.eval(fn, env))
+            case .funcExcept(let base, let key, let val):
+                stack.append(.applyExcept)
+                stack.append(.eval(val, env))
+                stack.append(.eval(key, env))
+                stack.append(.eval(base, env))
+            case .fieldAccess(let base, let field):
+                stack.append(.field(field))
+                stack.append(.eval(base, env))
+            case .call(let name, let args):
+                if ["Len", "Head", "Tail", "Append", "SubSeq"].contains(name) {
+                    stack.append(.finishBuiltinCall(name: name, count: args.count))
+                    for a in args.reversed() { stack.append(.eval(a, env)) }
+                } else if let def = module.definitions[name], def.parameters.count == args.count {
+                    stack.append(.finishCall(def, env))
+                    for a in args.reversed() { stack.append(.eval(a, env)) }
+                } else {
+                    throw .evalError("unknown operator `\(name)`")
+                }
+            case .exists(let v, let dom, let body):
+                pushIter(.exists, variable: v, domain: dom, body: body, env: env, stack: &stack)
+            case .forall(let v, let dom, let body):
+                pushIter(.forall, variable: v, domain: dom, body: body, env: env, stack: &stack)
+            case .setFilter(let v, let dom, let pred):
+                pushIter(.setFilter, variable: v, domain: dom, body: pred, env: env, stack: &stack)
+            case .funcLiteral(let v, let dom, let body):
+                pushIter(.funcBuild, variable: v, domain: dom, body: body, env: env, stack: &stack)
+            default:
+                break
+        }
+    }
+
+    private func pushIter(
+        _ mode: IterMode,
+        variable: String,
+        domain: Int,
+        body: Int,
+        env: [String: TLAValue],
+        stack: inout [EvalFrame]
+    ) {
+        stack.append(.iterStart(IterSpec(mode: mode, variable: variable, body: body, env: env)))
+        stack.append(.eval(domain, env))
+    }
+
     func pushCaseArms(_ arms: [TLAExpr.CaseArm], env: [String: TLAValue], stack: inout [EvalFrame]) throws(TLAError) {
         guard let first = arms.first else { throw .evalError("no CASE arm matched") }
         if let cond = first.condition {

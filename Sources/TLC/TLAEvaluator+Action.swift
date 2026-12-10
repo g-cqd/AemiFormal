@@ -32,9 +32,7 @@ extension TLAEvaluator {
         var out: [TLAState] = []
         var seen: Set<TLAState> = []
         for partial in partials {
-            for variable in module.variables where partial[variable] == nil {
-                throw .evalError("\(errorVerb) `\(variable)`")
-            }
+            for v in module.variables where partial[v] == nil { throw .evalError("\(errorVerb) `\(v)`") }
             let state = TLAState(partial)
             if seen.insert(state).inserted { out.append(state) }
         }
@@ -148,19 +146,16 @@ extension TLAEvaluator {
         worklist: inout [ActionBranch]
     ) throws(TLAError) {
         for arm in arms {
-            guard let condID = arm.condition else {
-                branch.todo.append(arm.body)
-                worklist.append(branch)
-                return
+            if let condID = arm.condition {
+                guard case .bool(let ok) = try eval(condID, state: context.currentState, bindings: branch.bindings)
+                else {
+                    throw .evalError("CASE condition in action must be Bool")
+                }
+                if !ok { continue }
             }
-            guard case .bool(let ok) = try eval(condID, state: context.currentState, bindings: branch.bindings) else {
-                throw .evalError("CASE condition in action must be Bool")
-            }
-            if ok {
-                branch.todo.append(arm.body)
-                worklist.append(branch)
-                return
-            }
+            branch.todo.append(arm.body)
+            worklist.append(branch)
+            return
         }
         throw .evalError("no CASE arm matched in action")
     }
