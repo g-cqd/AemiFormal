@@ -81,18 +81,15 @@ jobs:
           mkdir -p /tmp/real-oleans/lib/Init
           cp Proofs/AemiFormalSpec/.lake/build/lib/lean/AemiFormalSpec.olean /tmp/real-oleans/
           LEAN_LIBDIR="$(lake -d Proofs/AemiFormalSpec env lean --print-libdir)"
-          cp "$LEAN_LIBDIR/Init/Prelude.olean" /tmp/real-oleans/lib/Init/Prelude.olean
-          cp "$LEAN_LIBDIR/Init/SizeOf.olean" /tmp/real-oleans/lib/Init/SizeOf.olean
-          cp "$LEAN_LIBDIR/Init/Core.olean" /tmp/real-oleans/lib/Init/Core.olean
+          export LEAN_LIBDIR
 
-          # Benchmark Lean 4.21.0's own C++ kernel (Environment.addDeclCore) replaying Init.Prelude on this runner!
+          # Benchmark Lean 4.21.0's own C++ kernel replaying Init.Prelude and Init.Core on this runner!
           cat > /tmp/bench_lean_replay.lean <<'LEAN'
           import Lean
           open Lean in
-          def main : IO Unit := do
-            initSearchPath (← findSysroot)
+          def benchModule (mod : Name) : IO Unit := do
             let t0 ← IO.monoMsNow
-            let env ← importModules #[{ module := `Init.Prelude }] {}
+            let env ← importModules #[{ module := mod }] {}
             let mut m : Std.HashMap Name ConstantInfo := {}
             let mut remaining : NameSet := {}
             for (n, info) in env.constants.map₁.toList do
@@ -107,20 +104,20 @@ jobs:
                   Lean.Environment.Replay.replayConstant n
                 Lean.Environment.Replay.checkPostponedConstructors
             let tEnd ← IO.monoMsNow
-            IO.println s!"LEAN4_CPP_KERNEL_REPLAY_PRELUDE: load_ms={tLoad - t0} replay_ms={tEnd - tLoad} total_ms={tEnd - t0} checked={remaining.size} total_decls={m.size}"
+            IO.println s!"LEAN4_CPP_KERNEL_REPLAY_{mod}: load_ms={tLoad - t0} replay_ms={tEnd - tLoad} total_ms={tEnd - t0} checked={remaining.size} total_decls={m.size}"
             let _ := s.env
+          def main : IO Unit := do
+            Lean.initSearchPath (← Lean.findSysroot)
+            benchModule `Init.Prelude
+            benchModule `Init.Core
           LEAN
           lake -d Proofs/AemiFormalSpec env lean --run /tmp/bench_lean_replay.lean
           rm -f /tmp/bench_lean_replay.lean
-
           python3 - <<'PY' > /tmp/real-oleans/prelude-axioms.txt
-          import struct
-          seen = set()
-          for path in [
-              "/tmp/real-oleans/lib/Init/Prelude.olean",
-              "/tmp/real-oleans/lib/Init/SizeOf.olean",
-              "/tmp/real-oleans/lib/Init/Core.olean",
-          ]:
+          import os, shutil, struct
+          libdir = os.environ["LEAN_LIBDIR"]
+          outlib = "/tmp/real-oleans/lib"
+          def inspect_olean(path):
               with open(path, "rb") as f: b = f.read()
               base = struct.unpack_from("<Q", b, 80)[0]
               root = struct.unpack_from("<Q", b, 88)[0] - base
@@ -139,19 +136,41 @@ jobs:
                       if tag == 1: parts.append(read_str(ptr(u64(off + 16)))); w = u64(off + 8)
                       elif tag == 2: parts.append(str(u64(off + 16) >> 1)); w = u64(off + 8)
                       else: return "?"
+              imps = []
+              imp_arr = ptr(u64(root + 8))
+              for i in range(u64(imp_arr + 8)):
+                  imp_obj = ptr(u64(imp_arr + 24 + i*8))
+                  imps.append(read_name(u64(imp_obj + 8)))
+              axioms = []
               consts_off = ptr(u64(root + 8 + 2*8))
-              cnt = u64(consts_off + 8)
-              for i in range(cnt):
+              for i in range(u64(consts_off + 8)):
                   ci = ptr(u64(consts_off + 24 + i*8))
                   if b[ci + 7] == 0:
                       val = ptr(u64(ci + 8))
                       cval = ptr(u64(val + 8))
-                      name = read_name(u64(cval + 8))
-                      if name != "sorryAx" and name not in seen:
-                          seen.add(name)
-                          print(f"--allow-axiom {name}")
+                      axioms.append(read_name(u64(cval + 8)))
+              return imps, axioms
+          visited = set()
+          seen_ax = set()
+          stack = ["Init.Core"]
+          while stack:
+              mod = stack.pop()
+              if mod in visited: continue
+              visited.add(mod)
+              rel = "/".join(mod.split(".")) + ".olean"
+              src = os.path.join(libdir, rel)
+              dst = os.path.join(outlib, rel)
+              os.makedirs(os.path.dirname(dst), exist_ok=True)
+              shutil.copy2(src, dst)
+              imps, axs = inspect_olean(src)
+              for ax in axs:
+                  if ax != "sorryAx" and ax not in seen_ax:
+                      seen_ax.add(ax)
+                      print(f"--allow-axiom {ax}")
+              for imp in imps:
+                  if imp not in visited: stack.append(imp)
           PY
-          ls -lh /tmp/real-oleans/ /tmp/real-oleans/lib/Init/
+          find /tmp/real-oleans -name "*.olean" -exec ls -lh {} +
 
       - name: Upload olean artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
