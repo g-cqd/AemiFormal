@@ -67,6 +67,9 @@ public enum LeanStandardEmitter {
                 case .definition(_, _, _, let value):
                     let valStr = try renderExpr(value, in: environment, budget: &budget)
                     lines.append("def \(name)\(uParams) : \(typeStr) := \(valStr)")
+                case .opaque(_, _, _, let value):
+                    let valStr = try renderExpr(value, in: environment, budget: &budget)
+                    lines.append("opaque \(name)\(uParams) : \(typeStr) := \(valStr)")
                 case .theorem(_, _, _, let value):
                     let valStr = try renderExpr(value, in: environment, budget: &budget)
                     lines.append("theorem \(name)\(uParams) : \(typeStr) := \(valStr)")

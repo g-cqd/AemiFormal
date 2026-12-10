@@ -89,6 +89,7 @@ public enum LeanDeclaration: Hashable, Sendable {
 
     case axiom(name: String, levelParams: [String], type: Int)
     case definition(name: String, levelParams: [String], type: Int, value: Int)
+    case opaque(name: String, levelParams: [String], type: Int, value: Int)
     case theorem(name: String, levelParams: [String], type: Int, value: Int)
     case inductive(InductiveInfo)
     case constructor(ConstructorInfo)
@@ -97,7 +98,9 @@ public enum LeanDeclaration: Hashable, Sendable {
 
     public var name: String {
         switch self {
-            case .axiom(let n, _, _), .definition(let n, _, _, _), .theorem(let n, _, _, _), .quotient(let n, _, _): n
+            case .axiom(let n, _, _), .definition(let n, _, _, _), .opaque(let n, _, _, _),
+                .theorem(let n, _, _, _), .quotient(let n, _, _):
+                n
             case .inductive(let info): info.name
             case .constructor(let info): info.name
             case .recursor(let info): info.name
@@ -106,7 +109,9 @@ public enum LeanDeclaration: Hashable, Sendable {
 
     public var levelParams: [String] {
         switch self {
-            case .axiom(_, let p, _), .definition(_, let p, _, _), .theorem(_, let p, _, _), .quotient(_, let p, _): p
+            case .axiom(_, let p, _), .definition(_, let p, _, _), .opaque(_, let p, _, _),
+                .theorem(_, let p, _, _), .quotient(_, let p, _):
+                p
             case .inductive(let info): info.levelParams
             case .constructor(let info): info.levelParams
             case .recursor(let info): info.levelParams
@@ -115,7 +120,9 @@ public enum LeanDeclaration: Hashable, Sendable {
 
     public var type: Int {
         switch self {
-            case .axiom(_, _, let t), .definition(_, _, let t, _), .theorem(_, _, let t, _), .quotient(_, _, let t): t
+            case .axiom(_, _, let t), .definition(_, _, let t, _), .opaque(_, _, let t, _),
+                .theorem(_, _, let t, _), .quotient(_, _, let t):
+                t
             case .inductive(let info): info.type
             case .constructor(let info): info.type
             case .recursor(let info): info.type
@@ -124,7 +131,7 @@ public enum LeanDeclaration: Hashable, Sendable {
 
     public var value: Int? {
         switch self {
-            case .definition(_, _, _, let v), .theorem(_, _, _, let v): v
+            case .definition(_, _, _, let v), .opaque(_, _, _, let v), .theorem(_, _, _, let v): v
             default: nil
         }
     }

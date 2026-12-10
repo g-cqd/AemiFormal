@@ -23,6 +23,12 @@ let package = Package(
         .library(name: "TLC", targets: ["TLC"]),
         .executable(name: "aemiformal", targets: ["aemiformal"])
     ],
+    dependencies: [
+        .package(
+            url: "https://github.com/g-cqd/AemiJSON.git",
+            revision: "00ee8a5cb333b90980828c997c2ae979be833d25"
+        )
+    ],
     targets: [
         .target(
             name: "CFormalKernels",
@@ -40,7 +46,11 @@ let package = Package(
         ),
         .target(
             name: "LeanKernel",
-            dependencies: ["FormalSupport", "FormalKernels"],
+            dependencies: [
+                "FormalSupport",
+                "FormalKernels",
+                .product(name: "AemiJSONEngine", package: "AemiJSON")
+            ],
             swiftSettings: kernelSettings
         ),
         .target(

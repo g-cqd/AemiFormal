@@ -2,7 +2,7 @@ internal import FormalSupport
 
 extension LeanChecker {
     private enum WhnfCont {
-        case proj(fieldIndex: Int, savedArgs: [Int])
+        case proj(typeName: String, fieldIndex: Int, savedArgs: [Int])
         case recursor(info: LeanDeclaration.RecursorInfo, levels: [Int], forwardArgs: [Int], majorIdx: Int)
     }
 
@@ -33,8 +33,8 @@ extension LeanChecker {
                 case .letE(_, _, let value, let body):
                     current = try env.instantiate(body, with: value, budget: &budget)
                     continue
-                case .proj(_, let fieldIdx, let structExpr):
-                    conts.append(.proj(fieldIndex: fieldIdx, savedArgs: args))
+                case .proj(let typeName, let fieldIdx, let structExpr):
+                    conts.append(.proj(typeName: typeName, fieldIndex: fieldIdx, savedArgs: args))
                     args = []
                     current = structExpr
                     continue
@@ -59,21 +59,28 @@ extension LeanChecker {
                     break
             }
 
-            let headNormal = try rebuildApp(head: current, reversedArgs: args)
-            guard let cont = conts.popLast() else { return headNormal }
+            var headNormal = try rebuildApp(head: current, reversedArgs: args)
+            guard let next = try unwindWhnfConts(&conts, headNormal: &headNormal) else { return headNormal }
+            current = next.current
+            args = next.args
+        }
+    }
+
+    private mutating func unwindWhnfConts(
+        _ conts: inout [WhnfCont],
+        headNormal: inout Int
+    ) throws(LeanError) -> (current: Int, args: [Int])? {
+        while let cont = conts.popLast() {
             switch cont {
-                case .proj(let fieldIndex, let savedArgs):
+                case .proj(let typeName, let fieldIndex, let savedArgs):
                     if let fieldVal = try extractProjectedField(fieldIndex: fieldIndex, fromReduced: headNormal) {
-                        current = fieldVal
-                        args = savedArgs
-                    } else {
-                        current = try env.internExpr(
-                            .proj(typeName: "", index: fieldIndex, structExpr: headNormal),
-                            budget: &budget
-                        )
-                        args = savedArgs
-                        if conts.isEmpty { return try rebuildApp(head: current, reversedArgs: args) }
+                        return (fieldVal, savedArgs)
                     }
+                    let stuckProj = try env.internExpr(
+                        .proj(typeName: typeName, index: fieldIndex, structExpr: headNormal),
+                        budget: &budget
+                    )
+                    headNormal = try rebuildApp(head: stuckProj, reversedArgs: savedArgs)
                 case .recursor(let info, let levels, let forwardArgs, let majorIdx):
                     if let reduced = try applyRecursorRule(
                         info,
@@ -81,15 +88,15 @@ extension LeanChecker {
                         forwardArgs: forwardArgs,
                         reducedMajor: headNormal
                     ) {
-                        current = reduced
-                        args = Array(forwardArgs[(majorIdx + 1)...].reversed())
-                    } else {
-                        current = try env.internExpr(.const(name: info.name, levels: levels), budget: &budget)
-                        args = Array(forwardArgs.reversed())
-                        if conts.isEmpty { return try rebuildApp(head: current, reversedArgs: args) }
+                        return (reduced, Array(forwardArgs[(majorIdx + 1)...].reversed()))
                     }
+                    var rebuiltArgs = forwardArgs
+                    rebuiltArgs[majorIdx] = headNormal
+                    let headConst = try env.internExpr(.const(name: info.name, levels: levels), budget: &budget)
+                    headNormal = try rebuildApp(head: headConst, reversedArgs: Array(rebuiltArgs.reversed()))
             }
         }
+        return nil
     }
 
     mutating func instantiateDecl(_ exprID: Int, params: [String], levels: [Int]) throws(LeanError) -> Int {
