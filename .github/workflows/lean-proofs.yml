@@ -110,6 +110,7 @@ jobs:
           path: /tmp/real-oleans
 
       - name: Build aemiformal and decode real Lean 4.21.0 .olean modules
+        shell: bash
         run: |
           swift build -c release --product aemiformal
           ls -lh /tmp/real-oleans/
