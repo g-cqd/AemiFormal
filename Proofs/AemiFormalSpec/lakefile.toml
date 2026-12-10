@@ -1,0 +1,5 @@
+name = "AemiFormalSpec"
+defaultTargets = ["AemiFormalSpec"]
+
+[[lean_lib]]
+name = "AemiFormalSpec"

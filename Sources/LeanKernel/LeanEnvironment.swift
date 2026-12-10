@@ -1,0 +1,158 @@
+public import FormalSupport
+
+/// Arena-backed Lean 4 kernel environment holding interned levels, expressions, and declarations.
+///
+/// All graph and term operations are strictly iterative and bounded by ``Budget`` (ADR-0003).
+public struct LeanEnvironment: Sendable {
+    public private(set) var levels: [LeanLevel]
+    public private(set) var exprs: [LeanExpr]
+    public private(set) var declarations: [String: LeanDeclaration]
+    public private(set) var declarationOrder: [String]
+    private var levelIndex: [LeanLevel: Int]
+    private var exprIndex: [LeanExpr: Int]
+    private var nextFVarID: Int
+
+    public init() {
+        self.levels = [.zero]
+        self.exprs = []
+        self.declarations = [:]
+        self.declarationOrder = []
+        self.levelIndex = [.zero: 0]
+        self.exprIndex = [:]
+        self.nextFVarID = 0
+    }
+
+    public mutating func internLevel(_ level: LeanLevel, budget: inout Budget) throws(LeanError) -> Int {
+        if let existing = levelIndex[level] {
+            return existing
+        }
+        do {
+            try budget.checkNodes(levels.count + exprs.count + 1, operation: "LeanEnvironment.internLevel")
+        } catch {
+            throw .limit(error)
+        }
+        let id = levels.count
+        levels.append(level)
+        levelIndex[level] = id
+        return id
+    }
+
+    public mutating func internExpr(_ expr: LeanExpr, budget: inout Budget) throws(LeanError) -> Int {
+        if let existing = exprIndex[expr] {
+            return existing
+        }
+        do {
+            try budget.checkNodes(levels.count + exprs.count + 1, operation: "LeanEnvironment.internExpr")
+        } catch {
+            throw .limit(error)
+        }
+        let id = exprs.count
+        exprs.append(expr)
+        exprIndex[expr] = id
+        return id
+    }
+
+    public mutating func freshFVar(name: String, type: Int, budget: inout Budget) throws(LeanError) -> Int {
+        nextFVarID += 1
+        return try internExpr(.fvar(id: nextFVarID, name: name, type: type), budget: &budget)
+    }
+
+    public mutating func add(_ declaration: LeanDeclaration) throws(LeanError) {
+        guard declarations[declaration.name] == nil else {
+            throw .duplicateDeclaration(declaration.name)
+        }
+        declarations[declaration.name] = declaration
+        declarationOrder.append(declaration.name)
+    }
+
+    public func level(_ id: Int) throws(LeanError) -> LeanLevel {
+        guard id >= 0, id < levels.count else {
+            throw .invalidIndex(kind: "level", index: id)
+        }
+        return levels[id]
+    }
+
+    public func expr(_ id: Int) throws(LeanError) -> LeanExpr {
+        guard id >= 0, id < exprs.count else {
+            throw .invalidIndex(kind: "expr", index: id)
+        }
+        return exprs[id]
+    }
+
+    /// Iteratively computes every axiom transitively referenced by `declarationName`.
+    ///
+    /// Mirrors Lean's `Lean.collectAxioms`: catches `sorryAx` and any non-standard axioms.
+    public func collectAxioms(of declarationName: String, budget: inout Budget) throws(LeanError) -> [String] {
+        guard declarations[declarationName] != nil else {
+            throw .unknownConstant(declarationName)
+        }
+        var visitedDecls: Set<String> = []
+        var visitedExprs: Set<Int> = []
+        var declStack = [declarationName]
+        var exprStack: [Int] = []
+        var axioms: Set<String> = []
+
+        while !declStack.isEmpty || !exprStack.isEmpty {
+            do {
+                try budget.consumeSteps(operation: "LeanEnvironment.collectAxioms")
+            } catch {
+                throw .limit(error)
+            }
+            if let exprID = exprStack.popLast() {
+                if !visitedExprs.insert(exprID).inserted {
+                    continue
+                }
+                switch try expr(exprID) {
+                    case .const(let name, _):
+                        if !visitedDecls.contains(name) {
+                            declStack.append(name)
+                        }
+                    case .app(let fn, let arg):
+                        exprStack.append(fn)
+                        exprStack.append(arg)
+                    case .lam(_, let domain, let body, _):
+                        exprStack.append(domain)
+                        exprStack.append(body)
+                    case .forallE(_, let domain, let body, _):
+                        exprStack.append(domain)
+                        exprStack.append(body)
+                    case .letE(_, let type, let value, let body):
+                        exprStack.append(type)
+                        exprStack.append(value)
+                        exprStack.append(body)
+                    case .fvar(_, _, let type):
+                        exprStack.append(type)
+                    case .bvar:
+                        break
+                    case .sort:
+                        break
+                    case .litNat:
+                        break
+                    case .litStr:
+                        break
+                }
+            } else if let name = declStack.popLast() {
+                if !visitedDecls.insert(name).inserted {
+                    continue
+                }
+                guard let decl = declarations[name] else {
+                    throw .unknownConstant(name)
+                }
+                switch decl {
+                    case .axiom(let axName, _, let type):
+                        axioms.insert(axName)
+                        exprStack.append(type)
+                    case .definition(_, _, let type, let value):
+                        exprStack.append(type)
+                        exprStack.append(value)
+                    case .theorem(_, _, let type, let value):
+                        exprStack.append(type)
+                        exprStack.append(value)
+                    case .quotient(_, _, let type):
+                        exprStack.append(type)
+                }
+            }
+        }
+        return axioms.sorted()
+    }
+}

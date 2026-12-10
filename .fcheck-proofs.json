@@ -1,0 +1,27 @@
+{
+  "declarations" : {
+    "Budget.budgetRemaining(limit:used:)|smt2:budgetRemaining" : "2aaec9ce45b0228ee70e7b20feb18617237b3d0a9d9cb3dd27dcc5649fa095d9",
+    "Budget.canConsumeSteps(limit:used:delta:)|smt2:canConsumeSteps" : "577ae1cbe87b6c089e598a2d9a400ea7805757e4c425d0f173c20154515e7347",
+    "Fingerprint128.nextProbeSlot(slot:capacity:)|smt2:nextProbeSlot" : "e32a0adf71943424e510acbefd894d419ab8495f4819751f167cfd83cce0d83c",
+    "Fingerprint128.slotIndex(hashLo:capacity:)|smt2:slotIndex" : "937b64ac1eb8a0e5282d638f725819d3c23a736fa82596056138488fe8f09088",
+    "LeanLevel.levelIMax(_:_:)|smt2:levelIMax" : "122cbf177b0500ec9caae928ba98957c24c37b0e23f369ab1db656d6cd73c92c",
+    "LeanLevel.levelMax(_:_:)|smt2:levelMax" : "fc1217e97a65cf5ebeca49183c3a69eca8e1f34861b194ea93089242a77073fd",
+    "LeanLevel.levelSucc(_:)|smt2:levelSucc" : "69a20da891374fcc56d0eb47cdf5481baa964382a328812806509503485894c9",
+    "LineMap.clampOffset(_:count:)|smt2:clampOffset" : "ebdf8254e1dfcefba374f121fa2d4fff346063192dcbc649154b7d4dfeb1a63d",
+    "LineMap.searchMidpoint(lo:hi:)|smt2:searchMidpoint" : "35799dd8a12ed51fdb6e2907cfe182dba53679e814e9bc2e04d51d97c86d1635",
+    "TLCChecker.maxDiameter(current:depth:)|smt2:maxDiameter" : "ab78898d97454b5bdda87e6d9d209c40c4370d902e7cb91d95af9915d238aaea"
+  },
+  "statements" : {
+    "smt2:budgetRemaining" : "7a0b8a25d3cade5b3faf80c6335921252fe454948dc02031fdfa69bbfb14726b",
+    "smt2:canConsumeSteps" : "80d4b31eb48df32a11be0f2ba8bef32f3ea9aadf7a7c91809de595f78c2b85bb",
+    "smt2:clampOffset" : "be7b9f8f823ce6961fbf875af4b8106a533cb01d6b42ee86ff47470a276dda21",
+    "smt2:levelIMax" : "3c5034ab8ca431abc79c65224b134e73b30e9813a03ff02c699e0aa9da8b0ab6",
+    "smt2:levelMax" : "8b7ac201829a1c8e0b5b28b0ab400f5d12837e3e6252de540b270496836cc6be",
+    "smt2:levelSucc" : "543c45bc2c2312ef2c7934ce1c125b5daeda09e9c3dad6a97c1b710912b546a9",
+    "smt2:maxDiameter" : "67a10cd6efffb832168a4fc226e9e900c243a6746f51f73acc58f92cb47f6563",
+    "smt2:nextProbeSlot" : "87d0805a80c0d1d07c9074d874c7614bd17927ffd661edba26137b0a46d03f36",
+    "smt2:searchMidpoint" : "d7aaaef989918e068350522ba42c24d91bd294373f9e6fdf28acb59bbaf38fad",
+    "smt2:slotIndex" : "107a72097b9c89aec76900ed05cb99285f36c2d1606fdd7a3ea1dcb419dc40aa"
+  },
+  "version" : 1
+}

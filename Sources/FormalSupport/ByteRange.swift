@@ -13,6 +13,9 @@ public struct ByteRange: Hashable, Sendable {
         self.end = end
     }
 
+    /// The empty range at offset 0.
+    public static let zero = ByteRange(uncheckedStart: 0, end: 0)
+
     /// How many bytes it covers.
     public var length: Int { end - start }
 

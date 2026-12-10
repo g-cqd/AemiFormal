@@ -1,0 +1,92 @@
+public import FormalSupport
+
+/// Iterative `.cfg` configuration reader for TLC (Roadmap 0010).
+///
+/// Parses `INIT`, `NEXT`, `INVARIANT` / `INVARIANTS`, `CONSTANT` / `CONSTANTS`, and `CHECK_DEADLOCK`.
+public struct TLAConfig: Hashable, Sendable {
+    public var initName: String?
+    public var nextName: String?
+    public var invariants: [String]
+    public var constants: [String: String]
+    public var checkDeadlock: Bool
+
+    public init(
+        initName: String? = nil,
+        nextName: String? = nil,
+        invariants: [String] = [],
+        constants: [String: String] = [:],
+        checkDeadlock: Bool = true
+    ) {
+        self.initName = initName
+        self.nextName = nextName
+        self.invariants = invariants
+        self.constants = constants
+        self.checkDeadlock = checkDeadlock
+    }
+
+    public static func parse(_ text: String, budget: inout Budget) throws(TLAError) -> TLAConfig {
+        do { try budget.checkBytes(text.utf8.count, operation: "TLAConfig.parse") } catch { throw .limit(error) }
+        var config = TLAConfig()
+        enum Section { case none, invariants, constants }
+        var section = Section.none
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+
+        for (idx, raw) in lines.enumerated() {
+            let lineNo = idx + 1
+            do { try budget.consumeSteps(operation: "TLAConfig.parse") } catch { throw .limit(error) }
+            let withoutComment = stripLineComment(String(raw))
+            let parts = withoutComment.split(whereSeparator: \.isWhitespace).map(String.init)
+            guard !parts.isEmpty else { continue }
+
+            switch parts[0] {
+                case "INIT":
+                    guard parts.count >= 2 else { throw .configError(line: lineNo, message: "INIT requires a name") }
+                    config.initName = parts[1]
+                    section = .none
+                case "NEXT":
+                    guard parts.count >= 2 else { throw .configError(line: lineNo, message: "NEXT requires a name") }
+                    config.nextName = parts[1]
+                    section = .none
+                case "INVARIANT", "INVARIANTS":
+                    section = .invariants
+                    for name in parts.dropFirst() { config.invariants.append(name) }
+                case "CONSTANT", "CONSTANTS":
+                    section = .constants
+                    if parts.count >= 4, parts[2] == "=" {
+                        config.constants[parts[1]] = parts.dropFirst(3).joined(separator: " ")
+                    }
+                case "CHECK_DEADLOCK":
+                    guard parts.count >= 2 else {
+                        throw .configError(line: lineNo, message: "CHECK_DEADLOCK requires TRUE or FALSE")
+                    }
+                    config.checkDeadlock = parts[1].uppercased() != "FALSE"
+                    section = .none
+                default:
+                    switch section {
+                        case .invariants:
+                            config.invariants.append(parts[0])
+                        case .constants:
+                            guard parts.count >= 3, parts[1] == "=" else {
+                                throw .configError(line: lineNo, message: "expected `Name = Value` under CONSTANTS")
+                            }
+                            config.constants[parts[0]] = parts.dropFirst(2).joined(separator: " ")
+                        case .none:
+                            throw .configError(line: lineNo, message: "unexpected directive `\(parts[0])`")
+                    }
+            }
+        }
+        return config
+    }
+
+    private static func stripLineComment(_ line: String) -> String {
+        let bytes = [UInt8](line.utf8)
+        var i = 0
+        while i + 1 < bytes.count {
+            if bytes[i] == 0x5C && bytes[i + 1] == 0x2A {
+                return String(decoding: bytes[..<i], as: UTF8.self)
+            }
+            i += 1
+        }
+        return line
+    }
+}

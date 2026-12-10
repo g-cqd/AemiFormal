@@ -1,0 +1,21 @@
+{
+  "proofs": {
+    "smt2": {
+      "paths": ["Proofs/smt"],
+      "solver": "z3",
+      "verify": true
+    },
+    "require": [
+      "smt2:budgetRemaining",
+      "smt2:canConsumeSteps",
+      "smt2:clampOffset",
+      "smt2:levelIMax",
+      "smt2:levelMax",
+      "smt2:levelSucc",
+      "smt2:maxDiameter",
+      "smt2:nextProbeSlot",
+      "smt2:searchMidpoint",
+      "smt2:slotIndex"
+    ]
+  }
+}

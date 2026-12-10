@@ -7,7 +7,11 @@
   "quality": {
     "discipline": {
       "shipped": [
-        "Sources/FormalSupport"
+        "Sources/FormalKernels",
+        "Sources/FormalSupport",
+        "Sources/LeanKernel",
+        "Sources/TLACore",
+        "Sources/TLC"
       ],
       "forceUnwrap": true,
       "rules": [
