@@ -1,9 +1,3 @@
-/// SMT-LIB2 sort for `QF_BV`.
-public enum SMTSort: Hashable, Sendable {
-    case bool
-    case bitVec(Int)
-}
-
 /// Arena-indexed SMT-LIB2 term (zero recursion, ADR-0003).
 public enum SMTTerm: Hashable, Sendable {
     case boolLit(Bool)
@@ -54,31 +48,4 @@ public enum SMTTerm: Hashable, Sendable {
                 hasher.combine(body)
         }
     }
-}
-
-/// Top-level SMT-LIB2 command.
-public enum SMTCommand: Equatable, Sendable {
-    case setLogic(String)
-    case declareConst(name: String, sort: SMTSort)
-    case assert(term: Int)
-    case push(Int)
-    case pop(Int)
-    case checkSat
-}
-
-/// Parsed SMT-LIB2 script with a hash-consed term arena.
-public struct SMTScript: Sendable {
-    public var commands: [SMTCommand]
-    public var terms: [SMTTerm]
-
-    public init(commands: [SMTCommand] = [], terms: [SMTTerm] = []) {
-        self.commands = commands
-        self.terms = terms
-    }
-}
-
-/// Result of a single `(check-sat)` query in an SMT-LIB2 script.
-public enum SMTCheckResult: String, Equatable, Sendable {
-    case sat
-    case unsat
 }

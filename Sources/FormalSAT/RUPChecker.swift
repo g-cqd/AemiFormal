@@ -1,36 +1,3 @@
-/// Compact packed propositional literal (`raw = (variable << 1) | (isNegated ? 1 : 0)`).
-public struct SATLiteral: Hashable, Sendable, Comparable {
-    public let raw: UInt32
-
-    @inlinable
-    public init(raw: UInt32) {
-        self.raw = raw
-    }
-
-    @inlinable
-    public init(variable: Int, isNegated: Bool = false) {
-        self.raw = (UInt32(variable) << 1) | (isNegated ? 1 : 0)
-    }
-
-    @inlinable public var variable: Int { Int(raw >> 1) }
-    @inlinable public var isNegated: Bool { (raw & 1) != 0 }
-    @inlinable public var negated: SATLiteral { SATLiteral(raw: raw ^ 1) }
-    @inlinable public var index: Int { Int(raw) }
-
-    @inlinable
-    public static func < (lhs: SATLiteral, rhs: SATLiteral) -> Bool {
-        lhs.raw < rhs.raw
-    }
-}
-
-/// Result of solving a propositional CNF formula.
-public enum SATResult: Equatable, Sendable {
-    /// Satisfiable with a total Boolean model indexed by variable id (`0 ..< variableCount`).
-    case sat(model: [Bool])
-    /// Unsatisfiable, optionally accompanied by a Reverse Unit Propagation (RUP) proof trace.
-    case unsat(rupProof: [[SATLiteral]])
-}
-
 /// Independent Reverse Unit Propagation (RUP) checker verifying UNSAT certificates produced by ``CDCLSolver``.
 public enum RUPChecker {
     /// Verifies that `proof` derives the empty clause from `originalClauses` purely via RUP steps.
@@ -57,8 +24,8 @@ public enum RUPChecker {
         var conflict = false
         for lit in clause {
             let v = lit.variable
-            let need: Int8 = lit.isNegated ? 1 : -1  // falsify `lit`
-            if vals[v] == -need { return true }  // tautological clause
+            let need: Int8 = lit.isNegated ? 1 : -1
+            if vals[v] == -need { return true }
             vals[v] = need
         }
         var changed = true
