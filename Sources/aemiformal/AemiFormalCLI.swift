@@ -28,6 +28,8 @@ struct AemiFormalCLI {
                 await runLeanCheck(args: rest)
             case "olean-inspect":
                 runOLeanInspect(args: rest)
+            case "smt-check":
+                runSMTCheck(args: rest)
             case "-h", "--help", "help":
                 printUsage()
                 exit(0)
@@ -168,9 +170,10 @@ struct AemiFormalCLI {
         writeStderr(
             """
             usage:
-              aemiformal tlc <spec.tla> <spec.cfg> [--workers N] [--max-states N] [--no-deadlock] [--json]
+              aemiformal tlc <spec.tla> <spec.cfg> [--workers N] [--max-states N] [--simulate] [--no-deadlock] [--json]
               aemiformal lean-check <export> [--workers N] [--allow-axiom NAME] [--json]
               aemiformal olean-inspect <file.olean> [--json]
+              aemiformal smt-check <file.smt2> [--json]
 
             """
         )

@@ -1,5 +1,5 @@
 ---
-status: not-started
+status: in-progress
 phase: proof
 milestone: M7
 target: FormalSAT

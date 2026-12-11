@@ -18,6 +18,7 @@ let package = Package(
     products: [
         .library(name: "FormalKernels", targets: ["FormalKernels"]),
         .library(name: "FormalSupport", targets: ["FormalSupport"]),
+        .library(name: "FormalSAT", targets: ["FormalSAT"]),
         .library(name: "LeanKernel", targets: ["LeanKernel"]),
         .library(name: "TLACore", targets: ["TLACore"]),
         .library(name: "TLC", targets: ["TLC"]),
@@ -42,6 +43,11 @@ let package = Package(
             swiftSettings: kernelSettings
         ),
         .target(
+            name: "FormalSAT",
+            dependencies: ["FormalSupport"],
+            swiftSettings: kernelSettings
+        ),
+        .target(
             name: "LeanKernel",
             dependencies: [
                 "FormalSupport",
@@ -62,12 +68,12 @@ let package = Package(
         ),
         .executableTarget(
             name: "aemiformal",
-            dependencies: ["FormalSupport", "LeanKernel", "TLACore", "TLC"],
+            dependencies: ["FormalSupport", "FormalSAT", "LeanKernel", "TLACore", "TLC"],
             swiftSettings: strictSettings
         ),
         .testTarget(
             name: "AemiFormalTests",
-            dependencies: ["FormalKernels", "FormalSupport", "LeanKernel", "TLACore", "TLC"],
+            dependencies: ["FormalKernels", "FormalSupport", "FormalSAT", "LeanKernel", "TLACore", "TLC"],
             swiftSettings: strictSettings
         )
     ]

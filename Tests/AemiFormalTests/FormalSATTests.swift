@@ -1,0 +1,136 @@
+import FormalSAT
+import FormalSupport
+import Foundation
+import Testing
+
+@Suite("FormalSAT — CDCL SAT Solver, RUP Proofs & QF_BV SMT-LIB2 (Roadmap 0026)")
+struct FormalSATTests {
+    @Test("CDCL solves satisfiable 3-SAT and model satisfies every clause")
+    func cdclSatisfiable() throws {
+        var solver = CDCLSolver()
+        let x0 = SATLiteral(variable: solver.newVariable())
+        let x1 = SATLiteral(variable: solver.newVariable())
+        let x2 = SATLiteral(variable: solver.newVariable())
+        let clauses: [[SATLiteral]] = [
+            [x0, x1],
+            [x0.negated, x2],
+            [x1.negated, x2.negated],
+            [x0, x2]
+        ]
+        for c in clauses { solver.addClause(c) }
+        var budget = Budget(maxSteps: 100_000)
+        let result = try solver.solve(budget: &budget)
+        guard case .sat(let model) = result else {
+            Issue.record("expected sat, got \(result)")
+            return
+        }
+        for c in clauses {
+            let satisfied = c.contains { lit in
+                let v = model[lit.variable]
+                return lit.isNegated ? !v : v
+            }
+            #expect(satisfied)
+        }
+    }
+
+    @Test("CDCL proves pigeonhole PHP(4,3) UNSAT with machine-checked RUP certificate")
+    func pigeonholeRUPVerified() throws {
+        // 4 pigeons into 3 holes: variables p(i, j) = i * 3 + j for i in 0..<4, j in 0..<3.
+        let pigeons = 4
+        let holes = 3
+        var solver = CDCLSolver(recordProof: true)
+        var original: [[SATLiteral]] = []
+        for i in 0 ..< pigeons {
+            var clause: [SATLiteral] = []
+            for j in 0 ..< holes {
+                clause.append(SATLiteral(variable: i * holes + j))
+            }
+            original.append(clause)
+            solver.addClause(clause)
+        }
+        for j in 0 ..< holes {
+            for i1 in 0 ..< pigeons {
+                for i2 in (i1 + 1) ..< pigeons {
+                    let c = [
+                        SATLiteral(variable: i1 * holes + j, isNegated: true),
+                        SATLiteral(variable: i2 * holes + j, isNegated: true)
+                    ]
+                    original.append(c)
+                    solver.addClause(c)
+                }
+            }
+        }
+        var budget = Budget(maxSteps: 200_000)
+        let res = try solver.solve(budget: &budget)
+        guard case .unsat(let rupProof) = res else {
+            Issue.record("expected PHP(4,3) to be UNSAT")
+            return
+        }
+        #expect(RUPChecker.verify(originalClauses: original, proof: rupProof))
+    }
+
+    @Test("QF_BV bit-blaster verifies 8-bit arithmetic, signed division, shifts & push/pop")
+    func qfbvCoreSemantics() throws {
+        let smt = """
+            (set-logic QF_BV)
+            (declare-const |x| (_ BitVec 8))
+            (declare-const |y| (_ BitVec 8))
+            (push)
+            (assert (and (bvuge |x| (_ bv48 8)) (bvule |x| (_ bv57 8))))
+            (check-sat)
+            (assert (not (bvule (bvsub |x| (_ bv48 8)) (_ bv9 8))))
+            (check-sat)
+            (pop)
+            (push)
+            ; Signed division by 4 of negative number -9 is -2, remainder is -1
+            (assert (not (= (bvsdiv (bvneg (_ bv9 8)) (_ bv4 8)) (bvneg (_ bv2 8)))))
+            (check-sat)
+            (pop)
+            (push)
+            ; Division by zero obeys SMT-LIB2 total semantics: bvudiv(x, 0) = #xff
+            (assert (not (= (bvudiv |x| (_ bv0 8)) #xff)))
+            (check-sat)
+            (pop)
+            (push)
+            ; Symbolic shift identity: (x << 1) == x + x
+            (assert (not (= (bvshl |x| (_ bv1 8)) (bvadd |x| |x|))))
+            (check-sat)
+            (pop)
+            """
+        var budget = Budget(maxSteps: 5_000_000, maxNodes: 500_000)
+        let results = try SMTSolver.run(source: smt, budget: &budget)
+        #expect(results == [.sat, .unsat, .unsat, .unsat, .unsat])
+    }
+
+    @Test("SMTSolver natively verifies every Proof/smt/*.smt2 file in AemiFormal with zero external Z3")
+    func verifyRepoSMTProofs() throws {
+        let smtDir = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Proofs/smt")
+        let files = try FileManager.default.contentsOfDirectory(at: smtDir, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "smt2" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        #expect(files.count >= 20)
+
+        for file in files {
+            let source = try String(contentsOf: file, encoding: .utf8)
+            guard let expectLine = source.split(separator: "\n").first(where: { $0.hasPrefix("; expect:") }) else {
+                Issue.record("missing `; expect:` header in \(file.lastPathComponent)")
+                continue
+            }
+            let expectedTokens =
+                expectLine
+                .dropFirst("; expect:".count)
+                .split(whereSeparator: \.isWhitespace)
+                .compactMap { SMTCheckResult(rawValue: String($0)) }
+            var budget = Budget(maxSteps: 20_000_000, maxNodes: 2_000_000)
+            let actual = try SMTSolver.run(source: source, budget: &budget)
+            #expect(
+                actual == expectedTokens,
+                "\(file.lastPathComponent): expected \(expectedTokens), got \(actual)"
+            )
+        }
+    }
+}
