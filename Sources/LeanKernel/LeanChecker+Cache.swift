@@ -7,6 +7,14 @@ extension LeanChecker {
         whnfCoreCache.removeAll(keepingCapacity: true)
         inferCache.removeAll(keepingCapacity: true)
         equivParent.removeAll(keepingCapacity: true)
+        failedDefEq.removeAll(keepingCapacity: true)
+    }
+
+    @inline(__always)
+    static func pairKey(_ a: Int, _ b: Int) -> UInt64 {
+        let lo = UInt32(truncatingIfNeeded: min(a, b))
+        let hi = UInt32(truncatingIfNeeded: max(a, b))
+        return (UInt64(hi) << 32) | UInt64(lo)
     }
 
     /// Iterative path-halving union-find lookup for proven definitional equivalences (`EquivManager`).

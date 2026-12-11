@@ -37,6 +37,7 @@ public struct LeanChecker: Sendable {
     var whnfCoreCache: [Int: Int] = [:]
     var inferCache: [Int: Int] = [:]
     var equivParent: [Int: Int] = [:]
+    var failedDefEq: Set<UInt64> = []
 
     public init(env: LeanEnvironment, budget: Budget = Budget()) {
         self.env = env

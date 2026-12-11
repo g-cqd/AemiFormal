@@ -383,4 +383,61 @@ struct LeanExtensionsTests {
         #expect(shifted?.shiftRight(BigNat(64)) == BigNat(1))
         #expect(BigNat(2).pow(BigNat(10_000_000)) == nil)  // safety cap
     }
+
+    @Test(
+        "structure eta equates compound application `f s` with `Pair.mk (f s).0 (f s).1` (StateT.run_modifyGet pattern)"
+    )
+    func appSpineStructureEta() throws {
+        var budget = Budget(maxSteps: 100_000)
+        var env = LeanEnvironment()
+        let type0 = try env.internExpr(.sort(level: try env.internLevel(.succ(0), budget: &budget)), budget: &budget)
+        try env.add(.axiom(name: "A", levelParams: [], type: type0))
+        let aType = try env.internExpr(.const(name: "A", levels: []), budget: &budget)
+        try env.add(
+            .inductive(
+                .init(
+                    name: "Pair",
+                    levelParams: [],
+                    type: type0,
+                    numParams: 0,
+                    numIndices: 0,
+                    constructors: ["Pair.mk"]
+                )
+            )
+        )
+        let pairType = try env.internExpr(.const(name: "Pair", levels: []), budget: &budget)
+        let aToPair = try env.internExpr(
+            .forallE(name: "y", domain: aType, body: pairType, info: .default),
+            budget: &budget
+        )
+        let mkType = try env.internExpr(
+            .forallE(name: "x", domain: aType, body: aToPair, info: .default),
+            budget: &budget
+        )
+        try env.add(
+            .constructor(
+                .init(
+                    name: "Pair.mk",
+                    inductiveName: "Pair",
+                    levelParams: [],
+                    type: mkType,
+                    numParams: 0,
+                    numFields: 2,
+                    ctorIndex: 0
+                )
+            )
+        )
+        var checker = LeanChecker(env: env, budget: budget)
+        let fVar = try checker.env.freshFVar(name: "f", type: aToPair, budget: &checker.budget)
+        let sVar = try checker.env.freshFVar(name: "s", type: aType, budget: &checker.budget)
+        let fs = try checker.env.internExpr(.app(fn: fVar, arg: sVar), budget: &checker.budget)
+        let p0 = try checker.env.internExpr(.proj(typeName: "Pair", index: 0, structExpr: fs), budget: &checker.budget)
+        let p1 = try checker.env.internExpr(.proj(typeName: "Pair", index: 1, structExpr: fs), budget: &checker.budget)
+        let mk = try checker.env.internExpr(.const(name: "Pair.mk", levels: []), budget: &checker.budget)
+        let mk0 = try checker.env.internExpr(.app(fn: mk, arg: p0), budget: &checker.budget)
+        let reconstructed = try checker.env.internExpr(.app(fn: mk0, arg: p1), budget: &checker.budget)
+
+        #expect(try checker.isDefEq(fs, reconstructed))
+        #expect(try checker.isDefEq(reconstructed, fs))
+    }
 }

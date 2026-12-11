@@ -25,6 +25,8 @@ extension LeanChecker {
     /// identical heads), η-conversion, structure η, proof irrelevance, and `EquivManager`.
     public mutating func isDefEq(_ lhsID: Int, _ rhsID: Int) throws(LeanError) -> Bool {
         if lhsID == rhsID || equivFind(lhsID) == equivFind(rhsID) { return true }
+        let topKey = Self.pairKey(lhsID, rhsID)
+        if failedDefEq.contains(topKey) { return false }
         var worklist: [(Int, Int)] = [(lhsID, rhsID)]
         var backtracks: [BacktrackPoint] = []
 
@@ -53,6 +55,7 @@ extension LeanChecker {
                 worklist.append(bt.fallbackPair)
                 continue
             }
+            failedDefEq.insert(topKey)
             return false
         }
         equivUnion(lhsID, rhsID)
@@ -119,9 +122,11 @@ extension LeanChecker {
         return progressed
     }
 
-    private mutating func matchNatLit(_ n: BigNat, against other: Int, worklist: inout [(Int, Int)]) throws(LeanError)
-        -> Bool
-    {
+    private mutating func matchNatLit(
+        _ n: BigNat,
+        against other: Int,
+        worklist: inout [(Int, Int)]
+    ) throws(LeanError) -> Bool {
         if n.isZero {
             if case .const(let name, let lvls) = try env.expr(other), name == "Nat.zero", lvls.isEmpty {
                 return true
@@ -158,38 +163,63 @@ extension LeanChecker {
         return true
     }
 
+    /// Matches two `.app` spines only when their heads and arities agree (letting mismatched spines
+    /// such as `f s` vs `Prod.mk (f s).0 (f s).1` fall through to structure-η and unit-η).
+    private mutating func matchAppSpines(_ a: Int, _ b: Int, worklist: inout [(Int, Int)]) throws(LeanError) -> Bool {
+        let (headA, argsA) = try collectAppSpine(a)
+        let (headB, argsB) = try collectAppSpine(b)
+        guard argsA.count == argsB.count else { return false }
+        switch (try env.expr(headA), try env.expr(headB)) {
+            case (.const(let n1, let l1), .const(let n2, let l2)):
+                guard n1 == n2, try levelsEquiv(l1, l2) else { return false }
+            case (.fvar(let i, _, _), .fvar(let j, _, _)):
+                guard i == j else { return false }
+            case (.bvar(let i), .bvar(let j)):
+                guard i == j else { return false }
+            case (.proj(let t1, let i1, let s1), .proj(let t2, let i2, let s2)):
+                guard t1 == t2 && i1 == i2 else { return false }
+                worklist.append((s1, s2))
+            default:
+                return false
+        }
+        for (x, y) in zip(argsA, argsB) { worklist.append((x, y)) }
+        return true
+    }
+
+    private mutating func pushBinderPair(
+        name: String,
+        d1: Int,
+        b1: Int,
+        d2: Int,
+        b2: Int,
+        worklist: inout [(Int, Int)]
+    ) throws(LeanError) {
+        let fvar = try env.freshFVar(name: name, type: d1, budget: &budget)
+        let i1 = try env.instantiate(b1, with: fvar, budget: &budget)
+        let i2 = try env.instantiate(b2, with: fvar, budget: &budget)
+        worklist.append((i1, i2))
+        worklist.append((d1, d2))
+    }
+
     private mutating func stepDefEq(_ a: Int, _ b: Int, worklist: inout [(Int, Int)]) throws(LeanError) -> Bool {
         switch (try env.expr(a), try env.expr(b)) {
             case (.bvar(let i), .bvar(let j)): return i == j
             case (.fvar(let i, _, _), .fvar(let j, _, _)): return i == j
             case (.litNat(let n1), .litNat(let n2)): return n1 == n2
-            case (.litNat(let n), _):
-                return try matchNatLit(n, against: b, worklist: &worklist)
-            case (_, .litNat(let n)):
-                return try matchNatLit(n, against: a, worklist: &worklist)
+            case (.litNat(let n), _): return try matchNatLit(n, against: b, worklist: &worklist)
+            case (_, .litNat(let n)): return try matchNatLit(n, against: a, worklist: &worklist)
             case (.litStr(let s1), .litStr(let s2)): return s1 == s2
-            case (.litStr(let s), _):
-                return try matchStringLit(s, against: b, worklist: &worklist)
-            case (_, .litStr(let s)):
-                return try matchStringLit(s, against: a, worklist: &worklist)
-            case (.sort(let l1), .sort(let l2)):
-                return try env.isLevelEquiv(l1, l2, budget: &budget)
+            case (.litStr(let s), _): return try matchStringLit(s, against: b, worklist: &worklist)
+            case (_, .litStr(let s)): return try matchStringLit(s, against: a, worklist: &worklist)
+            case (.sort(let l1), .sort(let l2)): return try env.isLevelEquiv(l1, l2, budget: &budget)
             case (.const(let n1, let l1), .const(let n2, let l2)):
                 guard n1 == n2 else { return false }
                 return try levelsEquiv(l1, l2)
-            case (.app(let f1, let a1), .app(let f2, let a2)):
-                worklist.append((a1, a2))
-                worklist.append((f1, f2))
-                return true
-            case (.lam(let name, let d1, let b1, _), .lam(_, let d2, let b2, _)):
-                let fvar = try env.freshFVar(name: name, type: d1, budget: &budget)
-                worklist.append(
-                    (
-                        try env.instantiate(b1, with: fvar, budget: &budget),
-                        try env.instantiate(b2, with: fvar, budget: &budget)
-                    )
-                )
-                worklist.append((d1, d2))
+            case (.app, .app):
+                return try matchAppSpines(a, b, worklist: &worklist)
+            case (.lam(let name, let d1, let b1, _), .lam(_, let d2, let b2, _)),
+                (.forallE(let name, let d1, let b1, _), .forallE(_, let d2, let b2, _)):
+                try pushBinderPair(name: name, d1: d1, b1: b1, d2: d2, b2: b2, worklist: &worklist)
                 return true
             case (.lam(let name, let dom, let body, _), _):
                 let fvar = try env.freshFVar(name: name, type: dom, budget: &budget)
@@ -200,16 +230,6 @@ extension LeanChecker {
                 let fvar = try env.freshFVar(name: name, type: dom, budget: &budget)
                 let lhsApp = try env.internExpr(.app(fn: a, arg: fvar), budget: &budget)
                 worklist.append((lhsApp, try env.instantiate(body, with: fvar, budget: &budget)))
-                return true
-            case (.forallE(let name, let d1, let b1, _), .forallE(_, let d2, let b2, _)):
-                let fvar = try env.freshFVar(name: name, type: d1, budget: &budget)
-                worklist.append(
-                    (
-                        try env.instantiate(b1, with: fvar, budget: &budget),
-                        try env.instantiate(b2, with: fvar, budget: &budget)
-                    )
-                )
-                worklist.append((d1, d2))
                 return true
             case (.proj(let t1, let i1, let s1), .proj(let t2, let i2, let s2)):
                 guard t1 == t2 && i1 == i2 else { return false }
