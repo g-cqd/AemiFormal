@@ -6,4 +6,5 @@ public enum SMTCommand: Equatable, Sendable {
     case push(Int)
     case pop(Int)
     case checkSat
+    case getModel
 }

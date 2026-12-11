@@ -41,6 +41,8 @@ extension SMTLibParser {
                     script.commands.append(.pop(try parseOptionalCount(items)))
                 case "check-sat":
                     script.commands.append(.checkSat)
+                case "get-model":
+                    script.commands.append(.getModel)
                 case "exit", "set-option", "set-info":
                     break
                 default:

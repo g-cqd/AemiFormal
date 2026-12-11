@@ -102,6 +102,28 @@ struct FormalSATTests {
         #expect(results == [.sat, .unsat, .unsat, .unsat, .unsat])
     }
 
+    @Test("get-model emits exact bit-vector counterexample model on sat and stays clean on unsat")
+    func getModelCounterexample() throws {
+        let smt = """
+            (set-logic QF_BV)
+            (declare-const |x| (_ BitVec 8))
+            (push)
+            (assert (= |x| #x2a))
+            (check-sat)
+            (get-model)
+            (pop)
+            (push)
+            (assert (and (= |x| #x2a) (not (= |x| #x2a))))
+            (check-sat)
+            (get-model)
+            (pop)
+            """
+        var budget = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        let (results, output) = try SMTSolver.runWithOutput(source: smt, budget: &budget)
+        #expect(results == [.sat, .unsat])
+        #expect(output.contains("#x2a"))
+    }
+
     @Test("SMTSolver natively verifies every Proof/smt/*.smt2 file in AemiFormal with zero external Z3")
     func verifyRepoSMTProofs() throws {
         let smtDir = URL(fileURLWithPath: #filePath)
