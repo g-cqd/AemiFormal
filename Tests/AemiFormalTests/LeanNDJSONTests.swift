@@ -125,4 +125,23 @@ struct LeanNDJSONTests {
             }
         }
     }
+
+    @Test("rejects two comma-separated JSON objects on a single NDJSON line")
+    func rejectsMultipleObjectsOnOneLine() {
+        let ndjson = """
+            {"meta":{"format":{"version":"3.1.0"}}}
+            {"in":1,"str":{"pre":0,"str":"A"}}, {"in":2,"str":{"pre":0,"str":"B"}}
+            """
+        var budget = Budget(maxSteps: 10_000)
+        do {
+            _ = try LeanExportParser.parse(ndjson, budget: &budget)
+            Issue.record("expected parseError on line 2")
+        } catch let err {
+            if case .parseError(let line, _) = err {
+                #expect(line == 2)
+            } else {
+                Issue.record("unexpected error: \(err)")
+            }
+        }
+    }
 }
