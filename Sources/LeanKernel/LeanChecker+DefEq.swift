@@ -81,6 +81,12 @@ extension LeanChecker {
                 worklist.append((a, try natLitToCtor(n)))
                 return true
             case (.litStr(let s1), .litStr(let s2)): return s1 == s2
+            case (.litStr(let s), _):
+                worklist.append((try stringLitToCtor(s), b))
+                return true
+            case (_, .litStr(let s)):
+                worklist.append((a, try stringLitToCtor(s)))
+                return true
             default: return false
         }
     }

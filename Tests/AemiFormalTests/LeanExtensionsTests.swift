@@ -264,4 +264,34 @@ struct LeanExtensionsTests {
         #expect(report.checkedDeclarations == 502)
         #expect(report.axiomsByDeclaration["c499"] == ["T", "base"])
     }
+
+    @Test("string literal equals String.mk (List.cons (Char.ofNat ...) List.nil) (string_extension)")
+    func stringLiteralDefinitionalEquality() throws {
+        var budget = Budget(maxSteps: 50_000)
+        var env = LeanEnvironment()
+        let type0 = try env.internExpr(.sort(level: try env.internLevel(.succ(0), budget: &budget)), budget: &budget)
+        try env.add(.axiom(name: "Char", levelParams: [], type: type0))
+        try env.add(.axiom(name: "Char.ofNat", levelParams: [], type: type0))
+        try env.add(.axiom(name: "List.nil", levelParams: ["u"], type: type0))
+        try env.add(.axiom(name: "List.cons", levelParams: ["u"], type: type0))
+        try env.add(.axiom(name: "String.mk", levelParams: [], type: type0))
+
+        let litHi = try env.internExpr(.litStr("A"), budget: &budget)
+        let charT = try env.internExpr(.const(name: "Char", levels: []), budget: &budget)
+        let nilC = try env.internExpr(.const(name: "List.nil", levels: [0]), budget: &budget)
+        let nilChar = try env.internExpr(.app(fn: nilC, arg: charT), budget: &budget)
+        let consC = try env.internExpr(.const(name: "List.cons", levels: [0]), budget: &budget)
+        let consChar = try env.internExpr(.app(fn: consC, arg: charT), budget: &budget)
+        let ofNat = try env.internExpr(.const(name: "Char.ofNat", levels: []), budget: &budget)
+        let code65 = try env.internExpr(.litNat(65), budget: &budget)
+        let charA = try env.internExpr(.app(fn: ofNat, arg: code65), budget: &budget)
+        let consA = try env.internExpr(.app(fn: consChar, arg: charA), budget: &budget)
+        let listA = try env.internExpr(.app(fn: consA, arg: nilChar), budget: &budget)
+        let strMk = try env.internExpr(.const(name: "String.mk", levels: []), budget: &budget)
+        let constructedA = try env.internExpr(.app(fn: strMk, arg: listA), budget: &budget)
+
+        var checker = LeanChecker(env: env, budget: budget)
+        #expect(try checker.isDefEq(litHi, constructedA))
+        #expect(try checker.isDefEq(constructedA, litHi))
+    }
 }

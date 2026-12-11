@@ -48,6 +48,25 @@ extension LeanChecker {
         return try env.internExpr(.app(fn: succConst, arg: predLit), budget: &budget)
     }
 
+    /// Expands a string literal into Lean 4's `String.mk (List.cons (Char.ofNat c₀) ... List.nil)` form.
+    mutating func stringLitToCtor(_ text: String) throws(LeanError) -> Int {
+        let charConst = try env.internExpr(.const(name: "Char", levels: []), budget: &budget)
+        let nilConst = try env.internExpr(.const(name: "List.nil", levels: [0]), budget: &budget)
+        var listExpr = try env.internExpr(.app(fn: nilConst, arg: charConst), budget: &budget)
+        let consConst = try env.internExpr(.const(name: "List.cons", levels: [0]), budget: &budget)
+        let consChar = try env.internExpr(.app(fn: consConst, arg: charConst), budget: &budget)
+        let charOfNat = try env.internExpr(.const(name: "Char.ofNat", levels: []), budget: &budget)
+
+        for scalar in text.unicodeScalars.reversed() {
+            let codeLit = try env.internExpr(.litNat(BigNat(UInt64(scalar.value))), budget: &budget)
+            let ch = try env.internExpr(.app(fn: charOfNat, arg: codeLit), budget: &budget)
+            let consHead = try env.internExpr(.app(fn: consChar, arg: ch), budget: &budget)
+            listExpr = try env.internExpr(.app(fn: consHead, arg: listExpr), budget: &budget)
+        }
+        let stringMk = try env.internExpr(.const(name: "String.mk", levels: []), budget: &budget)
+        return try env.internExpr(.app(fn: stringMk, arg: listExpr), budget: &budget)
+    }
+
     /// Quotient reduction rule: `Quot.lift α r β f h (Quot.mk α r a)` reduces to `f a`.
     mutating func reduceQuotLift(forwardArgs: [Int], reducedMajor: Int) throws(LeanError) -> Int? {
         guard forwardArgs.count >= 6 else { return nil }

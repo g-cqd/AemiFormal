@@ -74,32 +74,51 @@ extension LeanChecker {
     }
 
     /// Checks all declarations across `workers` structured-concurrency tasks (comparable to `nanoda_lib`'s `num_threads`).
-    ///
-    /// Seals parse-time hash tables so workers share a lean CoW environment and reclaim per-declaration scratch nodes.
     public static func checkAllParallel(
         env: LeanEnvironment,
         budget: Budget = Budget(),
         allowedAxioms: Set<String> = standardAxioms,
         workers: Int = 4
     ) async throws -> Report {
+        try await checkRangeParallel(
+            env: env,
+            range: 0 ..< env.declarationOrder.count,
+            budget: budget,
+            allowedAxioms: allowedAxioms,
+            workers: workers
+        )
+    }
+
+    /// Checks declarations in `range` across `workers` tasks (used for `--target-only` module checking).
+    public static func checkRangeParallel(
+        env: LeanEnvironment,
+        range: Range<Int>,
+        budget: Budget = Budget(),
+        allowedAxioms: Set<String> = standardAxioms,
+        workers: Int = 4
+    ) async throws -> Report {
         var sealedEnv = env
         sealedEnv.sealForChecking()
-        let total = sealedEnv.declarationOrder.count
+        let total = range.count
+        if total == 0 { return Report(checkedDeclarations: 0, axiomsByDeclaration: [:]) }
         let clampedWorkers = max(1, min(workers, total))
         if clampedWorkers <= 1 {
             var checker = LeanChecker(env: sealedEnv, budget: budget)
-            return try checker.checkAll(allowedAxioms: allowedAxioms)
+            let axioms = try checker.checkRange(range, allowedAxioms: allowedAxioms)
+            return Report(checkedDeclarations: total, axiomsByDeclaration: axioms)
         }
         let chunkSize = partitionChunkSize(total: total, workers: clampedWorkers)
         let snapshot = sealedEnv
+        let baseStart = range.lowerBound
         let merged = try await withThrowingTaskGroup(of: [String: [String]].self) { group in
             for w in 0 ..< clampedWorkers {
-                let start = w * chunkSize
-                let end = workerSliceEnd(start: start, chunk: chunkSize, total: total)
-                guard start < end else { continue }
+                let relStart = w * chunkSize
+                let relEnd = workerSliceEnd(start: relStart, chunk: chunkSize, total: total)
+                guard relStart < relEnd else { continue }
+                let slice = (baseStart + relStart) ..< (baseStart + relEnd)
                 group.addTask {
                     var localChecker = LeanChecker(env: snapshot, budget: budget)
-                    return try localChecker.checkRange(start ..< end, allowedAxioms: allowedAxioms)
+                    return try localChecker.checkRange(slice, allowedAxioms: allowedAxioms)
                 }
             }
             var allAxioms: [String: [String]] = [:]

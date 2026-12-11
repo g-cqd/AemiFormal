@@ -12,6 +12,7 @@ extension AemiFormalCLI {
     private struct LeanCheckOptions {
         var filePath: String
         var oleanPaths: [String] = []
+        var targetOnly = false
         var allowed = LeanChecker.standardAxioms
         var maxBytes = 1024 * 1024 * 1024  // 1 GiB
         var maxNodes = 25_000_000
@@ -37,6 +38,7 @@ extension AemiFormalCLI {
             try? handle.seek(toOffset: 0)
             let peekBytes = [UInt8](peekData)
             var env: LeanEnvironment
+            var checkRange: Range<Int>?
             if !options.oleanPaths.isEmpty {
                 guard let data = try? Data(contentsOf: URL(fileURLWithPath: options.filePath)) else {
                     fail("cannot read export file \(options.filePath)", code: 66)
@@ -51,6 +53,7 @@ extension AemiFormalCLI {
                     budget: &budget
                 )
                 env = loaded.environment
+                if options.targetOnly { checkRange = loaded.targetDeclarationRange }
             } else if peekBytes.first == 0x7B
                 || (peekBytes.count >= 4 && peekBytes[0] == 0xEF && peekBytes[1] == 0xBB && peekBytes[2] == 0xBF
                     && peekBytes[3] == 0x7B)
@@ -69,18 +72,14 @@ extension AemiFormalCLI {
                 env = try LeanExportParser.parse(bytes: [UInt8](data), budget: &budget)
             }
             env.sealForChecking()
-            let report: LeanChecker.Report
-            if options.workers > 1 {
-                report = try await LeanChecker.checkAllParallel(
-                    env: env,
-                    budget: budget,
-                    allowedAxioms: options.allowed,
-                    workers: options.workers
-                )
-            } else {
-                var checker = LeanChecker(env: env, budget: budget)
-                report = try checker.checkAll(allowedAxioms: options.allowed)
-            }
+            let range = checkRange ?? (0 ..< env.declarationOrder.count)
+            let report = try await LeanChecker.checkRangeParallel(
+                env: env,
+                range: range,
+                budget: budget,
+                allowedAxioms: options.allowed,
+                workers: options.workers
+            )
             if options.jsonOutput {
                 print(
                     "{\"status\":\"ok\",\"checkedDeclarations\":\(report.checkedDeclarations),\"exprNodes\":\(env.exprs.count)}"
@@ -112,6 +111,9 @@ extension AemiFormalCLI {
                     guard idx + 1 < args.count else { fail("missing value for --olean-path", code: 64) }
                     opts.oleanPaths.append(args[idx + 1])
                     idx += 2
+                case "--target-only":
+                    opts.targetOnly = true
+                    idx += 1
                 case "--allow-axiom":
                     guard idx + 1 < args.count else { fail("missing value for --allow-axiom", code: 64) }
                     opts.allowed.insert(args[idx + 1])

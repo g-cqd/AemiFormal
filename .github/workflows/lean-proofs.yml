@@ -213,4 +213,5 @@ jobs:
           # Multi-module .olean dependency loading + full CIC check: Init/Core.olean -> Init/SizeOf.olean -> Init/Prelude.olean
           time .build/release/aemiformal olean-inspect /tmp/real-oleans/lib/Init/Core.olean --load --json
           time .build/release/aemiformal lean-check /tmp/real-oleans/lib/Init/Core.olean --olean-path /tmp/real-oleans/lib --workers 4 "${AXIOM_ARGS[@]}" --json
+          time .build/release/aemiformal lean-check /tmp/real-oleans/lib/Init/Core.olean --olean-path /tmp/real-oleans/lib --target-only --workers 4 "${AXIOM_ARGS[@]}" --json
 
