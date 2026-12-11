@@ -119,33 +119,7 @@ struct AemiFormalCLI {
     }
 
     private static func emitTLCResult(_ result: TLCResult, json: Bool) {
-        let verdictStr: String
-        let detail: String?
-        switch result.verdict {
-            case .ok:
-                verdictStr = "ok"
-                detail = nil
-            case .invariantViolated(let name, let trace):
-                verdictStr = "invariant-violated"
-                detail = "\(name) (trace length \(trace.count))"
-            case .deadlock(let trace):
-                verdictStr = "deadlock"
-                detail = "deadlock (trace length \(trace.count))"
-            case .livenessViolated(let name, let stem, let cycle):
-                verdictStr = "liveness-violated"
-                detail = "\(name) (stem \(stem.count), cycle \(cycle.count))"
-        }
-        if json {
-            let detailJSON = detail.map { ",\"detail\":\"\($0)\"" } ?? ""
-            print(
-                "{\"verdict\":\"\(verdictStr)\",\"distinctStates\":\(result.distinctStates),\"transitionsChecked\":\(result.transitionsChecked),\"diameter\":\(result.diameter)\(detailJSON)}"
-            )
-        } else {
-            let suffix = detail.map { ": \($0)" } ?? ""
-            print(
-                "aemiformal tlc: \(verdictStr)\(suffix) (states=\(result.distinctStates), transitions=\(result.transitionsChecked), diameter=\(result.diameter))"
-            )
-        }
+        print(json ? result.renderJSON() : result.renderTLA())
     }
 
     static func writeStderr(_ message: String) {

@@ -1,3 +1,4 @@
+internal import FormalKernels
 internal import FormalSupport
 internal import TLACore
 
@@ -6,6 +7,47 @@ extension TLCChecker {
         let state: TLAState
         let parent: Int?
         let depth: Int
+    }
+
+    static func resolveConstraintsShared(_ names: [String], in module: TLAModule) throws(TLAError) -> [(
+        name: String, body: Int
+    )] {
+        var out: [(String, Int)] = []
+        for name in names {
+            guard let def = module.definitions[name] else { throw .evalError("CONSTRAINT `\(name)` not found") }
+            out.append((name, def.body))
+        }
+        return out
+    }
+
+    static func resolveViewShared(_ viewName: String?, in module: TLAModule) throws(TLAError) -> Int? {
+        guard let viewName else { return nil }
+        guard let def = module.definitions[viewName] else { throw .evalError("VIEW `\(viewName)` not found") }
+        return def.body
+    }
+
+    static func satisfiesConstraints(
+        _ constraints: [(name: String, body: Int)],
+        on state: TLAState,
+        evaluator: inout TLAEvaluator
+    ) throws(TLAError) -> Bool {
+        for constraint in constraints {
+            guard case .bool(let holds) = try evaluator.eval(constraint.body, state: state.values) else {
+                throw .evalError("CONSTRAINT `\(constraint.name)` did not evaluate to Bool")
+            }
+            if !holds { return false }
+        }
+        return true
+    }
+
+    static func stateFingerprint(
+        _ state: TLAState,
+        viewBody: Int?,
+        evaluator: inout TLAEvaluator
+    ) throws(TLAError) -> Fingerprint128 {
+        guard let viewBody else { return state.fingerprint128 }
+        let projected = try evaluator.eval(viewBody, state: state.values)
+        return Fingerprint128.hash([UInt8]("\(projected)".utf8))
     }
 
     /// Resolves `(initBody, nextBody)` from explicit `INIT`/`NEXT` or `SPECIFICATION Spec` (`Init /\ [][Next]_vars`).

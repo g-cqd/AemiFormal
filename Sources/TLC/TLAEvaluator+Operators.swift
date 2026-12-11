@@ -41,37 +41,6 @@ extension TLAEvaluator {
         }
     }
 
-    func applySequenceBuiltin(name: String, args: [TLAValue]) throws(TLAError) -> TLAValue? {
-        switch (name, args.count) {
-            case ("Len", 1):
-                guard case .tuple(let elems) = args[0] else { throw .evalError("Len expects a sequence") }
-                return .int(elems.count)
-            case ("Head", 1):
-                guard case .tuple(let elems) = args[0], let first = elems.first else {
-                    throw .evalError("Head expects a non-empty sequence")
-                }
-                return first
-            case ("Tail", 1):
-                guard case .tuple(let elems) = args[0], !elems.isEmpty else {
-                    throw .evalError("Tail expects a non-empty sequence")
-                }
-                return .tuple(Array(elems.dropFirst()))
-            case ("Append", 2):
-                guard case .tuple(let elems) = args[0] else { throw .evalError("Append expects a sequence") }
-                return .tuple(elems + [args[1]])
-            case ("SubSeq", 3):
-                guard case .tuple(let elems) = args[0],
-                    case .int(let m) = args[1],
-                    case .int(let n) = args[2]
-                else { throw .evalError("SubSeq expects (seq, Int, Int)") }
-                if m > n { return .tuple([]) }
-                guard m >= 1, n <= elems.count else { throw .evalError("SubSeq bounds \(m)..\(n) out of range") }
-                return .tuple(Array(elems[(m - 1) ..< n]))
-            default:
-                return nil
-        }
-    }
-
     func applyFuncLookup(base: TLAValue, key: TLAValue) throws(TLAError) -> TLAValue {
         switch base {
             case .function(let entries):

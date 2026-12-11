@@ -1,5 +1,5 @@
 ---
-status: not-started
+status: in-progress
 phase: tla
 milestone: M1
 target: TLAConfig

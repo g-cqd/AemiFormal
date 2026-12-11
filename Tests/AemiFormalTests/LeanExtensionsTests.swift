@@ -294,4 +294,80 @@ struct LeanExtensionsTests {
         #expect(try checker.isDefEq(litHi, constructedA))
         #expect(try checker.isDefEq(constructedA, litHi))
     }
+
+    @Test("rejects unsound large elimination from multi-constructor Prop inductive (Or-into-Type exploit)")
+    func rejectsUnsoundPropLargeElimination() throws {
+        var budget = Budget(maxSteps: 50_000)
+        var env = LeanEnvironment()
+        let prop = try env.internExpr(.sort(level: 0), budget: &budget)
+        let type0 = try env.internExpr(.sort(level: try env.internLevel(.succ(0), budget: &budget)), budget: &budget)
+        let badOr = try env.internExpr(.const(name: "BadOr", levels: []), budget: &budget)
+        try env.add(
+            .inductive(
+                .init(
+                    name: "BadOr",
+                    levelParams: [],
+                    type: prop,
+                    numParams: 0,
+                    numIndices: 0,
+                    constructors: ["BadOr.inl", "BadOr.inr"]
+                )
+            )
+        )
+        try env.add(
+            .constructor(
+                .init(
+                    name: "BadOr.inl",
+                    inductiveName: "BadOr",
+                    levelParams: [],
+                    type: badOr,
+                    numParams: 0,
+                    numFields: 0,
+                    ctorIndex: 0
+                )
+            )
+        )
+        try env.add(
+            .constructor(
+                .init(
+                    name: "BadOr.inr",
+                    inductiveName: "BadOr",
+                    levelParams: [],
+                    type: badOr,
+                    numParams: 0,
+                    numFields: 0,
+                    ctorIndex: 1
+                )
+            )
+        )
+        // Bogus recursor attempting large elimination into Type 0: (motive : BadOr -> Type 0) -> ...
+        let motiveType = try env.internExpr(
+            .forallE(name: "t", domain: badOr, body: type0, info: .default),
+            budget: &budget
+        )
+        let recType = try env.internExpr(
+            .forallE(name: "motive", domain: motiveType, body: type0, info: .default),
+            budget: &budget
+        )
+        try env.add(
+            .recursor(
+                .init(
+                    name: "BadOr.rec",
+                    inductiveName: "BadOr",
+                    levelParams: [],
+                    type: recType,
+                    numParams: 0,
+                    numMotives: 1,
+                    numMinors: 2,
+                    numIndices: 0,
+                    rules: ["BadOr.inl": badOr, "BadOr.inr": badOr]
+                )
+            )
+        )
+
+        var checker = LeanChecker(env: env, budget: budget)
+        #expect(throws: LeanError.self) {
+            _ = try checker.checkAll()
+        }
+    }
 }

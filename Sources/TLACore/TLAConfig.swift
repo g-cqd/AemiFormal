@@ -1,8 +1,8 @@
 public import FormalSupport
 
-/// Iterative `.cfg` configuration reader for TLC (Roadmap 0010).
+/// Iterative `.cfg` configuration reader for TLC (Roadmap 0010 + 0019).
 ///
-/// Parses `INIT`, `NEXT`, `INVARIANT` / `INVARIANTS`, `CONSTANT` / `CONSTANTS`, and `CHECK_DEADLOCK`.
+/// Parses `SPECIFICATION`, `INIT`, `NEXT`, `INVARIANT`, `PROPERTY`, `CONSTRAINT`, `VIEW`, `CONSTANT`, and `CHECK_DEADLOCK`.
 public struct TLAConfig: Hashable, Sendable {
     public var specName: String?
     public var initName: String?
@@ -10,6 +10,10 @@ public struct TLAConfig: Hashable, Sendable {
     public var invariants: [String]
     /// Temporal liveness or box-action properties (`PROPERTIES`).
     public var properties: [String]
+    /// State-space pruning predicates (`CONSTRAINT` / `CONSTRAINTS`).
+    public var constraints: [String]
+    /// Optional state-abstraction projection operator (`VIEW`) for fingerprinting.
+    public var viewName: String?
     public var constants: [String: String]
     public var checkDeadlock: Bool
 
@@ -19,6 +23,8 @@ public struct TLAConfig: Hashable, Sendable {
         nextName: String? = nil,
         invariants: [String] = [],
         properties: [String] = [],
+        constraints: [String] = [],
+        viewName: String? = nil,
         constants: [String: String] = [:],
         checkDeadlock: Bool = true
     ) {
@@ -27,6 +33,8 @@ public struct TLAConfig: Hashable, Sendable {
         self.nextName = nextName
         self.invariants = invariants
         self.properties = properties
+        self.constraints = constraints
+        self.viewName = viewName
         self.constants = constants
         self.checkDeadlock = checkDeadlock
     }
@@ -34,7 +42,7 @@ public struct TLAConfig: Hashable, Sendable {
     public static func parse(_ text: String, budget: inout Budget) throws(TLAError) -> TLAConfig {
         do { try budget.checkBytes(text.utf8.count, operation: "TLAConfig.parse") } catch { throw .limit(error) }
         var config = TLAConfig()
-        enum Section { case none, invariants, constants, properties }
+        enum Section { case none, invariants, constants, properties, constraints }
         var section = Section.none
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
 
@@ -55,6 +63,13 @@ public struct TLAConfig: Hashable, Sendable {
                 case "PROPERTY", "PROPERTIES":
                     section = .properties
                     for name in parts.dropFirst() { config.properties.append(name) }
+                case "CONSTRAINT", "CONSTRAINTS":
+                    section = .constraints
+                    for name in parts.dropFirst() { config.constraints.append(name) }
+                case "VIEW":
+                    guard parts.count >= 2 else { throw .configError(line: lineNo, message: "VIEW requires a name") }
+                    config.viewName = parts[1]
+                    section = .none
                 case "INIT":
                     guard parts.count >= 2 else { throw .configError(line: lineNo, message: "INIT requires a name") }
                     config.initName = parts[1]
@@ -83,6 +98,8 @@ public struct TLAConfig: Hashable, Sendable {
                             config.invariants.append(parts[0])
                         case .properties:
                             config.properties.append(parts[0])
+                        case .constraints:
+                            config.constraints.append(parts[0])
                         case .constants:
                             guard parts.count >= 3, parts[1] == "=" else {
                                 throw .configError(line: lineNo, message: "expected `Name = Value` under CONSTANTS")

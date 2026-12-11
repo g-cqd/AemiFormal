@@ -10,6 +10,8 @@ public enum TLCChecker {
     private struct BFSConfig {
         let nextBody: Int
         let invariants: [(name: String, body: Int)]
+        let constraints: [(name: String, body: Int)]
+        let viewBody: Int?
         let checkDeadlock: Bool
     }
 
@@ -33,6 +35,8 @@ public enum TLCChecker {
         let (initBody, nextBody) = try resolveInitNext(in: module, config: config)
         let constants = try resolveConstantsShared(config.constants, budget: &budget)
         let invariants = try resolveInvariantsShared(config.invariants, in: module)
+        let constraints = try resolveConstraintsShared(config.constraints, in: module)
+        let viewBody = try resolveViewShared(config.viewName, in: module)
         var evaluator = TLAEvaluator(module: module, constants: constants, budget: budget)
 
         let initStates = try evaluator.initialStates(predicate: initBody)
@@ -40,7 +44,9 @@ public enum TLCChecker {
 
         var visited = FingerprintSet(initialCapacity: 64)
         var nodes: [LayerNode] = []
-        for state in initStates where visited.insert(state.fingerprint128) {
+        for state in initStates where try satisfiesConstraints(constraints, on: state, evaluator: &evaluator) {
+            let fp = try stateFingerprint(state, viewBody: viewBody, evaluator: &evaluator)
+            guard visited.insert(fp) else { continue }
             do { try budget.checkStates(nodes.count + 1, operation: "TLCChecker.init") } catch { throw .limit(error) }
             nodes.append(LayerNode(state: state, parent: nil, depth: 0))
             if let failed = try checkInvShared(invariants, on: state, evaluator: &evaluator) {
@@ -53,7 +59,13 @@ public enum TLCChecker {
                 )
             }
         }
-        let bfsConfig = BFSConfig(nextBody: nextBody, invariants: invariants, checkDeadlock: config.checkDeadlock)
+        let bfsConfig = BFSConfig(
+            nextBody: nextBody,
+            invariants: invariants,
+            constraints: constraints,
+            viewBody: viewBody,
+            checkDeadlock: config.checkDeadlock
+        )
         return try runBFS(nodes: &nodes, visited: &visited, config: bfsConfig, evaluator: &evaluator, budget: &budget)
     }
 
@@ -86,9 +98,10 @@ public enum TLCChecker {
                     diameter: diameter
                 )
             }
-            for succ in successors {
+            for succ in successors where try satisfiesConstraints(config.constraints, on: succ, evaluator: &evaluator) {
                 transitions += 1
-                guard visited.insert(succ.fingerprint128) else { continue }
+                let fp = try stateFingerprint(succ, viewBody: config.viewBody, evaluator: &evaluator)
+                guard visited.insert(fp) else { continue }
                 do { try budget.checkStates(nodes.count + 1, operation: "TLCChecker.bfs") } catch {
                     throw .limit(error)
                 }

@@ -66,6 +66,13 @@ extension TLAEvaluator {
         stack.append(.eval(spec.body, nextEnv))
     }
 
+    static let standardBuiltins: Set<String> = [
+        "Len", "Head", "Tail", "Append", "SubSeq",
+        "IsFiniteSet", "Cardinality",
+        "ToString", "Assert",
+        "IsABag", "BagToSet", "SetToBag", "BagCardinality", "BagIn", "CopiesIn"
+    ]
+
     func stepEvalCompound(_ expr: TLAExpr, env: [String: TLAValue], stack: inout [EvalFrame]) throws(TLAError) {
         switch expr {
             case .setLiteral(let elems):
@@ -94,7 +101,7 @@ extension TLAEvaluator {
                 stack.append(.field(field))
                 stack.append(.eval(base, env))
             case .call(let name, let args):
-                if ["Len", "Head", "Tail", "Append", "SubSeq"].contains(name) {
+                if Self.standardBuiltins.contains(name) {
                     stack.append(.finishBuiltinCall(name: name, count: args.count))
                     for a in args.reversed() { stack.append(.eval(a, env)) }
                 } else if let def = module.definitions[name], def.parameters.count == args.count {
