@@ -6,17 +6,17 @@ extension LeanChecker {
         let fallbackPair: (Int, Int)
     }
 
-    /// Classifies which side to δ-unfold in Lean 4's lazy-delta equality (`-1` = lhs, `1` = rhs, `0` = equal height).
+    /// Classifies which side to δ-unfold in Lean 4's lazy-delta equality (`1` = lhs, `2` = rhs, `0` = equal height).
     ///
     /// @fc:proof realizes smt2:deltaUnfoldSide
-    /// @fc:spec ensures: result >= -1
-    /// @fc:spec ensures: result <= 1
-    /// @fc:spec ensures: implies(lhsHeight > rhsHeight, result == -1)
-    /// @fc:spec ensures: implies(rhsHeight > lhsHeight, result == 1)
+    /// @fc:spec ensures: result >= 0
+    /// @fc:spec ensures: result <= 2
+    /// @fc:spec ensures: implies(lhsHeight > rhsHeight, result == 1)
+    /// @fc:spec ensures: implies(rhsHeight > lhsHeight, result == 2)
     /// @fc:spec ensures: implies(lhsHeight == rhsHeight, result == 0)
     static func deltaUnfoldSide(lhsHeight: Int32, rhsHeight: Int32) -> Int {
-        if lhsHeight > rhsHeight { return -1 }
-        if rhsHeight > lhsHeight { return 1 }
+        if lhsHeight > rhsHeight { return 1 }
+        if rhsHeight > lhsHeight { return 2 }
         return 0
     }
 
@@ -99,11 +99,11 @@ extension LeanChecker {
         db: DeltaHeadInfo
     ) throws(LeanError) -> Bool {
         let side = Self.deltaUnfoldSide(lhsHeight: da.height, rhsHeight: db.height)
-        if side == -1, let ua = try unfoldDefinitionStep(a) {
+        if side == 1, let ua = try unfoldDefinitionStep(a) {
             a = try whnfCore(ua)
             return true
         }
-        if side == 1, let ub = try unfoldDefinitionStep(b) {
+        if side == 2, let ub = try unfoldDefinitionStep(b) {
             b = try whnfCore(ub)
             return true
         }

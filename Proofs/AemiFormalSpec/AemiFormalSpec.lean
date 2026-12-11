@@ -209,11 +209,11 @@ def deltaUnfoldSide_pre (lhsHeight : Int32) (rhsHeight : Int32) : Prop :=
 
 /-- Postcondition of `LeanChecker.deltaUnfoldSide(lhsHeight:rhsHeight:)`. -/
 def deltaUnfoldSide_post (lhsHeight : Int32) (rhsHeight : Int32) (result : Int64) : Prop :=
-  (result ≥ (-1)) ∧ (result ≤ 1) ∧ ((lhsHeight > rhsHeight) → (result = (-1))) ∧ ((rhsHeight > lhsHeight) → (result = 1)) ∧ ((lhsHeight = rhsHeight) → (result = 0))
+  (result ≥ 0) ∧ (result ≤ 2) ∧ ((lhsHeight > rhsHeight) → (result = 1)) ∧ ((rhsHeight > lhsHeight) → (result = 2)) ∧ ((lhsHeight = rhsHeight) → (result = 0))
 
 /-- Executable Lean 4 model lifted from `LeanChecker.deltaUnfoldSide(lhsHeight:rhsHeight:)`. -/
 def deltaUnfoldSide (lhsHeight : Int32) (rhsHeight : Int32) : Int64 :=
-  if (lhsHeight > rhsHeight) then (-1) else if (rhsHeight > lhsHeight) then 1 else 0
+  if (lhsHeight > rhsHeight) then 1 else if (rhsHeight > lhsHeight) then 2 else 0
 
 /-- Kernel-checked functional specification theorem for `LeanChecker.deltaUnfoldSide(lhsHeight:rhsHeight:)`. -/
 theorem deltaUnfoldSide_spec (lhsHeight : Int32) (rhsHeight : Int32) :

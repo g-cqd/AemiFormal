@@ -105,13 +105,13 @@
       "statementFingerprint" : "011e52202a33c2c5365f814c53f49ac107102e4109f86df2dc46296be3432588"
     },
     {
-      "codeFingerprint" : "0039ea7933707b2f44d1a3d90fbd5d1f9287892a0512f3ece09b6a0bfe34aa4d",
+      "codeFingerprint" : "026dc24df57a513034944ff59555b3d8e6e2e667457ce4f91d19ae16fcdc0a62",
       "declaration" : "LeanChecker.deltaUnfoldSide(lhsHeight:rhsHeight:)",
       "line" : 11,
       "path" : "Sources/LeanKernel/LeanChecker+DefEq.swift",
       "reference" : "smt2:deltaUnfoldSide",
       "role" : "realizes",
-      "statementFingerprint" : "ab16b380f9d88fb2c78dfe169b729dacd9469fd79d45e8bb8df3361d073e5646"
+      "statementFingerprint" : "2370649202e644eb2fff2d5bcdbe51c34879edc316fbc7cae5d71b5a7e5dd50d"
     },
     {
       "codeFingerprint" : "bcb3f002cb1b5f7f27694ed263fab7b001fb87ee65b266a23aa10ed8cf50ab37",
