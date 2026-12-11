@@ -92,7 +92,7 @@ extension SMTLibParser {
             return n
         }
 
-        private func parseSort(_ expr: SExpr) throws(SATError) -> SMTSort {
+        private func parseScalarSort(_ expr: SExpr) throws(SATError) -> SMTSort.ScalarSort {
             switch expr {
                 case .atom("Bool"): return .bool
                 case .list(let items) where items.count == 3:
@@ -101,18 +101,17 @@ extension SMTLibParser {
                     {
                         return .bitVec(w)
                     }
-                    if case .atom("Array") = items[0] {
-                        guard let idxSort = try parseSort(items[1]).asScalar,
-                            let elemSort = try parseSort(items[2]).asScalar
-                        else {
-                            throw .parseError("nested array sorts are not supported")
-                        }
-                        return .array(index: idxSort, element: elemSort)
-                    }
-                    throw .parseError("unsupported sort")
+                    throw .parseError("unsupported scalar sort")
                 default:
-                    throw .parseError("unsupported sort")
+                    throw .parseError("unsupported scalar sort")
             }
+        }
+
+        private func parseSort(_ expr: SExpr) throws(SATError) -> SMTSort {
+            if case .list(let items) = expr, items.count == 3, case .atom("Array") = items[0] {
+                return .array(index: try parseScalarSort(items[1]), element: try parseScalarSort(items[2]))
+            }
+            return try parseScalarSort(expr).asSort
         }
 
         private enum TermFrame {
