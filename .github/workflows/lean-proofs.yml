@@ -215,3 +215,35 @@ jobs:
           time .build/release/aemiformal lean-check /tmp/real-oleans/lib/Init/Core.olean --olean-path /tmp/real-oleans/lib --workers 4 "${AXIOM_ARGS[@]}" --json
           time .build/release/aemiformal lean-check /tmp/real-oleans/lib/Init/Core.olean --olean-path /tmp/real-oleans/lib --target-only --workers 4 "${AXIOM_ARGS[@]}" --json
 
+  fcheck-stage0-verify:
+    name: Stage-0 fcheck v0.8.0 Verify & Z3 Proof Gate (Acyclic Bootstrap)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Z3 and pinned released fcheck v0.8.0
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq z3
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o /tmp/fcheck.tar.gz \
+            https://github.com/g-cqd/fcheck/releases/download/v0.8.0/fcheck-0.8.0-linux-x86_64.tar.gz
+          echo "ee225613267829882094871b5f4a1f00f46c5418982ca8622919293b7bb14e5d  /tmp/fcheck.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/fcheck.tar.gz -C /tmp
+          rm -f /tmp/fcheck.tar.gz
+          /tmp/fcheck-0.8.0-linux-x86_64/fcheck --version
+
+      - name: Verify contracts, generated Lean/SMT artifacts, and Z3 proof receipt
+        shell: bash
+        run: |
+          FCHECK=/tmp/fcheck-0.8.0-linux-x86_64/fcheck
+          "$FCHECK" check Sources
+          "$FCHECK" verify Sources --emit-smt2 Proofs/smt --emit-lean-project Proofs/AemiFormalSpec --module-name AemiFormalSpec --check-generated
+          "$FCHECK" proofs Sources --verify-smt --strict --receipt /tmp/ci-receipt.json
+          cat /tmp/ci-receipt.json
+
+
