@@ -41,9 +41,35 @@ extension TLAEvaluator {
                 guard case .bool(let ok) = args[0] else { throw .evalError("Assert expects Bool as first argument") }
                 if !ok { throw .evalError("TLC Assert failed: \(args[1])") }
                 return .bool(true)
+            case ("Permutations", 1):
+                guard case .set(let elems) = args[0] else { throw .evalError("Permutations expects a finite set") }
+                return try buildPermutations(elems)
             default:
                 return try applyBagsBuiltin(name: name, args: args)
         }
+    }
+
+    /// Iterative Heap's algorithm generating all bijections `[e \in S |-> ...]` (ADR-0003: zero recursion).
+    private func buildPermutations(_ elems: [TLAValue]) throws(TLAError) -> TLAValue {
+        let n = elems.count
+        guard n <= 8 else { throw .evalError("Permutations set size \(n) exceeds cap (8)") }
+        if n == 0 { return .makeSet([.makeFunction([])]) }
+        var perm = elems
+        var c = [Int](repeating: 0, count: n)
+        var out: [TLAValue] = [.makeFunction(Array(zip(elems, perm)))]
+        var i = 0
+        while i < n {
+            if c[i] < i {
+                if (i & 1) == 0 { perm.swapAt(0, i) } else { perm.swapAt(c[i], i) }
+                out.append(.makeFunction(Array(zip(elems, perm))))
+                c[i] += 1
+                i = 0
+            } else {
+                c[i] = 0
+                i += 1
+            }
+        }
+        return .makeSet(out)
     }
 
     private func applyBagsBuiltin(name: String, args: [TLAValue]) throws(TLAError) -> TLAValue? {

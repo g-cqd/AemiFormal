@@ -25,7 +25,7 @@ extension TLCChecker {
         budget: inout Budget
     ) async throws -> TLCResult {
         let workerCount = max(1, workers)
-        if workerCount == 1 || !config.constraints.isEmpty || config.viewName != nil {
+        if workerCount == 1 || !config.constraints.isEmpty || config.viewName != nil || config.symmetryName != nil {
             return try check(module: module, config: config, budget: &budget)
         }
         let (initBody, nextBody) = try resolveInitNext(in: module, config: config)

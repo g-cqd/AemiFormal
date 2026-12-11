@@ -124,6 +124,93 @@ struct FormalSATTests {
         #expect(output.contains("#x2a"))
     }
 
+    @Test("QF_ABV verifies McCarthy array select/store, congruence, ite & extensionality")
+    func qfabvArrays() throws {
+        let smt = """
+            (set-logic QF_ABV)
+            (declare-const |a| (Array (_ BitVec 64) (_ BitVec 64)))
+            (declare-const |i| (_ BitVec 64))
+            (declare-const |j| (_ BitVec 64))
+            (declare-const |v| (_ BitVec 64))
+            (push)
+            ; Read-over-write at same index: select(store(a, i, v), i) == v
+            (assert (not (= (select (store |a| |i| |v|) |i|) |v|)))
+            (check-sat)
+            (pop)
+            (push)
+            ; Read-over-write at distinct index: i != j => select(store(a, i, v), j) == select(a, j)
+            (assert (and (not (= |i| |j|)) (not (= (select (store |a| |i| |v|) |j|) (select |a| |j|)))))
+            (check-sat)
+            (pop)
+            (push)
+            ; Base array congruence: i == j => select(a, i) == select(a, j)
+            (assert (and (= |i| |j|) (not (= (select |a| |i|) (select |a| |j|)))))
+            (check-sat)
+            (pop)
+            (push)
+            ; Array write without guard CAN change value at another possibly-equal index (sat!)
+            (assert (not (= (select (store |a| |i| |v|) |j|) (select |a| |j|))))
+            (check-sat)
+            (pop)
+            (push)
+            ; Array ite branch selection
+            (assert (and (= |i| (_ bv1 64))
+                         (not (= (select (ite (= |i| (_ bv1 64)) (store |a| |i| |v|) |a|) |i|) |v|))))
+            (check-sat)
+            (pop)
+            """
+        var budget = Budget(maxSteps: 5_000_000, maxNodes: 500_000)
+        let results = try SMTSolver.run(source: smt, budget: &budget)
+        #expect(results == [.unsat, .unsat, .unsat, .sat, .unsat])
+    }
+
+    @Test("QF_AUFBV verifies uninterpreted function congruence and define-fun expansion")
+    func qfaufbvFunctions() throws {
+        let smt = """
+            (set-logic QF_AUFBV)
+            (declare-const |x| (_ BitVec 8))
+            (declare-const |y| (_ BitVec 8))
+            (declare-fun |f| ((_ BitVec 8)) (_ BitVec 8))
+            (define-fun |twice| ((v (_ BitVec 8))) (_ BitVec 8) (bvadd v v))
+            (push)
+            ; Congruence: x == y => f(f(x)) == f(f(y))
+            (assert (and (= |x| |y|) (not (= (|f| (|f| |x|)) (|f| (|f| |y|))))))
+            (check-sat)
+            (pop)
+            (push)
+            ; define-fun expansion: twice(x) == x << 1
+            (assert (not (= (|twice| |x|) (bvshl |x| (_ bv1 8)))))
+            (check-sat)
+            (pop)
+            (push)
+            ; Uninterpreted function can return distinct outputs on distinct inputs (sat)
+            (assert (and (not (= |x| |y|)) (not (= (|f| |x|) (|f| |y|)))))
+            (check-sat)
+            (pop)
+            """
+        var budget = Budget(maxSteps: 5_000_000, maxNodes: 500_000)
+        let results = try SMTSolver.run(source: smt, budget: &budget)
+        #expect(results == [.unsat, .unsat, .sat])
+    }
+
+    @Test("CongruenceClosure detects transitive congruence conflicts iteratively")
+    func congruenceClosureKernel() throws {
+        var cc = CongruenceClosure()
+        var budget = Budget(maxSteps: 100_000)
+        let a = cc.newTerm()
+        let b = cc.newTerm()
+        let fa = try cc.addApplication(symbol: "f", args: [a], budget: &budget)
+        let fb = try cc.addApplication(symbol: "f", args: [b], budget: &budget)
+        let ffa = try cc.addApplication(symbol: "f", args: [fa], budget: &budget)
+        let ffb = try cc.addApplication(symbol: "f", args: [fb], budget: &budget)
+        cc.assertDisequal(ffa, ffb)
+        #expect(cc.isConsistent())
+        try cc.merge(a, b, budget: &budget)
+        #expect(cc.areEqual(fa, fb))
+        #expect(cc.areEqual(ffa, ffb))
+        #expect(!cc.isConsistent())
+    }
+
     @Test("SMTSolver natively verifies every Proof/smt/*.smt2 file in AemiFormal with zero external Z3")
     func verifyRepoSMTProofs() throws {
         let smtDir = URL(fileURLWithPath: #filePath)

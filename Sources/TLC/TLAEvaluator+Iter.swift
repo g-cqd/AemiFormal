@@ -69,7 +69,7 @@ extension TLAEvaluator {
     static let standardBuiltins: Set<String> = [
         "Len", "Head", "Tail", "Append", "SubSeq",
         "IsFiniteSet", "Cardinality",
-        "ToString", "Assert",
+        "ToString", "Assert", "Permutations",
         "IsABag", "BagToSet", "SetToBag", "BagCardinality", "BagIn", "CopiesIn"
     ]
 

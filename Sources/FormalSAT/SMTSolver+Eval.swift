@@ -1,25 +1,19 @@
 internal import FormalSupport
 
 extension SMTSolver {
-    private enum EvalFrame {
-        case visit(Int)
-        case apply(op: String, indices: [Int], argCount: Int, termID: Int)
-        case enterLet(names: [String], body: Int)
-        case exitLet(saved: [(String, BitValue?)])
-    }
-
-    private struct EvalState {
+    struct EvalContext {
         let terms: [SMTTerm]
         var env: [String: BitValue]
-        var memo: [Int: BitValue]
+        var memo: [Int: BitValue] = [:]
         var blaster: BitBlaster
+        var theory: TheoryContext
         var budget: Budget
-        var letDepth = 0
+        var scopeDepth = 0
         var stack: [EvalFrame] = []
         var results: [BitValue] = []
 
         mutating func pushVisit(_ id: Int) throws(SATError) {
-            if letDepth == 0, let cached = memo[id] {
+            if scopeDepth == 0, let cached = memo[id] {
                 results.append(cached)
                 return
             }
@@ -30,75 +24,85 @@ extension SMTSolver {
                 case .bvLit(let bits):
                     record(id, .bv(blaster.constantBits(bits)))
                 case .symbol(let name):
-                    guard let v = env[name] else { throw .typeError("unbound SMT symbol `\(name)`") }
-                    results.append(v)
+                    if let v = env[name] {
+                        results.append(v)
+                    } else if let def = theory.ufDefs[name], def.params.isEmpty {
+                        stack.append(.visit(def.body))
+                    } else {
+                        throw .typeError("unbound SMT symbol `\(name)`")
+                    }
                 case .apply(let op, let indices, let args):
-                    stack.append(.apply(op: op, indices: indices, argCount: args.count, termID: id))
-                    for arg in args.reversed() { stack.append(.visit(arg)) }
+                    if indices.isEmpty, let def = theory.ufDefs[op] {
+                        guard args.count == def.params.count else { throw .typeError("`\(op)` arity mismatch") }
+                        stack.append(.enterScope(names: def.params.map(\.name), body: def.body))
+                        for arg in args.reversed() { stack.append(.visit(arg)) }
+                    } else {
+                        stack.append(.apply(op: op, indices: indices, argCount: args.count, termID: id))
+                        for arg in args.reversed() { stack.append(.visit(arg)) }
+                    }
                 case .letExpr(let bindings, let body):
-                    stack.append(.enterLet(names: bindings.map(\.0), body: body))
+                    stack.append(.enterScope(names: bindings.map(\.0), body: body))
                     for (_, rhs) in bindings.reversed() { stack.append(.visit(rhs)) }
             }
         }
 
         private mutating func record(_ id: Int, _ val: BitValue) {
-            if letDepth == 0 { memo[id] = val }
+            if scopeDepth == 0 { memo[id] = val }
             results.append(val)
         }
     }
 
-    static func evalTerm(
-        _ rootID: Int,
-        terms: [SMTTerm],
-        env initialEnv: [String: BitValue],
-        memo: inout [Int: BitValue],
-        blaster: inout BitBlaster,
-        budget: inout Budget
-    ) throws(SATError) -> BitValue {
-        var st = EvalState(
-            terms: terms,
-            env: initialEnv,
-            memo: memo,
-            blaster: blaster,
-            budget: budget,
-            stack: [.visit(rootID)]
-        )
+    enum EvalFrame {
+        case visit(Int)
+        case apply(op: String, indices: [Int], argCount: Int, termID: Int)
+        case enterScope(names: [String], body: Int)
+        case exitScope(saved: [(String, BitValue?)])
+    }
 
-        while let frame = st.stack.popLast() {
-            do { try st.budget.consumeSteps(operation: "SMTSolver.evalTerm") } catch { throw .limit(error) }
+    static func evalTerm(_ rootID: Int, context: inout EvalContext) throws(SATError) -> BitValue {
+        context.stack = [.visit(rootID)]
+        context.results = []
+        context.scopeDepth = 0
+
+        while let frame = context.stack.popLast() {
+            do { try context.budget.consumeSteps(operation: "SMTSolver.evalTerm") } catch { throw .limit(error) }
             switch frame {
                 case .visit(let id):
-                    try st.pushVisit(id)
+                    try context.pushVisit(id)
                 case .apply(let op, let indices, let argCount, let termID):
-                    guard argCount <= st.results.count else { throw .typeError("eval stack underflow") }
-                    let args = Array(st.results[(st.results.count - argCount)...])
-                    st.results.removeLast(argCount)
-                    let out = try evalOp(op, indices: indices, args: args, blaster: &st.blaster, budget: &st.budget)
-                    if st.letDepth == 0 { st.memo[termID] = out }
-                    st.results.append(out)
-                case .enterLet(let names, let body):
-                    guard names.count <= st.results.count else { throw .typeError("let eval underflow") }
-                    let vals = Array(st.results[(st.results.count - names.count)...])
-                    st.results.removeLast(names.count)
+                    guard argCount <= context.results.count else { throw .typeError("eval stack underflow") }
+                    let args = Array(context.results[(context.results.count - argCount)...])
+                    context.results.removeLast(argCount)
+                    let out = try evalOp(
+                        op,
+                        indices: indices,
+                        args: args,
+                        blaster: &context.blaster,
+                        theory: &context.theory,
+                        budget: &context.budget
+                    )
+                    if context.scopeDepth == 0 { context.memo[termID] = out }
+                    context.results.append(out)
+                case .enterScope(let names, let body):
+                    guard names.count <= context.results.count else { throw .typeError("scope eval underflow") }
+                    let vals = Array(context.results[(context.results.count - names.count)...])
+                    context.results.removeLast(names.count)
                     var saved: [(String, BitValue?)] = []
                     for (name, val) in zip(names, vals) {
-                        saved.append((name, st.env[name]))
-                        st.env[name] = val
+                        saved.append((name, context.env[name]))
+                        context.env[name] = val
                     }
-                    st.letDepth += 1
-                    st.stack.append(.exitLet(saved: saved))
-                    st.stack.append(.visit(body))
-                case .exitLet(let saved):
+                    context.scopeDepth += 1
+                    context.stack.append(.exitScope(saved: saved))
+                    context.stack.append(.visit(body))
+                case .exitScope(let saved):
                     for (name, prev) in saved {
-                        if let prev { st.env[name] = prev } else { st.env.removeValue(forKey: name) }
+                        if let prev { context.env[name] = prev } else { context.env.removeValue(forKey: name) }
                     }
-                    st.letDepth -= 1
+                    context.scopeDepth -= 1
             }
         }
-        memo = st.memo
-        blaster = st.blaster
-        budget = st.budget
-        guard let finalVal = st.results.last else { throw .typeError("empty SMT evaluation result") }
+        guard let finalVal = context.results.last else { throw .typeError("empty SMT evaluation result") }
         return finalVal
     }
 }

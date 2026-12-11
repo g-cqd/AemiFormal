@@ -6,11 +6,14 @@ extension SMTSolver {
         indices: [Int],
         args: [BitValue],
         blaster: inout BitBlaster,
+        theory: inout TheoryContext,
         budget: inout Budget
     ) throws(SATError) -> BitValue {
         switch op {
             case "not", "and", "or", "=>", "xor", "=", "distinct", "ite":
-                return try evalCoreOp(op, args: args, blaster: &blaster, budget: &budget)
+                return try evalCoreOp(op, args: args, blaster: &blaster, theory: &theory, budget: &budget)
+            case "select", "store":
+                return try evalArrayOp(op, args: args, blaster: &blaster, theory: &theory, budget: &budget)
             case "extract", "zero_extend", "sign_extend", "concat", "bvnot", "bvneg":
                 return try evalBVStructural(op, indices: indices, args: args, blaster: &blaster, budget: &budget)
             case "bvand", "bvor", "bvxor", "bvadd", "bvsub", "bvmul", "bvshl", "bvlshr", "bvashr":
@@ -20,14 +23,45 @@ extension SMTSolver {
             case "bvult", "bvule", "bvugt", "bvuge", "bvslt", "bvsle", "bvsgt", "bvsge":
                 return try evalBVCompare(op, args: args, blaster: &blaster, budget: &budget)
             default:
+                if theory.ufDecls[op] != nil {
+                    var scalars: [ScalarValue] = []
+                    scalars.reserveCapacity(args.count)
+                    for a in args {
+                        guard let s = a.asScalar else { throw .typeError("array argument to UF `\(op)` not supported") }
+                        scalars.append(s)
+                    }
+                    return try theory.applyUF(name: op, args: scalars, blaster: &blaster, budget: &budget).asBitValue
+                }
                 throw .unsupportedOperator("SMT operator `\(op)`")
         }
+    }
+
+    private static func evalArrayOp(
+        _ op: String,
+        args: [BitValue],
+        blaster: inout BitBlaster,
+        theory: inout TheoryContext,
+        budget: inout Budget
+    ) throws(SATError) -> BitValue {
+        if op == "select" {
+            guard args.count == 2, case .array(let arr) = args[0], let idx = args[1].asScalar else {
+                throw .typeError("`select` requires (Array, Scalar)")
+            }
+            return try theory.select(arr, at: idx, blaster: &blaster, budget: &budget).asBitValue
+        }
+        guard args.count == 3, case .array(let arr) = args[0],
+            let idx = args[1].asScalar, let val = args[2].asScalar
+        else {
+            throw .typeError("`store` requires (Array, Scalar, Scalar)")
+        }
+        return .array(try theory.store(arr, at: idx, value: val))
     }
 
     private static func evalCoreOp(
         _ op: String,
         args: [BitValue],
         blaster: inout BitBlaster,
+        theory: inout TheoryContext,
         budget: inout Budget
     ) throws(SATError) -> BitValue {
         switch op {
@@ -54,28 +88,40 @@ extension SMTSolver {
                 }
                 return .bool(acc)
             case "=":
-                return .bool(try evalEqual(args, blaster: &blaster, budget: &budget))
+                return .bool(try evalEqual(args, blaster: &blaster, theory: &theory, budget: &budget))
             case "distinct":
-                return .bool(blaster.aig.not(try evalEqual(args, blaster: &blaster, budget: &budget)))
+                return .bool(blaster.aig.not(try evalEqual(args, blaster: &blaster, theory: &theory, budget: &budget)))
             case "ite":
-                guard args.count == 3 else { throw .typeError("`ite` requires 3 arguments") }
-                let c = try expectBool(args, at: 0, op: op)
-                switch (args[1], args[2]) {
-                    case (.bool(let t), .bool(let e)):
-                        return .bool(try blaster.aig.ite(c, t, e, budget: &budget))
-                    case (.bv(let t), .bv(let e)):
-                        return .bv(try blaster.bvIte(c, t, e, budget: &budget))
-                    default:
-                        throw .typeError("`ite` branch sort mismatch")
-                }
+                return try evalIte(args, blaster: &blaster, theory: &theory, budget: &budget)
             default:
                 throw .unsupportedOperator(op)
+        }
+    }
+
+    private static func evalIte(
+        _ args: [BitValue],
+        blaster: inout BitBlaster,
+        theory: inout TheoryContext,
+        budget: inout Budget
+    ) throws(SATError) -> BitValue {
+        guard args.count == 3 else { throw .typeError("`ite` requires 3 arguments") }
+        let c = try expectBool(args, at: 0, op: "ite")
+        switch (args[1], args[2]) {
+            case (.bool(let t), .bool(let e)):
+                return .bool(try blaster.aig.ite(c, t, e, budget: &budget))
+            case (.bv(let t), .bv(let e)):
+                return .bv(try blaster.bvIte(c, t, e, budget: &budget))
+            case (.array(let t), .array(let e)):
+                return .array(try theory.arrayIte(c, t, e, blaster: &blaster, budget: &budget))
+            default:
+                throw .typeError("`ite` branch sort mismatch")
         }
     }
 
     private static func evalEqual(
         _ args: [BitValue],
         blaster: inout BitBlaster,
+        theory: inout TheoryContext,
         budget: inout Budget
     ) throws(SATError) -> SATLiteral {
         guard args.count == 2 else { throw .typeError("`=` requires 2 arguments") }
@@ -84,6 +130,8 @@ extension SMTSolver {
                 return try blaster.aig.iff(a, b, budget: &budget)
             case (.bv(let a), .bv(let b)):
                 return try blaster.bvEq(a, b, budget: &budget)
+            case (.array(let a), .array(let b)):
+                return try theory.arrayEq(a, b, blaster: &blaster, budget: &budget)
             default:
                 throw .typeError("`=` operand sort mismatch")
         }
@@ -107,9 +155,7 @@ extension SMTSolver {
                 guard indices.count == 1 else { throw .typeError("`sign_extend` requires 1 index") }
                 return .bv(blaster.signExtend(try expectBV(args, at: 0, op: op), by: indices[0]))
             case "concat":
-                let hi = try expectBV(args, at: 0, op: op)
-                let lo = try expectBV(args, at: 1, op: op)
-                return .bv(blaster.concat(hi, lo))
+                return .bv(blaster.concat(try expectBV(args, at: 0, op: op), try expectBV(args, at: 1, op: op)))
             case "bvnot":
                 return .bv(blaster.bvnot(try expectBV(args, at: 0, op: op)))
             case "bvneg":

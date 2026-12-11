@@ -32,6 +32,10 @@ extension SMTLibParser {
                         throw .parseError("invalid declare-const command")
                     }
                     script.commands.append(.declareConst(name: name, sort: try parseSort(items[2])))
+                case "declare-fun":
+                    try parseDeclareFun(items)
+                case "define-fun":
+                    try parseDefineFun(items)
                 case "assert":
                     guard items.count == 2 else { throw .parseError("invalid assert command") }
                     script.commands.append(.assert(term: try parseTerm(items[1])))
@@ -50,6 +54,36 @@ extension SMTLibParser {
             }
         }
 
+        private mutating func parseDeclareFun(_ items: [SExpr]) throws(SATError) {
+            guard items.count == 4, case .atom(let name) = items[1], case .list(let paramExprs) = items[2] else {
+                throw .parseError("invalid declare-fun command")
+            }
+            var params: [SMTSort] = []
+            for p in paramExprs { params.append(try parseSort(p)) }
+            let resultSort = try parseSort(items[3])
+            if params.isEmpty {
+                script.commands.append(.declareConst(name: name, sort: resultSort))
+            } else {
+                script.commands.append(.declareFun(name: name, params: params, result: resultSort))
+            }
+        }
+
+        private mutating func parseDefineFun(_ items: [SExpr]) throws(SATError) {
+            guard items.count == 5, case .atom(let name) = items[1], case .list(let paramExprs) = items[2] else {
+                throw .parseError("invalid define-fun command")
+            }
+            var params: [SMTCommand.Param] = []
+            for p in paramExprs {
+                guard case .list(let pair) = p, pair.count == 2, case .atom(let pName) = pair[0] else {
+                    throw .parseError("invalid define-fun parameter")
+                }
+                params.append(.init(name: pName, sort: try parseSort(pair[1])))
+            }
+            let resultSort = try parseSort(items[3])
+            let bodyID = try parseTerm(items[4])
+            script.commands.append(.defineFun(name: name, params: params, result: resultSort, body: bodyID))
+        }
+
         private func parseOptionalCount(_ items: [SExpr]) throws(SATError) -> Int {
             if items.count == 1 { return 1 }
             guard items.count == 2, case .atom(let s) = items[1], let n = Int(s), n >= 0 else {
@@ -66,6 +100,14 @@ extension SMTLibParser {
                         case .atom(let wStr) = items[2], let w = Int(wStr), w > 0
                     {
                         return .bitVec(w)
+                    }
+                    if case .atom("Array") = items[0] {
+                        guard let idxSort = try parseSort(items[1]).asScalar,
+                            let elemSort = try parseSort(items[2]).asScalar
+                        else {
+                            throw .parseError("nested array sorts are not supported")
+                        }
+                        return .array(index: idxSort, element: elemSort)
                     }
                     throw .parseError("unsupported sort")
                 default:

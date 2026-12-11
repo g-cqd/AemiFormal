@@ -14,6 +14,8 @@ public struct TLAConfig: Hashable, Sendable {
     public var constraints: [String]
     /// Optional state-abstraction projection operator (`VIEW`) for fingerprinting.
     public var viewName: String?
+    /// Optional symmetry permutation set operator (`SYMMETRY`) for canonical state reduction.
+    public var symmetryName: String?
     public var constants: [String: String]
     public var checkDeadlock: Bool
 
@@ -25,6 +27,7 @@ public struct TLAConfig: Hashable, Sendable {
         properties: [String] = [],
         constraints: [String] = [],
         viewName: String? = nil,
+        symmetryName: String? = nil,
         constants: [String: String] = [:],
         checkDeadlock: Bool = true
     ) {
@@ -35,6 +38,7 @@ public struct TLAConfig: Hashable, Sendable {
         self.properties = properties
         self.constraints = constraints
         self.viewName = viewName
+        self.symmetryName = symmetryName
         self.constants = constants
         self.checkDeadlock = checkDeadlock
     }
@@ -69,6 +73,12 @@ public struct TLAConfig: Hashable, Sendable {
                 case "VIEW":
                     guard parts.count >= 2 else { throw .configError(line: lineNo, message: "VIEW requires a name") }
                     config.viewName = parts[1]
+                    section = .none
+                case "SYMMETRY":
+                    guard parts.count >= 2 else {
+                        throw .configError(line: lineNo, message: "SYMMETRY requires a name")
+                    }
+                    config.symmetryName = parts[1]
                     section = .none
                 case "INIT":
                     guard parts.count >= 2 else { throw .configError(line: lineNo, message: "INIT requires a name") }

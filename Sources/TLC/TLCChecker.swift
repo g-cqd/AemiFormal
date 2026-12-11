@@ -12,6 +12,7 @@ public enum TLCChecker {
         let invariants: [(name: String, body: Int)]
         let constraints: [(name: String, body: Int)]
         let viewBody: Int?
+        let symmetryPerms: [[TLAValue: TLAValue]]
         let checkDeadlock: Bool
     }
 
@@ -38,6 +39,7 @@ public enum TLCChecker {
         let constraints = try resolveConstraintsShared(config.constraints, in: module)
         let viewBody = try resolveViewShared(config.viewName, in: module)
         var evaluator = TLAEvaluator(module: module, constants: constants, budget: budget)
+        let symmetryPerms = try resolveSymmetryShared(config.symmetryName, in: module, evaluator: &evaluator)
 
         let initStates = try evaluator.initialStates(predicate: initBody)
         budget = evaluator.budget
@@ -45,7 +47,12 @@ public enum TLCChecker {
         var visited = FingerprintSet(initialCapacity: 64)
         var nodes: [LayerNode] = []
         for state in initStates where try satisfiesConstraints(constraints, on: state, evaluator: &evaluator) {
-            let fp = try stateFingerprint(state, viewBody: viewBody, evaluator: &evaluator)
+            let fp = try canonicalFingerprint(
+                state,
+                viewBody: viewBody,
+                symmetryPerms: symmetryPerms,
+                evaluator: &evaluator
+            )
             guard visited.insert(fp) else { continue }
             do { try budget.checkStates(nodes.count + 1, operation: "TLCChecker.init") } catch { throw .limit(error) }
             nodes.append(LayerNode(state: state, parent: nil, depth: 0))
@@ -64,6 +71,7 @@ public enum TLCChecker {
             invariants: invariants,
             constraints: constraints,
             viewBody: viewBody,
+            symmetryPerms: symmetryPerms,
             checkDeadlock: config.checkDeadlock
         )
         return try runBFS(nodes: &nodes, visited: &visited, config: bfsConfig, evaluator: &evaluator, budget: &budget)
@@ -100,7 +108,12 @@ public enum TLCChecker {
             }
             for succ in successors where try satisfiesConstraints(config.constraints, on: succ, evaluator: &evaluator) {
                 transitions += 1
-                let fp = try stateFingerprint(succ, viewBody: config.viewBody, evaluator: &evaluator)
+                let fp = try canonicalFingerprint(
+                    succ,
+                    viewBody: config.viewBody,
+                    symmetryPerms: config.symmetryPerms,
+                    evaluator: &evaluator
+                )
                 guard visited.insert(fp) else { continue }
                 do { try budget.checkStates(nodes.count + 1, operation: "TLCChecker.bfs") } catch {
                     throw .limit(error)

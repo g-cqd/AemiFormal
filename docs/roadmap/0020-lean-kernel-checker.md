@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: done
 phase: lean
 milestone: M5
 target: LeanKernel

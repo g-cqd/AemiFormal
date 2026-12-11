@@ -158,4 +158,37 @@ struct TLCAdvancedTests {
             Issue.record("expected simulate to find big = 4, got \(res.verdict)")
         }
     }
+
+    @Test("SYMMETRY Permutations(Nodes) collapses symmetric states from 8 to 4 while preserving safety")
+    func symmetryStateSpaceReduction() throws {
+        let spec = """
+            ---- MODULE SymNodes ----
+            EXTENDS FiniteSets, TLC
+            CONSTANT Nodes
+            VARIABLE active
+            Sym == Permutations(Nodes)
+            Init == active = {}
+            Join(n) == n \\notin active /\\ active' = active \\cup {n}
+            Leave(n) == n \\in active /\\ active' = active \\ {n}
+            Next == \\E n \\in Nodes : Join(n) \\/ Leave(n)
+            Bounded == Cardinality(active) <= 3
+            ====
+            """
+        var budget = Budget(maxSteps: 500_000)
+        let mod = try TLAParser.parse(spec, budget: &budget)
+        let cfgPlain = try TLAConfig.parse(
+            "INIT Init\nNEXT Next\nCONSTANT Nodes = {n1, n2, n3}\nINVARIANT Bounded\n",
+            budget: &budget
+        )
+        let cfgSym = try TLAConfig.parse(
+            "INIT Init\nNEXT Next\nCONSTANT Nodes = {n1, n2, n3}\nSYMMETRY Sym\nINVARIANT Bounded\n",
+            budget: &budget
+        )
+        let plain = try TLCChecker.check(module: mod, config: cfgPlain, budget: &budget)
+        let sym = try TLCChecker.check(module: mod, config: cfgSym, budget: &budget)
+        #expect(plain.verdict == .ok)
+        #expect(sym.verdict == .ok)
+        #expect(plain.distinctStates == 8)  // 2^3 subsets of {n1, n2, n3}
+        #expect(sym.distinctStates == 4)  // cardinalities 0, 1, 2, 3 up to symmetry!
+    }
 }
