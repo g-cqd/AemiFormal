@@ -1,6 +1,10 @@
-/// A top-level declaration in a Lean 4 kernel environment.
-public enum LeanDeclaration: Hashable, Sendable {
-    public struct InductiveInfo: Hashable, Sendable {
+/// A top-level declaration in a Lean 4 environment.
+///
+/// Rare heavy payloads (`InductiveInfo`, `ConstructorInfo`, `RecursorInfo`) are immutable `final class`
+/// boxes so `MemoryLayout<LeanDeclaration>.stride` stays compact (48 B instead of 96 B) for the
+/// dominant `.definition`, `.theorem`, and `.axiom` cases.
+public enum LeanDeclaration: Equatable, Sendable {
+    public final class InductiveInfo: Equatable, Sendable {
         public let name: String
         public let levelParams: [String]
         public let type: Int
@@ -23,9 +27,16 @@ public enum LeanDeclaration: Hashable, Sendable {
             self.numIndices = numIndices
             self.constructors = constructors
         }
+
+        public static func == (lhs: InductiveInfo, rhs: InductiveInfo) -> Bool {
+            lhs === rhs
+                || (lhs.name == rhs.name && lhs.levelParams == rhs.levelParams && lhs.type == rhs.type
+                    && lhs.numParams == rhs.numParams && lhs.numIndices == rhs.numIndices
+                    && lhs.constructors == rhs.constructors)
+        }
     }
 
-    public struct ConstructorInfo: Hashable, Sendable {
+    public final class ConstructorInfo: Equatable, Sendable {
         public let name: String
         public let inductiveName: String
         public let levelParams: [String]
@@ -51,9 +62,17 @@ public enum LeanDeclaration: Hashable, Sendable {
             self.numFields = numFields
             self.ctorIndex = ctorIndex
         }
+
+        public static func == (lhs: ConstructorInfo, rhs: ConstructorInfo) -> Bool {
+            lhs === rhs
+                || (lhs.name == rhs.name && lhs.inductiveName == rhs.inductiveName
+                    && lhs.levelParams == rhs.levelParams && lhs.type == rhs.type
+                    && lhs.numParams == rhs.numParams && lhs.numFields == rhs.numFields
+                    && lhs.ctorIndex == rhs.ctorIndex)
+        }
     }
 
-    public struct RecursorInfo: Hashable, Sendable {
+    public final class RecursorInfo: Equatable, Sendable {
         public let name: String
         public let inductiveName: String
         public let levelParams: [String]
@@ -87,6 +106,15 @@ public enum LeanDeclaration: Hashable, Sendable {
             self.numIndices = numIndices
             self.isK = isK
             self.rules = rules
+        }
+
+        public static func == (lhs: RecursorInfo, rhs: RecursorInfo) -> Bool {
+            lhs === rhs
+                || (lhs.name == rhs.name && lhs.inductiveName == rhs.inductiveName
+                    && lhs.levelParams == rhs.levelParams && lhs.type == rhs.type
+                    && lhs.numParams == rhs.numParams && lhs.numMotives == rhs.numMotives
+                    && lhs.numMinors == rhs.numMinors && lhs.numIndices == rhs.numIndices
+                    && lhs.isK == rhs.isK && lhs.rules == rhs.rules)
         }
     }
 

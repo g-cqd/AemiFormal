@@ -1,10 +1,14 @@
 {
   "declarations" : {
-    "Budget.budgetRemaining(limit:used:)|smt2:budgetRemaining" : "2aaec9ce45b0228ee70e7b20feb18617237b3d0a9d9cb3dd27dcc5649fa095d9",
-    "Budget.canConsumeSteps(limit:used:delta:)|smt2:canConsumeSteps" : "577ae1cbe87b6c089e598a2d9a400ea7805757e4c425d0f173c20154515e7347",
+    "BigNat.bigNatBitLength(limbCount:leadingZeros:)|smt2:bigNatBitLength" : "70e1cdd9356fb22af32e55970fdb62245f218895fae1ccc2c5dbb9b9e014a1c2",
+    "Budget.budgetRemaining(limit:used:)|smt2:budgetRemaining" : "5cc0c66dc81c285aa63f69aedb4dedaa93097e8571366dfabe05e93e3f8fc9f9",
+    "Budget.canConsumeSteps(limit:used:delta:)|smt2:canConsumeSteps" : "20a5a7b7d5c0eb94a6c4c7faa56d0a5c01a3dbdf84e5cf21161160197afdc247",
     "Fingerprint128.nextProbeSlot(slot:capacity:)|smt2:nextProbeSlot" : "e32a0adf71943424e510acbefd894d419ab8495f4819751f167cfd83cce0d83c",
     "Fingerprint128.slotIndex(hashLo:capacity:)|smt2:slotIndex" : "937b64ac1eb8a0e5282d638f725819d3c23a736fa82596056138488fe8f09088",
     "FingerprintSet.controlTag(lowByte:)|smt2:controlTag" : "0c2e393586082a75f3bef58f4a7f8118d81d973a395c434dfc353e0fdc7e4f55",
+    "LeanChecker.partitionChunkSize(total:workers:)|smt2:partitionChunkSize" : "bcb3f002cb1b5f7f27694ed263fab7b001fb87ee65b266a23aa10ed8cf50ab37",
+    "LeanChecker.workerSliceEnd(start:chunk:total:)|smt2:workerSliceEnd" : "4a2a2c96a0f5d0df313531885854f8fcc5a8b6086a0068ac5f631499a20e15ee",
+    "LeanExportParser.asciiDigitValue(_:)|smt2:asciiDigitValue" : "3aa3bdcc28faa3f4ed9234df03bcdc18b6a249b3025596d509e6e263250034bb",
     "LeanLevel.levelIMax(_:_:)|smt2:levelIMax" : "122cbf177b0500ec9caae928ba98957c24c37b0e23f369ab1db656d6cd73c92c",
     "LeanLevel.levelMax(_:_:)|smt2:levelMax" : "fc1217e97a65cf5ebeca49183c3a69eca8e1f34861b194ea93089242a77073fd",
     "LeanLevel.levelSucc(_:)|smt2:levelSucc" : "69a20da891374fcc56d0eb47cdf5481baa964382a328812806509503485894c9",
@@ -14,6 +18,8 @@
     "TarjanSCC.minLowLink(_:_:)|smt2:minLowLink" : "beeb78714bf7e720c1a79ad5a856076edb7b35414bce3d759ec129e12a637065"
   },
   "statements" : {
+    "smt2:asciiDigitValue" : "2a35f5a359e0b62a56bb6e127c91f54e79d18c6c7bd36d5cd6296c2e72e68892",
+    "smt2:bigNatBitLength" : "011e52202a33c2c5365f814c53f49ac107102e4109f86df2dc46296be3432588",
     "smt2:budgetRemaining" : "7a0b8a25d3cade5b3faf80c6335921252fe454948dc02031fdfa69bbfb14726b",
     "smt2:canConsumeSteps" : "80d4b31eb48df32a11be0f2ba8bef32f3ea9aadf7a7c91809de595f78c2b85bb",
     "smt2:clampOffset" : "be7b9f8f823ce6961fbf875af4b8106a533cb01d6b42ee86ff47470a276dda21",
@@ -24,8 +30,10 @@
     "smt2:maxDiameter" : "67a10cd6efffb832168a4fc226e9e900c243a6746f51f73acc58f92cb47f6563",
     "smt2:minLowLink" : "759d39811c280ba5aef7373de9983fea57b65cf12bfab22e39ab029c77033c1b",
     "smt2:nextProbeSlot" : "87d0805a80c0d1d07c9074d874c7614bd17927ffd661edba26137b0a46d03f36",
+    "smt2:partitionChunkSize" : "4cb6f2c33c4a9ac3312a3532da8bfb14006840fceeace73859bf8e88e05d42c7",
     "smt2:searchMidpoint" : "d7aaaef989918e068350522ba42c24d91bd294373f9e6fdf28acb59bbaf38fad",
-    "smt2:slotIndex" : "107a72097b9c89aec76900ed05cb99285f36c2d1606fdd7a3ea1dcb419dc40aa"
+    "smt2:slotIndex" : "107a72097b9c89aec76900ed05cb99285f36c2d1606fdd7a3ea1dcb419dc40aa",
+    "smt2:workerSliceEnd" : "13254bfd3268a7572b4b82872a8084f27679c73f88650a995009073d3842c020"
   },
   "version" : 1
 }

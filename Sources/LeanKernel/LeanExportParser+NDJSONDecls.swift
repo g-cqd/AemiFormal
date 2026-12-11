@@ -48,11 +48,23 @@ extension LeanExportParser {
         state: inout ParseState
     ) throws(LeanError) {
         for obj in try declEntries(node, line: line) {
-            guard let nameIdx = obj["name"].int, let name = state.name(nameIdx),
-                let type = obj["type"].int.flatMap({ state.expr($0) }),
-                let value = obj["value"].int.flatMap({ state.expr($0) })
+            var nameIdx = -1
+            var typeIdx = -1
+            var valueIdx = -1
+            var paramsNode: JSON?
+            obj.forEachMember { k, v in
+                switch k {
+                    case "name": nameIdx = v.int ?? -1
+                    case "type": typeIdx = v.int ?? -1
+                    case "value": valueIdx = v.int ?? -1
+                    case "levelParams": paramsNode = v
+                    default: break
+                }
+            }
+            guard let name = state.name(nameIdx), let type = state.expr(typeIdx), let value = state.expr(valueIdx)
             else { throw .parseError(line: line, message: "malformed NDJSON def/opaque/thm") }
-            let params = try parseNDJSONNames(obj["levelParams"], line: line, state: state)
+            let params: [String] =
+                if let paramsNode { try parseNDJSONNames(paramsNode, line: line, state: state) } else { [] }
             switch kind {
                 case .def: try state.env.add(.definition(name: name, levelParams: params, type: type, value: value))
                 case .opaque: try state.env.add(.opaque(name: name, levelParams: params, type: type, value: value))

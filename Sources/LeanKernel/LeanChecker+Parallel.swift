@@ -4,11 +4,16 @@ extension LeanChecker {
     /// Verifies a slice of declarations from `env.declarationOrder` (used by both serial and parallel paths).
     mutating func checkRange(
         _ range: Range<Int>,
-        allowedAxioms: Set<String>
+        allowedAxioms: Set<String>,
+        collectAxiomReport: Bool = true
     ) throws(LeanError) -> [String: [String]] {
         let effectiveAllowed = allowedAxioms.subtracting(["sorryAx"])
+        let hasAnyAxioms = env.axiomCount > 0
         var axiomsMap: [String: [String]] = [:]
-        axiomsMap.reserveCapacity(range.count)
+        if collectAxiomReport { axiomsMap.reserveCapacity(range.count) }
+        var axiomScratch = LeanEnvironment.AxiomScratch()
+        var verifiedSortTypes: Set<Int> = []
+        let baseExprCount = env.exprs.count
 
         for idx in range {
             let name = env.declarationOrder[idx]
@@ -18,10 +23,18 @@ extension LeanChecker {
             }
             currentDeclName = name
             let checkpoint = env.scratchCheckpoint()
-            let typeOfType = try inferType(decl.type)
-            let whnfSort = try whnf(typeOfType)
-            guard case .sort = try env.expr(whnfSort) else {
-                throw .expectedSort("declaration `\(name)` type is not a Sort")
+            let declType = decl.type
+            if !verifiedSortTypes.contains(declType) {
+                let typeOfType = try inferType(declType)
+                let whnfSort = try whnf(typeOfType)
+                guard case .sort = try env.expr(whnfSort) else {
+                    throw .expectedSort("declaration `\(name)` type is not a Sort")
+                }
+                if declType < baseExprCount,
+                    (env.meta(declType) & (LeanEnvironment.looseBVarMask | LeanEnvironment.hasFVarBit)) == 0
+                {
+                    verifiedSortTypes.insert(declType)
+                }
             }
             if case .inductive(let indInfo) = decl {
                 try validateInductive(indInfo)
@@ -30,12 +43,21 @@ extension LeanChecker {
             }
             if let value = decl.value {
                 let inferred = try inferType(value)
-                guard try isDefEq(inferred, decl.type) else {
+                guard try isDefEq(inferred, declType) else {
                     throw .typeMismatch(declaration: name, detail: "inferred value type does not match declared type")
                 }
-                let used = try env.collectAxioms(of: name, cache: &axiomsMap, budget: &budget)
-                for axiom in used where !effectiveAllowed.contains(axiom) {
-                    throw .disallowedAxiom(declaration: name, axiom: axiom)
+                if hasAnyAxioms {
+                    let used = try env.collectAxioms(
+                        of: name,
+                        cache: &axiomsMap,
+                        scratch: &axiomScratch,
+                        budget: &budget
+                    )
+                    for axiom in used where !effectiveAllowed.contains(axiom) {
+                        throw .disallowedAxiom(declaration: name, axiom: axiom)
+                    }
+                } else if collectAxiomReport {
+                    axiomsMap[name] = []
                 }
             }
             clearCaches()
@@ -95,7 +117,8 @@ extension LeanChecker {
         range: Range<Int>,
         budget: Budget = Budget(),
         allowedAxioms: Set<String> = standardAxioms,
-        workers: Int = 4
+        workers: Int = 4,
+        collectAxiomReport: Bool = true
     ) async throws -> Report {
         var sealedEnv = env
         sealedEnv.sealForChecking()
@@ -104,7 +127,11 @@ extension LeanChecker {
         let clampedWorkers = max(1, min(workers, total))
         if clampedWorkers <= 1 {
             var checker = LeanChecker(env: sealedEnv, budget: budget)
-            let axioms = try checker.checkRange(range, allowedAxioms: allowedAxioms)
+            let axioms = try checker.checkRange(
+                range,
+                allowedAxioms: allowedAxioms,
+                collectAxiomReport: collectAxiomReport
+            )
             return Report(checkedDeclarations: total, axiomsByDeclaration: axioms)
         }
         let chunkSize = partitionChunkSize(total: total, workers: clampedWorkers)
@@ -118,11 +145,15 @@ extension LeanChecker {
                 let slice = (baseStart + relStart) ..< (baseStart + relEnd)
                 group.addTask {
                     var localChecker = LeanChecker(env: snapshot, budget: budget)
-                    return try localChecker.checkRange(slice, allowedAxioms: allowedAxioms)
+                    return try localChecker.checkRange(
+                        slice,
+                        allowedAxioms: allowedAxioms,
+                        collectAxiomReport: collectAxiomReport
+                    )
                 }
             }
             var allAxioms: [String: [String]] = [:]
-            allAxioms.reserveCapacity(total)
+            if collectAxiomReport { allAxioms.reserveCapacity(total) }
             for try await partial in group {
                 for (k, v) in partial { allAxioms[k] = v }
             }

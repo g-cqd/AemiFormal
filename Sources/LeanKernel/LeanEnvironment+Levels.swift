@@ -137,7 +137,11 @@ extension LeanEnvironment {
         subst: [String: Int],
         budget: inout Budget
     ) throws(LeanError) -> Int {
-        guard !subst.isEmpty else { return levelID }
+        guard !subst.isEmpty, levelID > 0 else { return levelID }
+        if !hasLevelParam(levelID) { return levelID }
+        if case .param(let name) = try level(levelID) {
+            return subst[name] ?? levelID
+        }
         enum Frame {
             case visit(Int)
             case buildSucc

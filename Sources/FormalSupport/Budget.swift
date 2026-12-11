@@ -8,7 +8,8 @@ public struct Budget: Hashable, Sendable {
     public var maxBytes: Int
     public var maxNodes: Int
     public var maxStates: Int
-    public private(set) var stepsUsed: Int
+    @usableFromInline var _stepsUsed: Int
+    public var stepsUsed: Int { _stepsUsed }
 
     public init(
         maxSteps: Int = 1_000_000,
@@ -22,7 +23,7 @@ public struct Budget: Hashable, Sendable {
         self.maxBytes = max(0, maxBytes)
         self.maxNodes = max(0, maxNodes)
         self.maxStates = max(0, maxStates)
-        self.stepsUsed = 0
+        self._stepsUsed = 0
     }
 
     /// Computes remaining step budget without underflow or overflow.
@@ -33,6 +34,7 @@ public struct Budget: Hashable, Sendable {
     /// @fc:spec ensures: result >= 0
     /// @fc:spec ensures: result <= limit
     /// @fc:spec ensures: result + used == limit
+    @inlinable
     public static func budgetRemaining(limit: Int, used: Int) -> Int {
         limit - used
     }
@@ -44,19 +46,22 @@ public struct Budget: Hashable, Sendable {
     /// @fc:spec requires: used <= limit
     /// @fc:spec requires: delta >= 0
     /// @fc:spec ensures: implies(result, delta <= limit - used)
+    @inlinable
     public static func canConsumeSteps(limit: Int, used: Int, delta: Int) -> Bool {
         delta <= limit - used
     }
 
     /// Consumes `count` steps or throws ``LimitError`` before overflowing `maxSteps`.
+    @inlinable
     public mutating func consumeSteps(_ count: Int = 1, operation: String) throws(LimitError) {
-        guard count >= 0, Self.canConsumeSteps(limit: maxSteps, used: stepsUsed, delta: count) else {
+        guard count >= 0, Self.canConsumeSteps(limit: maxSteps, used: _stepsUsed, delta: count) else {
             throw LimitError(kind: .steps, limit: maxSteps, operation: operation)
         }
-        stepsUsed += count
+        _stepsUsed += count
     }
 
     /// Checks that `depth` stays within `maxDepth`.
+    @inlinable
     public func checkDepth(_ depth: Int, operation: String) throws(LimitError) {
         guard depth <= maxDepth else {
             throw LimitError(kind: .depth, limit: maxDepth, operation: operation)
@@ -64,6 +69,7 @@ public struct Budget: Hashable, Sendable {
     }
 
     /// Checks that `bytes` stays within `maxBytes`.
+    @inlinable
     public func checkBytes(_ bytes: Int, operation: String) throws(LimitError) {
         guard bytes <= maxBytes else {
             throw LimitError(kind: .bytes, limit: maxBytes, operation: operation)
@@ -71,6 +77,7 @@ public struct Budget: Hashable, Sendable {
     }
 
     /// Checks that `nodes` stays within `maxNodes`.
+    @inlinable
     public func checkNodes(_ nodes: Int, operation: String) throws(LimitError) {
         guard nodes <= maxNodes else {
             throw LimitError(kind: .nodes, limit: maxNodes, operation: operation)
@@ -78,6 +85,7 @@ public struct Budget: Hashable, Sendable {
     }
 
     /// Checks that `states` stays within `maxStates`.
+    @inlinable
     public func checkStates(_ states: Int, operation: String) throws(LimitError) {
         guard states <= maxStates else {
             throw LimitError(kind: .states, limit: maxStates, operation: operation)
@@ -86,6 +94,6 @@ public struct Budget: Hashable, Sendable {
 
     /// Remaining steps before the budget trips.
     public var remainingSteps: Int {
-        Self.budgetRemaining(limit: maxSteps, used: stepsUsed)
+        Self.budgetRemaining(limit: maxSteps, used: _stepsUsed)
     }
 }

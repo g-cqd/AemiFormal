@@ -78,7 +78,8 @@ extension AemiFormalCLI {
                 range: range,
                 budget: budget,
                 allowedAxioms: options.allowed,
-                workers: options.workers
+                workers: options.workers,
+                collectAxiomReport: false
             )
             if options.jsonOutput {
                 print(

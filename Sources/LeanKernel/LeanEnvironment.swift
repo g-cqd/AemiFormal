@@ -2,16 +2,34 @@ public import FormalSupport
 
 /// Arena-backed Lean 4 kernel environment holding interned levels, expressions, and declarations.
 ///
-/// All graph and term operations are strictly iterative and bounded by ``Budget`` (ADR-0003).
+/// Once sealed via ``sealForChecking()``, transient checker nodes allocate in isolated per-worker
+/// scratch buffers (`scratchExprs` / `scratchLevels`), eliminating Copy-on-Write duplication of the
+/// immutable base arena across parallel workers. All operations are strictly iterative (ADR-0003).
 public struct LeanEnvironment: Sendable {
+    /// Bit layout of `exprMeta[id]`: bits `0...15` = `looseBVarRange` (clamped at 65535),
+    /// bit `16` = `hasFVar`, bit `17` = `hasLevelParam`.
+    static let looseBVarMask: UInt32 = 0xFFFF
+    static let hasFVarBit: UInt32 = 1 << 16
+    static let hasLevelParamBit: UInt32 = 1 << 17
+
     public private(set) var levels: [LeanLevel]
+    /// Per-level flag indicating whether a universe level contains any `.param`.
+    public private(set) var levelHasParam: [Bool]
     public private(set) var exprs: [LeanExpr]
+    /// Per-expression packed metadata (`looseBVarRange | hasFVar | hasLevelParam`) for O(1) rewrite pruning.
+    public private(set) var exprMeta: [UInt32]
     public private(set) var declarations: [String: LeanDeclaration]
     public private(set) var declarationOrder: [String]
+    /// Number of `.axiom` declarations present in `declarations`.
+    public private(set) var axiomCount: Int
     /// Names of `unsafe` or `partial` declarations (skipped during safe replay, forbidden from safe declarations).
     public var unsafeDeclarations: Set<String>
     private var levelIndex: [LeanLevel: Int]
     private var exprIndex: [LeanExpr: Int]
+    private var scratchLevels: [LeanLevel]
+    var scratchLevelHasParam: [Bool]
+    private var scratchExprs: [LeanExpr]
+    var scratchExprMeta: [UInt32]
     private var scratchLevelIndex: [LeanLevel: Int]
     private var scratchExprIndex: [LeanExpr: Int]
     private var isSealed: Bool
@@ -19,20 +37,30 @@ public struct LeanEnvironment: Sendable {
 
     public init() {
         self.levels = [.zero]
+        self.levelHasParam = [false]
         self.exprs = []
+        self.exprMeta = []
         self.declarations = [:]
         self.declarationOrder = []
+        self.axiomCount = 0
         self.unsafeDeclarations = []
         self.levelIndex = [.zero: 0]
         self.exprIndex = [:]
+        self.scratchLevels = []
+        self.scratchLevelHasParam = []
+        self.scratchExprs = []
+        self.scratchExprMeta = []
         self.scratchLevelIndex = [:]
         self.scratchExprIndex = [:]
         self.isSealed = false
         self.nextFVarID = 0
     }
 
-    /// Drops parse-time hash-consing tables so workers avoid copying large parse indices while keeping
-    /// per-declaration scratch hash-consing active for fast `a == b` and WHNF/infer cache hits.
+    public var totalExprCount: Int { exprs.count + scratchExprs.count }
+    public var totalLevelCount: Int { levels.count + scratchLevels.count }
+
+    /// Freezes the base arena and drops parse-time hash tables so parallel workers share `exprs` / `levels`
+    /// with zero Copy-on-Write duplication while routing transient nodes into tiny per-worker scratch arrays.
     public mutating func sealForChecking() {
         isSealed = true
         exprIndex.removeAll(keepingCapacity: false)
@@ -41,53 +69,71 @@ public struct LeanEnvironment: Sendable {
         scratchLevelIndex.removeAll(keepingCapacity: false)
     }
 
-    /// Appends a pre-deduplicated level directly during export parsing without touching hash tables.
+    /// Appends a pre-deduplicated level directly into the base arena during export parsing.
     public mutating func appendParsedLevel(_ level: LeanLevel, budget: inout Budget) throws(LeanError) -> Int {
         do {
-            try budget.checkNodes(levels.count + exprs.count + 1, operation: "LeanEnvironment.appendParsedLevel")
+            try budget.checkNodes(totalLevelCount + totalExprCount + 1, operation: "LeanEnvironment.appendParsedLevel")
         } catch { throw .limit(error) }
         let id = levels.count
         levels.append(level)
+        levelHasParam.append(computeLevelHasParam(level))
         return id
     }
 
-    /// Appends a pre-deduplicated expression directly during export parsing without touching hash tables.
+    /// Appends a pre-deduplicated expression directly into the base arena during export parsing.
     public mutating func appendParsedExpr(_ expr: LeanExpr, budget: inout Budget) throws(LeanError) -> Int {
         do {
-            try budget.checkNodes(levels.count + exprs.count + 1, operation: "LeanEnvironment.appendParsedExpr")
+            try budget.checkNodes(totalLevelCount + totalExprCount + 1, operation: "LeanEnvironment.appendParsedExpr")
         } catch { throw .limit(error) }
         let id = exprs.count
         exprs.append(expr)
+        exprMeta.append(computeExprMeta(expr))
         return id
     }
 
     public mutating func internLevel(_ level: LeanLevel, budget: inout Budget) throws(LeanError) -> Int {
         if isSealed {
             if let existing = scratchLevelIndex[level] { return existing }
-        } else if let existing = levelIndex[level] {
-            return existing
+            do {
+                try budget.checkNodes(totalLevelCount + totalExprCount + 1, operation: "LeanEnvironment.internLevel")
+            } catch { throw .limit(error) }
+            let id = levels.count + scratchLevels.count
+            scratchLevels.append(level)
+            scratchLevelHasParam.append(computeLevelHasParam(level))
+            scratchLevelIndex[level] = id
+            return id
         }
-        do { try budget.checkNodes(levels.count + exprs.count + 1, operation: "LeanEnvironment.internLevel") } catch {
-            throw .limit(error)
-        }
+        if let existing = levelIndex[level] { return existing }
+        do {
+            try budget.checkNodes(totalLevelCount + totalExprCount + 1, operation: "LeanEnvironment.internLevel")
+        } catch { throw .limit(error) }
         let id = levels.count
         levels.append(level)
-        if isSealed { scratchLevelIndex[level] = id } else { levelIndex[level] = id }
+        levelHasParam.append(computeLevelHasParam(level))
+        levelIndex[level] = id
         return id
     }
 
     public mutating func internExpr(_ expr: LeanExpr, budget: inout Budget) throws(LeanError) -> Int {
         if isSealed {
             if let existing = scratchExprIndex[expr] { return existing }
-        } else if let existing = exprIndex[expr] {
-            return existing
+            do {
+                try budget.checkNodes(totalLevelCount + totalExprCount + 1, operation: "LeanEnvironment.internExpr")
+            } catch { throw .limit(error) }
+            let id = exprs.count + scratchExprs.count
+            scratchExprs.append(expr)
+            scratchExprMeta.append(computeExprMeta(expr))
+            scratchExprIndex[expr] = id
+            return id
         }
-        do { try budget.checkNodes(levels.count + exprs.count + 1, operation: "LeanEnvironment.internExpr") } catch {
-            throw .limit(error)
-        }
+        if let existing = exprIndex[expr] { return existing }
+        do {
+            try budget.checkNodes(totalLevelCount + totalExprCount + 1, operation: "LeanEnvironment.internExpr")
+        } catch { throw .limit(error) }
         let id = exprs.count
         exprs.append(expr)
-        if isSealed { scratchExprIndex[expr] = id } else { exprIndex[expr] = id }
+        exprMeta.append(computeExprMeta(expr))
+        exprIndex[expr] = id
         return id
     }
 
@@ -95,143 +141,94 @@ public struct LeanEnvironment: Sendable {
     public struct ScratchCheckpoint: Sendable {
         let exprCount: Int
         let levelCount: Int
+        let scratchExprCount: Int
+        let scratchLevelCount: Int
     }
 
     public func scratchCheckpoint() -> ScratchCheckpoint {
-        ScratchCheckpoint(exprCount: exprs.count, levelCount: levels.count)
+        ScratchCheckpoint(
+            exprCount: exprs.count,
+            levelCount: levels.count,
+            scratchExprCount: scratchExprs.count,
+            scratchLevelCount: scratchLevels.count
+        )
     }
 
     /// Reclaims transient scratch expressions/levels created after `checkpoint`, keeping peak RAM flat.
     public mutating func restoreScratch(_ checkpoint: ScratchCheckpoint) {
-        if exprs.count > checkpoint.exprCount {
-            if isSealed {
+        if isSealed {
+            if scratchExprs.count > checkpoint.scratchExprCount {
                 scratchExprIndex.removeAll(keepingCapacity: true)
-            } else {
-                for idx in checkpoint.exprCount ..< exprs.count {
-                    exprIndex.removeValue(forKey: exprs[idx])
+                if checkpoint.scratchExprCount == 0 {
+                    scratchExprs.removeAll(keepingCapacity: true)
+                    scratchExprMeta.removeAll(keepingCapacity: true)
+                } else {
+                    scratchExprs.removeSubrange(checkpoint.scratchExprCount...)
+                    scratchExprMeta.removeSubrange(checkpoint.scratchExprCount...)
                 }
             }
+            if scratchLevels.count > checkpoint.scratchLevelCount {
+                scratchLevelIndex.removeAll(keepingCapacity: true)
+                if checkpoint.scratchLevelCount == 0 {
+                    scratchLevels.removeAll(keepingCapacity: true)
+                    scratchLevelHasParam.removeAll(keepingCapacity: true)
+                } else {
+                    scratchLevels.removeSubrange(checkpoint.scratchLevelCount...)
+                    scratchLevelHasParam.removeSubrange(checkpoint.scratchLevelCount...)
+                }
+            }
+            return
+        }
+        if exprs.count > checkpoint.exprCount {
+            for idx in checkpoint.exprCount ..< exprs.count { exprIndex.removeValue(forKey: exprs[idx]) }
             exprs.removeSubrange(checkpoint.exprCount...)
+            exprMeta.removeSubrange(checkpoint.exprCount...)
         }
         if levels.count > checkpoint.levelCount {
-            if isSealed {
-                scratchLevelIndex.removeAll(keepingCapacity: true)
-            } else {
-                for idx in checkpoint.levelCount ..< levels.count {
-                    levelIndex.removeValue(forKey: levels[idx])
-                }
-            }
+            for idx in checkpoint.levelCount ..< levels.count { levelIndex.removeValue(forKey: levels[idx]) }
             levels.removeSubrange(checkpoint.levelCount...)
+            levelHasParam.removeSubrange(checkpoint.levelCount...)
         }
     }
 
     public mutating func freshFVar(name: String, type: Int, budget: inout Budget) throws(LeanError) -> Int {
         nextFVarID += 1
+        let fvarExpr: LeanExpr = .fvar(id: nextFVarID, name: name, type: type)
+        let fvarMeta = Self.hasFVarBit | (meta(type) & Self.hasLevelParamBit)
+        if isSealed {
+            let id = exprs.count + scratchExprs.count
+            scratchExprs.append(fvarExpr)
+            scratchExprMeta.append(fvarMeta)
+            return id
+        }
         let id = exprs.count
-        exprs.append(.fvar(id: nextFVarID, name: name, type: type))
+        exprs.append(fvarExpr)
+        exprMeta.append(fvarMeta)
         return id
     }
 
     public mutating func add(_ declaration: LeanDeclaration, allowDuplicate: Bool = false) throws(LeanError) {
-        if declarations[declaration.name] != nil {
+        let key = declaration.name
+        if let existing = declarations.updateValue(declaration, forKey: key) {
+            declarations[key] = existing
             if allowDuplicate { return }
-            throw .duplicateDeclaration(declaration.name)
+            throw .duplicateDeclaration(key)
         }
-        declarations[declaration.name] = declaration
-        declarationOrder.append(declaration.name)
+        if case .axiom = declaration { axiomCount += 1 }
+        declarationOrder.append(key)
     }
 
     public func level(_ id: Int) throws(LeanError) -> LeanLevel {
-        guard id >= 0, id < levels.count else { throw .invalidIndex(kind: "level", index: id) }
-        return levels[id]
+        if id >= 0 && id < levels.count { return levels[id] }
+        let sIdx = id - levels.count
+        if sIdx >= 0 && sIdx < scratchLevels.count { return scratchLevels[sIdx] }
+        throw .invalidIndex(kind: "level", index: id)
     }
 
     public func expr(_ id: Int) throws(LeanError) -> LeanExpr {
-        guard id >= 0, id < exprs.count else { throw .invalidIndex(kind: "expr", index: id) }
-        return exprs[id]
-    }
-
-    /// Iteratively computes every axiom transitively referenced by `declarationName`, reusing
-    /// already-computed sets from `cache` so checking a deep declaration chain is `O(N)` instead of `O(N²)`.
-    public func collectAxioms(
-        of declarationName: String,
-        cache: inout [String: [String]],
-        budget: inout Budget
-    ) throws(LeanError) -> [String] {
-        if let cached = cache[declarationName] { return cached }
-        guard declarations[declarationName] != nil else { throw .unknownConstant(declarationName) }
-        var visitedDecls: Set<String> = []
-        var visitedExprs: Set<Int> = []
-        var declStack = [declarationName]
-        var exprStack: [Int] = []
-        var axioms: Set<String> = []
-
-        while !declStack.isEmpty || !exprStack.isEmpty {
-            do { try budget.consumeSteps(operation: "LeanEnvironment.collectAxioms") } catch { throw .limit(error) }
-            if let exprID = exprStack.popLast() {
-                if !visitedExprs.insert(exprID).inserted { continue }
-                try collectExprDeps(
-                    exprID,
-                    cache: cache,
-                    visitedDecls: visitedDecls,
-                    declStack: &declStack,
-                    exprStack: &exprStack,
-                    axioms: &axioms
-                )
-            } else if let name = declStack.popLast() {
-                if let known = cache[name] {
-                    axioms.formUnion(known)
-                    continue
-                }
-                if !visitedDecls.insert(name).inserted { continue }
-                guard let decl = declarations[name] else { throw .unknownConstant(name) }
-                if case .axiom(let axName, _, _) = decl { axioms.insert(axName) }
-                exprStack.append(decl.type)
-                if let value = decl.value { exprStack.append(value) }
-            }
-        }
-        let sorted = axioms.sorted()
-        cache[declarationName] = sorted
-        return sorted
-    }
-
-    private func collectExprDeps(
-        _ exprID: Int,
-        cache: [String: [String]],
-        visitedDecls: Set<String>,
-        declStack: inout [String],
-        exprStack: inout [Int],
-        axioms: inout Set<String>
-    ) throws(LeanError) {
-        switch try expr(exprID) {
-            case .const(let name, _):
-                if let known = cache[name] {
-                    axioms.formUnion(known)
-                } else if !visitedDecls.contains(name) {
-                    declStack.append(name)
-                }
-            case .app(let fn, let arg):
-                exprStack.append(fn)
-                exprStack.append(arg)
-            case .lam(_, let domain, let body, _), .forallE(_, let domain, let body, _):
-                exprStack.append(domain)
-                exprStack.append(body)
-            case .letE(_, let type, let value, let body):
-                exprStack.append(type)
-                exprStack.append(value)
-                exprStack.append(body)
-            case .proj(_, _, let structExpr):
-                exprStack.append(structExpr)
-            case .fvar(_, _, let type):
-                exprStack.append(type)
-            case .bvar, .sort, .litNat, .litStr:
-                break
-        }
-    }
-
-    /// Iteratively computes every axiom transitively referenced by `declarationName`.
-    public func collectAxioms(of declarationName: String, budget: inout Budget) throws(LeanError) -> [String] {
-        var emptyCache: [String: [String]] = [:]
-        return try collectAxioms(of: declarationName, cache: &emptyCache, budget: &budget)
+        if id >= 0 && id < exprs.count { return exprs[id] }
+        let sIdx = id - exprs.count
+        if sIdx >= 0 && sIdx < scratchExprs.count { return scratchExprs[sIdx] }
+        throw .invalidIndex(kind: "expr", index: id)
     }
 }
