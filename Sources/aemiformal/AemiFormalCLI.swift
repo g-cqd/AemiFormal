@@ -38,66 +38,104 @@ struct AemiFormalCLI {
         }
     }
 
-    private static func runTLC(args: [String]) async {
+    private struct TLCOptions {
         var positional: [String] = []
         var workers = 1
         var maxStates = 250_000
         var noDeadlock = false
         var jsonOutput = false
+        var simulate = false
+        var traces = 200
+        var depth = 100
+        var seed: UInt64 = 0x5EED_A3F1
+    }
+
+    private static func parseTLCOptions(_ args: [String]) -> TLCOptions {
+        var opts = TLCOptions()
         var idx = 0
         while idx < args.count {
             switch args[idx] {
                 case "--workers":
-                    guard idx + 1 < args.count, let n = Int(args[idx + 1]), n >= 1 else {
-                        fail("invalid --workers", code: 64)
-                    }
-                    workers = n
+                    opts.workers = parsePositiveInt(args, at: idx + 1, flag: "--workers")
                     idx += 2
                 case "--max-states":
-                    guard idx + 1 < args.count, let n = Int(args[idx + 1]), n >= 1 else {
-                        fail("invalid --max-states", code: 64)
-                    }
-                    maxStates = n
+                    opts.maxStates = parsePositiveInt(args, at: idx + 1, flag: "--max-states")
                     idx += 2
+                case "--traces":
+                    opts.traces = parsePositiveInt(args, at: idx + 1, flag: "--traces")
+                    idx += 2
+                case "--depth":
+                    opts.depth = parsePositiveInt(args, at: idx + 1, flag: "--depth")
+                    idx += 2
+                case "--seed":
+                    guard idx + 1 < args.count, let s = UInt64(args[idx + 1]) else {
+                        fail("invalid --seed", code: 64)
+                    }
+                    opts.seed = s
+                    idx += 2
+                case "--simulate":
+                    opts.simulate = true
+                    idx += 1
                 case "--no-deadlock", "-deadlock":
-                    noDeadlock = true
+                    opts.noDeadlock = true
                     idx += 1
                 case "--json":
-                    jsonOutput = true
+                    opts.jsonOutput = true
                     idx += 1
                 default:
-                    positional.append(args[idx])
+                    opts.positional.append(args[idx])
                     idx += 1
             }
         }
-        guard positional.count == 2 else {
+        return opts
+    }
+
+    private static func parsePositiveInt(_ args: [String], at index: Int, flag: String) -> Int {
+        guard index < args.count, let n = Int(args[index]), n >= 1 else {
+            fail("invalid \(flag)", code: 64)
+        }
+        return n
+    }
+
+    private static func runTLC(args: [String]) async {
+        let opts = parseTLCOptions(args)
+        guard opts.positional.count == 2 else {
             fail(
-                "usage: aemiformal tlc <spec.tla> <spec.cfg> [--workers N] [--max-states N] [--no-deadlock] [--json]",
+                "usage: aemiformal tlc <spec.tla> <spec.cfg> [--workers N] [--max-states N] [--simulate [--traces N] [--depth N] [--seed N]] [--no-deadlock] [--json]",
                 code: 64
             )
         }
-        guard let specText = try? String(contentsOfFile: positional[0], encoding: .utf8),
-            let cfgText = try? String(contentsOfFile: positional[1], encoding: .utf8)
+        guard let specText = try? String(contentsOfFile: opts.positional[0], encoding: .utf8),
+            let cfgText = try? String(contentsOfFile: opts.positional[1], encoding: .utf8)
         else { fail("cannot read TLA+ spec or config file", code: 66) }
 
         do {
-            var budget = Budget(maxSteps: 20_000_000, maxStates: maxStates)
+            var budget = Budget(maxSteps: 20_000_000, maxStates: opts.maxStates)
             let module = try TLAParser.parse(specText, budget: &budget)
             var config = try TLAConfig.parse(cfgText, budget: &budget)
-            if noDeadlock { config.checkDeadlock = false }
+            if opts.noDeadlock { config.checkDeadlock = false }
             let result: TLCResult =
-                if workers > 1 {
+                if opts.simulate {
+                    try TLCChecker.simulate(
+                        module: module,
+                        config: config,
+                        traces: opts.traces,
+                        maxDepth: opts.depth,
+                        seed: opts.seed,
+                        budget: &budget
+                    )
+                } else if opts.workers > 1 {
                     try await TLCChecker.checkParallel(
                         module: module,
                         config: config,
-                        workers: workers,
+                        workers: opts.workers,
                         budget: &budget
                     )
                 } else {
                     try TLCChecker.check(module: module, config: config, budget: &budget)
                 }
             var finalResult = result
-            if result.verdict == .ok {
+            if !opts.simulate && result.verdict == .ok {
                 for prop in config.properties {
                     let live = try TLCChecker.checkEventually(
                         module: module,
@@ -111,7 +149,7 @@ struct AemiFormalCLI {
                     }
                 }
             }
-            emitTLCResult(finalResult, json: jsonOutput)
+            emitTLCResult(finalResult, json: opts.jsonOutput)
             exit(finalResult.verdict == .ok ? 0 : 1)
         } catch {
             fail("\(error)", code: 1)

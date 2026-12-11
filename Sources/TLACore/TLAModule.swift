@@ -16,8 +16,8 @@ public struct TLAModule: Hashable, Sendable {
     public let name: String
     public let variables: [String]
     public let constants: [String]
-    public let definitions: [String: Definition]
-    public let exprs: [TLAExpr]
+    public var definitions: [String: Definition]
+    public var exprs: [TLAExpr]
 
     public init(
         name: String,

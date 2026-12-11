@@ -440,4 +440,93 @@ struct LeanExtensionsTests {
         #expect(try checker.isDefEq(fs, reconstructed))
         #expect(try checker.isDefEq(reconstructed, fs))
     }
+
+    @Test("recursor shape check rejects forged recursor whose major premise inhabits the wrong inductive")
+    func forgedRecursorMajorPremiseRejected() throws {
+        var budget = Budget(maxSteps: 50_000)
+        var env = LeanEnvironment()
+        let type0 = try env.internExpr(.sort(level: try env.internLevel(.succ(0), budget: &budget)), budget: &budget)
+        try env.add(.axiom(name: "Other", levelParams: [], type: type0))
+        let other = try env.internExpr(.const(name: "Other", levels: []), budget: &budget)
+        try env.add(
+            .inductive(
+                .init(
+                    name: "MyUnit",
+                    levelParams: [],
+                    type: type0,
+                    numParams: 0,
+                    numIndices: 0,
+                    constructors: ["MyUnit.mk"]
+                )
+            )
+        )
+        let myUnit = try env.internExpr(.const(name: "MyUnit", levels: []), budget: &budget)
+        try env.add(
+            .constructor(
+                .init(
+                    name: "MyUnit.mk",
+                    inductiveName: "MyUnit",
+                    levelParams: [],
+                    type: myUnit,
+                    numParams: 0,
+                    numFields: 0,
+                    ctorIndex: 0
+                )
+            )
+        )
+        // Forged MyUnit.rec whose major premise is `Other` instead of `MyUnit`.
+        let motiveType = try env.internExpr(
+            .forallE(name: "t", domain: myUnit, body: type0, info: .default),
+            budget: &budget
+        )
+        let bvar0 = try env.internExpr(.bvar(0), budget: &budget)
+        let bvar2 = try env.internExpr(.bvar(2), budget: &budget)
+        let motiveApp = try env.internExpr(.app(fn: bvar2, arg: bvar0), budget: &budget)
+        let majorBinder = try env.internExpr(
+            .forallE(name: "t", domain: other, body: motiveApp, info: .default),
+            budget: &budget
+        )
+        let mkConst = try env.internExpr(.const(name: "MyUnit.mk", levels: []), budget: &budget)
+        let minorDom = try env.internExpr(.app(fn: bvar0, arg: mkConst), budget: &budget)
+        let minorBinder = try env.internExpr(
+            .forallE(name: "h", domain: minorDom, body: majorBinder, info: .default),
+            budget: &budget
+        )
+        let recType = try env.internExpr(
+            .forallE(name: "motive", domain: motiveType, body: minorBinder, info: .default),
+            budget: &budget
+        )
+        let ruleRHS = try env.internExpr(
+            .lam(
+                name: "motive",
+                domain: motiveType,
+                body: try env.internExpr(
+                    .lam(name: "h", domain: minorDom, body: bvar0, info: .default),
+                    budget: &budget
+                ),
+                info: .default
+            ),
+            budget: &budget
+        )
+        try env.add(
+            .recursor(
+                .init(
+                    name: "MyUnit.rec",
+                    inductiveName: "MyUnit",
+                    levelParams: [],
+                    type: recType,
+                    numParams: 0,
+                    numMotives: 1,
+                    numMinors: 1,
+                    numIndices: 0,
+                    isK: false,
+                    rules: ["MyUnit.mk": ruleRHS]
+                )
+            )
+        )
+        var checker = LeanChecker(env: env, budget: budget)
+        #expect(throws: LeanError.self) {
+            try checker.checkAll()
+        }
+    }
 }
