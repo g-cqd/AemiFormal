@@ -3,13 +3,13 @@ internal import FormalSupport
 
 extension LeanExportParser {
     static func parseNDJSONDecl(
-        key: String,
+        kind: NDJSONPayloadKind,
         value: JSON,
         line: Int,
         state: inout ParseState
     ) throws(LeanError) {
-        switch key {
-            case "axiom":
+        switch kind {
+            case .axiom:
                 for obj in try declEntries(value, line: line) {
                     guard let nameIdx = obj["name"].int, let name = state.name(nameIdx),
                         let type = obj["type"].int.flatMap({ state.expr($0) })
@@ -17,13 +17,13 @@ extension LeanExportParser {
                     let params = try parseNDJSONNames(obj["levelParams"], line: line, state: state)
                     try state.env.add(.axiom(name: name, levelParams: params, type: type))
                 }
-            case "def":
+            case .def:
                 try parseValueDeclNode(value, kind: .def, line: line, state: &state)
-            case "opaque":
+            case .opaque:
                 try parseValueDeclNode(value, kind: .opaque, line: line, state: &state)
-            case "thm":
+            case .thm:
                 try parseValueDeclNode(value, kind: .thm, line: line, state: &state)
-            case "quot":
+            case .quot:
                 for obj in try declEntries(value, line: line) {
                     guard let nameIdx = obj["name"].int, let name = state.name(nameIdx),
                         let type = obj["type"].int.flatMap({ state.expr($0) })
@@ -31,11 +31,11 @@ extension LeanExportParser {
                     let params = try parseNDJSONNames(obj["levelParams"], line: line, state: state)
                     try state.env.add(.quotient(name: name, levelParams: params, type: type))
                 }
-            case "inductive":
+            case .inductive:
                 guard value.isObject else { throw .parseError(line: line, message: "malformed NDJSON inductive") }
                 try parseNDJSONInductive(value, line: line, state: &state)
             default:
-                throw .parseError(line: line, message: "unknown NDJSON declaration record `\(key)`")
+                throw .parseError(line: line, message: "unknown NDJSON declaration record")
         }
     }
 
@@ -52,13 +52,15 @@ extension LeanExportParser {
             var typeIdx = -1
             var valueIdx = -1
             var paramsNode: JSON?
-            obj.forEachMember { k, v in
-                switch k {
-                    case "name": nameIdx = v.int ?? -1
-                    case "type": typeIdx = v.int ?? -1
-                    case "value": valueIdx = v.int ?? -1
-                    case "levelParams": paramsNode = v
-                    default: break
+            obj.forEachMemberUTF8 { k, v in
+                if keyEquals(k, "name") {
+                    nameIdx = v.int ?? -1
+                } else if keyEquals(k, "type") {
+                    typeIdx = v.int ?? -1
+                } else if keyEquals(k, "value") {
+                    valueIdx = v.int ?? -1
+                } else if keyEquals(k, "levelParams") {
+                    paramsNode = v
                 }
             }
             guard let name = state.name(nameIdx), let type = state.expr(typeIdx), let value = state.expr(valueIdx)
