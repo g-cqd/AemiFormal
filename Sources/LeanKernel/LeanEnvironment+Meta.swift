@@ -26,6 +26,20 @@ extension LeanEnvironment {
         }
     }
 
+    /// Shifts a binder body's saturated 16-bit `looseBVarRange` down by 1 when closing a binder.
+    ///
+    /// @fc:proof realizes smt2:shiftLooseBVarRange
+    /// @fc:spec requires: range <= 65535
+    /// @fc:spec ensures: result <= 65535
+    /// @fc:spec ensures: implies(range == 0, result == 0)
+    /// @fc:spec ensures: implies(range == 65535, result == 65535)
+    /// @fc:spec ensures: implies(range > 0 && range < 65535, result == range - 1)
+    static func shiftLooseBVarRange(_ range: UInt32) -> UInt32 {
+        if range == 0 { return 0 }
+        if range == 65535 { return 65535 }
+        return range - 1
+    }
+
     func computeExprMeta(_ expr: LeanExpr) -> UInt32 {
         switch expr {
             case .bvar(let idx):
@@ -44,15 +58,13 @@ extension LeanEnvironment {
             case .lam(_, let dom, let body, _), .forallE(_, let dom, let body, _):
                 let md = meta(dom)
                 let mb = meta(body)
-                let bodyLBR = mb & Self.looseBVarMask
-                let shifted = bodyLBR == 0 ? 0 : (bodyLBR == Self.looseBVarMask ? Self.looseBVarMask : bodyLBR - 1)
+                let shifted = Self.shiftLooseBVarRange(mb & Self.looseBVarMask)
                 return max(md & Self.looseBVarMask, shifted) | ((md | mb) & ~Self.looseBVarMask)
             case .letE(_, let ty, let val, let body):
                 let mt = meta(ty)
                 let mv = meta(val)
                 let mb = meta(body)
-                let bodyLBR = mb & Self.looseBVarMask
-                let shifted = bodyLBR == 0 ? 0 : (bodyLBR == Self.looseBVarMask ? Self.looseBVarMask : bodyLBR - 1)
+                let shifted = Self.shiftLooseBVarRange(mb & Self.looseBVarMask)
                 let lbr = max(max(mt & Self.looseBVarMask, mv & Self.looseBVarMask), shifted)
                 return lbr | ((mt | mv | mb) & ~Self.looseBVarMask)
             case .proj(_, _, let s):

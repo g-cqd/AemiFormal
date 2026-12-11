@@ -16,10 +16,14 @@ public struct BigNat: Hashable, Comparable, Sendable, ExpressibleByIntegerLitera
         self.init(value)
     }
 
-    private init(limbs: [UInt64]) {
-        var trimmed = limbs
+    init(rawLimbs: [UInt64]) {
+        var trimmed = rawLimbs
         while trimmed.last == 0 { trimmed.removeLast() }
         self.limbs = trimmed
+    }
+
+    private init(limbs: [UInt64]) {
+        self.init(rawLimbs: limbs)
     }
 
     /// Parses a non-empty ASCII decimal string (e.g. `"18446744073709551616"`).

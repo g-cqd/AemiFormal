@@ -34,6 +34,7 @@ public struct LeanChecker: Sendable {
     public var budget: Budget
     var currentDeclName: String = ""
     var whnfCache: [Int: Int] = [:]
+    var whnfCoreCache: [Int: Int] = [:]
     var inferCache: [Int: Int] = [:]
     var equivParent: [Int: Int] = [:]
 

@@ -4,6 +4,7 @@ extension LeanChecker {
     /// Clears per-declaration WHNF, type-inference, and union-find caches when reclaiming scratch nodes.
     mutating func clearCaches() {
         whnfCache.removeAll(keepingCapacity: true)
+        whnfCoreCache.removeAll(keepingCapacity: true)
         inferCache.removeAll(keepingCapacity: true)
         equivParent.removeAll(keepingCapacity: true)
     }

@@ -52,6 +52,7 @@ extension LeanExportParser {
             var typeIdx = -1
             var valueIdx = -1
             var paramsNode: JSON?
+            var hintsNode: JSON?
             obj.forEachMemberUTF8 { k, v in
                 if keyEquals(k, "name") {
                     nameIdx = v.int ?? -1
@@ -61,6 +62,8 @@ extension LeanExportParser {
                     valueIdx = v.int ?? -1
                 } else if keyEquals(k, "levelParams") {
                     paramsNode = v
+                } else if keyEquals(k, "hints") {
+                    hintsNode = v
                 }
             }
             guard let name = state.name(nameIdx), let type = state.expr(typeIdx), let value = state.expr(valueIdx)
@@ -68,11 +71,20 @@ extension LeanExportParser {
             let params: [String] =
                 if let paramsNode { try parseNDJSONNames(paramsNode, line: line, state: state) } else { [] }
             switch kind {
-                case .def: try state.env.add(.definition(name: name, levelParams: params, type: type, value: value))
+                case .def:
+                    try state.env.add(.definition(name: name, levelParams: params, type: type, value: value))
+                    if let hintsNode { state.env.definitionHeights[name] = parseNDJSONHints(hintsNode) }
                 case .opaque: try state.env.add(.opaque(name: name, levelParams: params, type: type, value: value))
                 case .thm: try state.env.add(.theorem(name: name, levelParams: params, type: type, value: value))
             }
         }
+    }
+
+    private static func parseNDJSONHints(_ node: JSON) -> Int32 {
+        if node.utf8Equals("opaque") { return 0 }
+        if node.utf8Equals("abbrev") { return Int32.max }
+        if node.isObject, let reg = node["regular"].int { return Int32(clamping: max(1, reg)) }
+        return 1
     }
 
     private static func parseNDJSONInductive(

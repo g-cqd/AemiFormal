@@ -1,10 +1,15 @@
 internal import FormalSupport
 
 extension LeanChecker {
-    /// Returns `true` for binary `Nat` kernel primitives supported in `O(1)` by `whnf`.
+    /// Returns `true` for all 14 binary `Nat` kernel primitives supported in Lean 4.21 `reduce_nat`.
     static func isBinaryNatOp(_ name: String) -> Bool {
-        name == "Nat.add" || name == "Nat.sub" || name == "Nat.mul" || name == "Nat.div" || name == "Nat.mod"
-            || name == "Nat.beq" || name == "Nat.ble"
+        switch name {
+            case "Nat.add", "Nat.sub", "Nat.mul", "Nat.pow", "Nat.gcd", "Nat.div", "Nat.mod",
+                "Nat.beq", "Nat.ble", "Nat.land", "Nat.lor", "Nat.xor", "Nat.shiftLeft", "Nat.shiftRight":
+                return true
+            default:
+                return false
+        }
     }
 
     /// Evaluates a binary `Nat` kernel primitive on already-reduced `BigNat` operands (strictly non-recursive).
@@ -16,6 +21,11 @@ extension LeanChecker {
                 return try env.internExpr(.litNat(a.sub(b)), budget: &budget)
             case "Nat.mul":
                 return try env.internExpr(.litNat(a.mul(b)), budget: &budget)
+            case "Nat.pow":
+                guard let res = a.pow(b) else { return nil }
+                return try env.internExpr(.litNat(res), budget: &budget)
+            case "Nat.gcd":
+                return try env.internExpr(.litNat(a.gcd(b)), budget: &budget)
             case "Nat.div":
                 return try env.internExpr(.litNat(a.divMod(b).quotient), budget: &budget)
             case "Nat.mod":
@@ -24,6 +34,17 @@ extension LeanChecker {
                 return try boolConst(a == b)
             case "Nat.ble":
                 return try boolConst(a <= b)
+            case "Nat.land":
+                return try env.internExpr(.litNat(a.land(b)), budget: &budget)
+            case "Nat.lor":
+                return try env.internExpr(.litNat(a.lor(b)), budget: &budget)
+            case "Nat.xor":
+                return try env.internExpr(.litNat(a.xor(b)), budget: &budget)
+            case "Nat.shiftLeft":
+                guard let res = a.shiftLeft(b) else { return nil }
+                return try env.internExpr(.litNat(res), budget: &budget)
+            case "Nat.shiftRight":
+                return try env.internExpr(.litNat(a.shiftRight(b)), budget: &budget)
             default:
                 return nil
         }
@@ -75,143 +96,6 @@ extension LeanChecker {
             return nil
         }
         return try env.internExpr(.app(fn: forwardArgs[3], arg: mkArgs[2]), budget: &budget)
-    }
-
-    /// Non-recursive K-recursor reduction (`k: true`, e.g. `Eq.rec`) on direct syntactic proof terms
-    /// whose major premise has a directly known type with matching parameter/index arguments.
-    mutating func applyKRuleDirect(
-        _ rec: LeanDeclaration.RecursorInfo,
-        levels: [Int],
-        forwardArgs: [Int],
-        majorExpr: Int
-    ) throws(LeanError) -> Int? {
-        guard rec.isK, rec.rules.count == 1, let ruleRHS = rec.rules.values.first else { return nil }
-        guard case .fvar(_, _, let majorType) = try env.expr(majorExpr) else { return nil }
-        let (typeHead, typeArgs) = try collectAppSpine(majorType)
-        guard case .const(let headName, _) = try env.expr(typeHead),
-            headName == rec.inductiveName,
-            rec.numParams == 2, rec.numIndices == 1, typeArgs.count == 3,
-            typeArgs[1] == typeArgs[2]
-        else { return nil }
-
-        var result = try instantiateDecl(ruleRHS, params: rec.levelParams, levels: levels)
-        let prefixCount = rec.numParams + rec.numMotives + rec.numMinors
-        for arg in forwardArgs[0 ..< prefixCount] {
-            result = try env.internExpr(.app(fn: result, arg: arg), budget: &budget)
-        }
-        return result
-    }
-
-    mutating func applyRecursorRule(
-        _ rec: LeanDeclaration.RecursorInfo,
-        levels: [Int],
-        forwardArgs: [Int],
-        reducedMajor: Int
-    ) throws(LeanError) -> Int? {
-        if rec.isK,
-            let kReduced = try applyKRuleDirect(rec, levels: levels, forwardArgs: forwardArgs, majorExpr: reducedMajor)
-        {
-            return kReduced
-        }
-        let majorExpanded: Int
-        if case .litNat(let n) = try env.expr(reducedMajor) {
-            majorExpanded = try natLitToCtor(n)
-        } else {
-            majorExpanded = reducedMajor
-        }
-        let (ctorHead, ctorArgs) = try collectAppSpine(majorExpanded)
-        if case .const(let ctorName, _) = try env.expr(ctorHead),
-            case .constructor(let ctorInfo) = env.declarations[ctorName],
-            let ruleRHS = rec.rules[ctorName],
-            ctorArgs.count == ctorInfo.numParams + ctorInfo.numFields
-        {
-            var result = try instantiateDecl(ruleRHS, params: rec.levelParams, levels: levels)
-            let prefixCount = rec.numParams + rec.numMotives + rec.numMinors
-            for arg in forwardArgs[0 ..< prefixCount] {
-                result = try env.internExpr(.app(fn: result, arg: arg), budget: &budget)
-            }
-            for field in ctorArgs[ctorInfo.numParams...] {
-                result = try env.internExpr(.app(fn: result, arg: field), budget: &budget)
-            }
-            return result
-        }
-        return try applyStructEtaRecursor(rec, levels: levels, forwardArgs: forwardArgs, reducedMajor: majorExpanded)
-    }
-
-    /// Structure η-reduction for recursors (`to_ctor_when_structure`): expands an abstract major premise
-    /// of a non-Prop, single-constructor, non-indexed structure into projections `x.0 ... x.{k-1}`.
-    private mutating func applyStructEtaRecursor(
-        _ rec: LeanDeclaration.RecursorInfo,
-        levels: [Int],
-        forwardArgs: [Int],
-        reducedMajor: Int
-    ) throws(LeanError) -> Int? {
-        guard case .inductive(let indInfo) = env.declarations[rec.inductiveName],
-            indInfo.constructors.count == 1,
-            indInfo.numIndices == 0,
-            let ctorName = indInfo.constructors.first,
-            case .constructor(let ctorInfo) = env.declarations[ctorName],
-            let ruleRHS = rec.rules[ctorName]
-        else { return nil }
-
-        // Only expand non-Prop structures (preserves Prop projection soundness).
-        var typeCur = indInfo.type
-        while case .forallE(_, _, let body, _) = try env.expr(typeCur) { typeCur = body }
-        if case .sort(let lvl) = try env.expr(typeCur), try env.isLevelEquiv(lvl, 0, budget: &budget) {
-            return nil
-        }
-
-        // Guard against recursive single-constructor inductives (e.g. Acc) to guarantee termination.
-        if try exprMentionsConst(ctorInfo.type, name: indInfo.name, excludingReturnHead: true) {
-            return nil
-        }
-
-        var result = try instantiateDecl(ruleRHS, params: rec.levelParams, levels: levels)
-        let prefixCount = rec.numParams + rec.numMotives + rec.numMinors
-        for arg in forwardArgs[0 ..< prefixCount] {
-            result = try env.internExpr(.app(fn: result, arg: arg), budget: &budget)
-        }
-        for i in 0 ..< ctorInfo.numFields {
-            let fieldProj = try env.internExpr(
-                .proj(typeName: indInfo.name, index: i, structExpr: reducedMajor),
-                budget: &budget
-            )
-            result = try env.internExpr(.app(fn: result, arg: fieldProj), budget: &budget)
-        }
-        return result
-    }
-
-    private func exprMentionsConst(_ exprID: Int, name: String, excludingReturnHead: Bool) throws(LeanError) -> Bool {
-        var cur = exprID
-        var stack: [Int] = []
-        if excludingReturnHead {
-            while case .forallE(_, let dom, let body, _) = try env.expr(cur) {
-                stack.append(dom)
-                cur = body
-            }
-        } else {
-            stack.append(exprID)
-        }
-        var visited: Set<Int> = []
-        while let id = stack.popLast() {
-            if !visited.insert(id).inserted { continue }
-            switch try env.expr(id) {
-                case .const(let n, _): if n == name { return true }
-                case .app(let f, let a):
-                    stack.append(f)
-                    stack.append(a)
-                case .lam(_, let d, let b, _), .forallE(_, let d, let b, _):
-                    stack.append(d)
-                    stack.append(b)
-                case .letE(_, let t, let v, let b):
-                    stack.append(t)
-                    stack.append(v)
-                    stack.append(b)
-                case .proj(_, _, let s): stack.append(s)
-                case .bvar, .fvar, .sort, .litNat, .litStr: break
-            }
-        }
-        return false
     }
 
     private mutating func boolConst(_ value: Bool) throws(LeanError) -> Int {

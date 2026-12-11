@@ -1,7 +1,7 @@
 internal import FormalSupport
 
 extension LeanChecker {
-    private enum WhnfCont {
+    enum WhnfCont {
         case proj(typeName: String, fieldIndex: Int, savedArgs: [Int])
         case recursor(info: LeanDeclaration.RecursorInfo, levels: [Int], forwardArgs: [Int], majorIdx: Int)
         case quotLift(levels: [Int], forwardArgs: [Int])
@@ -11,16 +11,50 @@ extension LeanChecker {
     }
 
     /// Iteratively reduces `exprID` to weak head normal form: β, ζ, δ, structure projection, `Nat`/`Quot.lift`, and ι-reduction.
-    ///
-    /// Strictly non-recursive (uses an explicit continuation stack for projection targets, `Nat` operands, and recursors).
     public mutating func whnf(_ exprID: Int) throws(LeanError) -> Int {
         if let cached = whnfCache[exprID] { return cached }
-        let reduced = try whnfUncached(exprID)
+        let reduced = try whnfUncached(exprID, unfoldDefs: true)
         whnfCache[exprID] = reduced
         return reduced
     }
 
-    private mutating func whnfUncached(_ exprID: Int) throws(LeanError) -> Int {
+    /// Core WHNF (β, ζ, ι, proj, quot, nat) WITHOUT δ-unfolding definitions — used by lazy-delta `isDefEq`.
+    public mutating func whnfCore(_ exprID: Int) throws(LeanError) -> Int {
+        if let cached = whnfCoreCache[exprID] { return cached }
+        let reduced = try whnfUncached(exprID, unfoldDefs: false)
+        whnfCoreCache[exprID] = reduced
+        return reduced
+    }
+
+    /// Unfolds the head `.definition` of `exprID` by a single δ step, preserving any applied arguments.
+    mutating func unfoldDefinitionStep(_ exprID: Int) throws(LeanError) -> Int? {
+        let (head, args) = try collectAppSpine(exprID)
+        guard case .const(let name, let lvls) = try env.expr(head),
+            case .definition(_, let params, _, let value) = env.declarations[name],
+            params.count == lvls.count
+        else { return nil }
+        let unfoldedHead = try instantiateDecl(value, params: params, levels: lvls)
+        return try rebuildApp(head: unfoldedHead, reversedArgs: Array(args.reversed()))
+    }
+
+    struct DeltaHeadInfo {
+        let name: String
+        let levels: [Int]
+        let args: [Int]
+        let height: Int32
+    }
+
+    /// Returns the head `.definition`'s reducibility height if `exprID` is δ-unfoldable (`nil` otherwise).
+    func deltaHeadInfo(_ exprID: Int) throws(LeanError) -> DeltaHeadInfo? {
+        let (head, args) = try collectAppSpine(exprID)
+        guard case .const(let name, let lvls) = try env.expr(head),
+            case .definition(_, let params, _, _) = env.declarations[name],
+            params.count == lvls.count
+        else { return nil }
+        return DeltaHeadInfo(name: name, levels: lvls, args: args, height: env.definitionHeights[name] ?? 1)
+    }
+
+    private mutating func whnfUncached(_ exprID: Int, unfoldDefs: Bool) throws(LeanError) -> Int {
         var current = exprID
         var args: [Int] = []
         var conts: [WhnfCont] = []
@@ -50,7 +84,14 @@ extension LeanChecker {
                     current = structExpr
                     continue
                 case .const(let name, let lvls):
-                    if try stepConstWhnf(name: name, levels: lvls, current: &current, args: &args, conts: &conts) {
+                    if try stepConstWhnf(
+                        name: name,
+                        levels: lvls,
+                        unfoldDefs: unfoldDefs,
+                        current: &current,
+                        args: &args,
+                        conts: &conts
+                    ) {
                         continue
                     }
                 case .bvar, .fvar, .sort, .forallE, .litNat, .litStr:
@@ -58,7 +99,9 @@ extension LeanChecker {
             }
 
             var headNormal = try rebuildApp(head: current, reversedArgs: args)
-            guard let next = try unwindWhnfConts(&conts, headNormal: &headNormal) else { return headNormal }
+            guard let next = try unwindWhnfConts(&conts, unfoldDefs: unfoldDefs, headNormal: &headNormal) else {
+                return headNormal
+            }
             current = next.current
             args = next.args
         }
@@ -67,6 +110,7 @@ extension LeanChecker {
     private mutating func stepConstWhnf(
         name: String,
         levels: [Int],
+        unfoldDefs: Bool,
         current: inout Int,
         args: inout [Int],
         conts: inout [WhnfCont]
@@ -92,7 +136,9 @@ extension LeanChecker {
             current = lhs
             return true
         }
-        if case .definition(_, let params, _, let value) = env.declarations[name], params.count == levels.count {
+        if unfoldDefs, case .definition(_, let params, _, let value) = env.declarations[name],
+            params.count == levels.count
+        {
             current = try instantiateDecl(value, params: params, levels: levels)
             return true
         }
@@ -109,75 +155,7 @@ extension LeanChecker {
         return false
     }
 
-    private mutating func unwindWhnfConts(
-        _ conts: inout [WhnfCont],
-        headNormal: inout Int
-    ) throws(LeanError) -> (current: Int, args: [Int])? {
-        while let cont = conts.popLast() {
-            switch cont {
-                case .proj(let typeName, let fieldIndex, let savedArgs):
-                    if let fieldVal = try extractProjectedField(fieldIndex: fieldIndex, fromReduced: headNormal) {
-                        return (fieldVal, savedArgs)
-                    }
-                    let stuckProj = try env.internExpr(
-                        .proj(typeName: typeName, index: fieldIndex, structExpr: headNormal),
-                        budget: &budget
-                    )
-                    headNormal = try rebuildApp(head: stuckProj, reversedArgs: savedArgs)
-                case .recursor(let info, let levels, let forwardArgs, let majorIdx):
-                    if let reduced = try applyRecursorRule(
-                        info,
-                        levels: levels,
-                        forwardArgs: forwardArgs,
-                        reducedMajor: headNormal
-                    ) {
-                        return (reduced, Array(forwardArgs[(majorIdx + 1)...].reversed()))
-                    }
-                    var rebuiltArgs = forwardArgs
-                    rebuiltArgs[majorIdx] = headNormal
-                    let headConst = try env.internExpr(.const(name: info.name, levels: levels), budget: &budget)
-                    headNormal = try rebuildApp(head: headConst, reversedArgs: Array(rebuiltArgs.reversed()))
-                case .quotLift(let levels, let forwardArgs):
-                    if let reduced = try reduceQuotLift(forwardArgs: forwardArgs, reducedMajor: headNormal) {
-                        return (reduced, Array(forwardArgs[6...].reversed()))
-                    }
-                    var rebuiltArgs = forwardArgs
-                    rebuiltArgs[5] = headNormal
-                    let headConst = try env.internExpr(.const(name: "Quot.lift", levels: levels), budget: &budget)
-                    headNormal = try rebuildApp(head: headConst, reversedArgs: Array(rebuiltArgs.reversed()))
-                case .natSucc(let savedArgs):
-                    if let n = try asNatLiteral(headNormal) {
-                        return (try env.internExpr(.litNat(n.succ()), budget: &budget), savedArgs)
-                    }
-                    let succConst = try env.internExpr(.const(name: "Nat.succ", levels: []), budget: &budget)
-                    headNormal = try rebuildApp(head: succConst, reversedArgs: savedArgs + [headNormal])
-                case .natBinLhs(let name, let rhs, let savedArgs):
-                    if let lhsVal = try asNatLiteral(headNormal) {
-                        conts.append(.natBinRhs(name: name, lhsRaw: headNormal, lhsVal: lhsVal, savedArgs: savedArgs))
-                        return (rhs, [])
-                    }
-                    if let unfolded = try unfoldNatDef(name: name, lhs: headNormal, rhs: rhs, savedArgs: savedArgs) {
-                        return unfolded
-                    }
-                    let opConst = try env.internExpr(.const(name: name, levels: []), budget: &budget)
-                    headNormal = try rebuildApp(head: opConst, reversedArgs: savedArgs + [rhs, headNormal])
-                case .natBinRhs(let name, let lhsRaw, let lhsVal, let savedArgs):
-                    if let rhsVal = try asNatLiteral(headNormal),
-                        let evaluated = try evalBinaryNatOp(name, lhs: lhsVal, rhs: rhsVal)
-                    {
-                        return (evaluated, savedArgs)
-                    }
-                    if let unfolded = try unfoldNatDef(name: name, lhs: lhsRaw, rhs: headNormal, savedArgs: savedArgs) {
-                        return unfolded
-                    }
-                    let opConst = try env.internExpr(.const(name: name, levels: []), budget: &budget)
-                    headNormal = try rebuildApp(head: opConst, reversedArgs: savedArgs + [headNormal, lhsRaw])
-            }
-        }
-        return nil
-    }
-
-    private mutating func unfoldNatDef(
+    mutating func unfoldNatDef(
         name: String,
         lhs: Int,
         rhs: Int,
@@ -214,8 +192,14 @@ extension LeanChecker {
         return (cur, Array(rev.reversed()))
     }
 
-    private func extractProjectedField(fieldIndex: Int, fromReduced reduced: Int) throws(LeanError) -> Int? {
-        let (head, applied) = try collectAppSpine(reduced)
+    mutating func extractProjectedField(fieldIndex: Int, fromReduced reduced: Int) throws(LeanError) -> Int? {
+        let targetExpr: Int
+        if case .litStr(let s) = try env.expr(reduced) {
+            targetExpr = try stringLitToCtor(s)
+        } else {
+            targetExpr = reduced
+        }
+        let (head, applied) = try collectAppSpine(targetExpr)
         guard case .const(let ctorName, _) = try env.expr(head),
             case .constructor(let info) = env.declarations[ctorName]
         else { return nil }
@@ -224,7 +208,7 @@ extension LeanChecker {
         return applied[target]
     }
 
-    private mutating func rebuildApp(head: Int, reversedArgs: [Int]) throws(LeanError) -> Int {
+    mutating func rebuildApp(head: Int, reversedArgs: [Int]) throws(LeanError) -> Int {
         var out = head
         for arg in reversedArgs.reversed() {
             out = try env.internExpr(.app(fn: out, arg: arg), budget: &budget)

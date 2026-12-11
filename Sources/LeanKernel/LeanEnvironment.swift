@@ -24,6 +24,8 @@ public struct LeanEnvironment: Sendable {
     public private(set) var axiomCount: Int
     /// Names of `unsafe` or `partial` declarations (skipped during safe replay, forbidden from safe declarations).
     public var unsafeDeclarations: Set<String>
+    /// Reducibility hint height per `.definition` (`0` = opaque, `1...` = regular(h), `Int32.max` = abbrev).
+    public var definitionHeights: [String: Int32]
     private var levelIndex: [LeanLevel: Int]
     private var exprIndex: [LeanExpr: Int]
     private var scratchLevels: [LeanLevel]
@@ -44,6 +46,7 @@ public struct LeanEnvironment: Sendable {
         self.declarationOrder = []
         self.axiomCount = 0
         self.unsafeDeclarations = []
+        self.definitionHeights = [:]
         self.levelIndex = [.zero: 0]
         self.exprIndex = [:]
         self.scratchLevels = []

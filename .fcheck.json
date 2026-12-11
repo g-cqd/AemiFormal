@@ -12,6 +12,9 @@
       "smt2:canConsumeSteps",
       "smt2:clampOffset",
       "smt2:controlTag",
+      "smt2:deltaUnfoldSide",
+      "smt2:isSafePowExponent",
+      "smt2:isValidOLeanOffset",
       "smt2:levelIMax",
       "smt2:levelMax",
       "smt2:levelSucc",
@@ -20,6 +23,9 @@
       "smt2:nextProbeSlot",
       "smt2:partitionChunkSize",
       "smt2:searchMidpoint",
+      "smt2:shiftBitOffset",
+      "smt2:shiftLooseBVarRange",
+      "smt2:shiftWordIndex",
       "smt2:slotIndex",
       "smt2:workerSliceEnd"
     ]

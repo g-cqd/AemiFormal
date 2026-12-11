@@ -10,6 +10,24 @@ extension LeanChecker {
         return true
     }
 
+    /// Zero-field single-constructor structure η-equality (`is_def_eq_unit_like`, e.g. `PUnit.ext : x = y := rfl`):
+    /// any two terms inhabiting a 0-field, 1-constructor, non-indexed structure are definitionally equal.
+    mutating func tryUnitLikeEta(_ a: Int, _ b: Int, worklist: inout [(Int, Int)]) throws(LeanError) -> Bool {
+        guard let typeA = try quickType(a), let typeB = try quickType(b) else { return false }
+        let redA = try whnf(typeA)
+        let (headA, _) = try collectAppSpine(redA)
+        guard case .const(let indName, _) = try env.expr(headA),
+            case .inductive(let indInfo) = env.declarations[indName],
+            indInfo.constructors.count == 1,
+            indInfo.numIndices == 0,
+            let ctorName = indInfo.constructors.first,
+            case .constructor(let ctorInfo) = env.declarations[ctorName],
+            ctorInfo.numFields == 0
+        else { return false }
+        worklist.append((typeA, typeB))
+        return true
+    }
+
     /// Structure η-conversion (`Ctor params f_0 ... f_{k-1} ≡ s` when `s` inhabits a single-constructor
     /// non-indexed structure and each `f_i ≡ s.i`), strictly acyclic without calling `inferType`.
     mutating func tryEtaStruct(
@@ -44,34 +62,60 @@ extension LeanChecker {
         return true
     }
 
-    /// Non-recursive, best-effort type lookup for `.fvar`, `.const`, `.app` spines, and `.proj` terms.
+    private struct ProjStep {
+        let typeName: String
+        let fieldIndex: Int
+        let structExpr: Int
+        let args: [Int]
+    }
+
+    /// Non-recursive, best-effort type lookup for `.fvar`, `.const`, `.app` spines, and nested `.proj` chains.
     mutating func quickType(_ id: Int) throws(LeanError) -> Int? {
-        let (head, args) = try collectAppSpine(id)
+        var projChain: [ProjStep] = []
+        var cur = id
+        var outerArgs: [Int] = []
+        while true {
+            let (head, args) = try collectAppSpine(cur)
+            if case .proj(let typeName, let fieldIdx, let structExpr) = try env.expr(head) {
+                projChain.append(ProjStep(typeName: typeName, fieldIndex: fieldIdx, structExpr: structExpr, args: args))
+                cur = structExpr
+                if projChain.count > 16 { return nil }
+                continue
+            }
+            outerArgs = args
+            cur = head
+            break
+        }
         var curType: Int
-        switch try env.expr(head) {
+        switch try env.expr(cur) {
             case .fvar(_, _, let type):
                 curType = type
             case .const(let name, let lvls):
                 guard let decl = env.declarations[name], decl.levelParams.count == lvls.count else { return nil }
                 curType = try instantiateDecl(decl.type, params: decl.levelParams, levels: lvls)
-            case .proj(let typeName, let fieldIdx, let structExpr):
-                guard let sType = try quickAtomType(structExpr) else { return nil }
-                guard
-                    let resolved = try? resolveProjField(
-                        typeName: typeName,
-                        fieldIndex: fieldIdx,
-                        structExpr: structExpr,
-                        structType: sType
-                    )
-                else { return nil }
-                curType = resolved.fieldDomain
             default:
                 return nil
         }
-        for arg in args {
+        for arg in outerArgs {
             let reduced = try whnf(curType)
             guard case .forallE(_, _, let body, _) = try env.expr(reduced) else { return nil }
             curType = try env.instantiate(body, with: arg, budget: &budget)
+        }
+        for step in projChain.reversed() {
+            guard
+                let resolved = try? resolveProjField(
+                    typeName: step.typeName,
+                    fieldIndex: step.fieldIndex,
+                    structExpr: step.structExpr,
+                    structType: curType
+                )
+            else { return nil }
+            curType = resolved.fieldDomain
+            for arg in step.args {
+                let reduced = try whnf(curType)
+                guard case .forallE(_, _, let body, _) = try env.expr(reduced) else { return nil }
+                curType = try env.instantiate(body, with: arg, budget: &budget)
+            }
         }
         return curType
     }

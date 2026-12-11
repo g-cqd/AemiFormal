@@ -69,13 +69,49 @@
       "statementFingerprint" : "be7b9f8f823ce6961fbf875af4b8106a533cb01d6b42ee86ff47470a276dda21"
     },
     {
+      "codeFingerprint" : "1fcf2b43a9d408bb6e083410f120539e5ecef8553432d4d370c082341d913afd",
+      "declaration" : "BigNat.isSafePowExponent(_:)",
+      "line" : 7,
+      "path" : "Sources/LeanKernel/BigNat+Bitwise.swift",
+      "reference" : "smt2:isSafePowExponent",
+      "role" : "realizes",
+      "statementFingerprint" : "bc57d792a79dbe5e97999b3ec0317addde48c4d39a916cbb5b8b40bc4188c70c"
+    },
+    {
+      "codeFingerprint" : "8f71316a3339cd5730e1205e556d7419210daf821bfc44e5483d7d0966fca961",
+      "declaration" : "BigNat.shiftWordIndex(_:)",
+      "line" : 15,
+      "path" : "Sources/LeanKernel/BigNat+Bitwise.swift",
+      "reference" : "smt2:shiftWordIndex",
+      "role" : "realizes",
+      "statementFingerprint" : "7b272bd0238924de36f39add9ff89ab863cef61eec9c75481d8cdb53895ea03c"
+    },
+    {
+      "codeFingerprint" : "a1cb6f5e60e5d5beedc6c1a4d736a8e5ee6af3019a64acb77f885ea08cd858e6",
+      "declaration" : "BigNat.shiftBitOffset(_:)",
+      "line" : 27,
+      "path" : "Sources/LeanKernel/BigNat+Bitwise.swift",
+      "reference" : "smt2:shiftBitOffset",
+      "role" : "realizes",
+      "statementFingerprint" : "ac8e76b7434070023383dd0b4d14b2bf6fdbfcb5bdff4113570e0a06a165126b"
+    },
+    {
       "codeFingerprint" : "70e1cdd9356fb22af32e55970fdb62245f218895fae1ccc2c5dbb9b9e014a1c2",
       "declaration" : "BigNat.bigNatBitLength(limbCount:leadingZeros:)",
-      "line" : 108,
+      "line" : 112,
       "path" : "Sources/LeanKernel/BigNat.swift",
       "reference" : "smt2:bigNatBitLength",
       "role" : "realizes",
       "statementFingerprint" : "011e52202a33c2c5365f814c53f49ac107102e4109f86df2dc46296be3432588"
+    },
+    {
+      "codeFingerprint" : "0039ea7933707b2f44d1a3d90fbd5d1f9287892a0512f3ece09b6a0bfe34aa4d",
+      "declaration" : "LeanChecker.deltaUnfoldSide(lhsHeight:rhsHeight:)",
+      "line" : 11,
+      "path" : "Sources/LeanKernel/LeanChecker+DefEq.swift",
+      "reference" : "smt2:deltaUnfoldSide",
+      "role" : "realizes",
+      "statementFingerprint" : "ab16b380f9d88fb2c78dfe169b729dacd9469fd79d45e8bb8df3361d073e5646"
     },
     {
       "codeFingerprint" : "bcb3f002cb1b5f7f27694ed263fab7b001fb87ee65b266a23aa10ed8cf50ab37",
@@ -94,6 +130,15 @@
       "reference" : "smt2:workerSliceEnd",
       "role" : "realizes",
       "statementFingerprint" : "13254bfd3268a7572b4b82872a8084f27679c73f88650a995009073d3842c020"
+    },
+    {
+      "codeFingerprint" : "60c0fd10e71dd4b188a7923ab2d3cfe2dd4bc2a7706a935450c7f205498207aa",
+      "declaration" : "LeanEnvironment.shiftLooseBVarRange(_:)",
+      "line" : 31,
+      "path" : "Sources/LeanKernel/LeanEnvironment+Meta.swift",
+      "reference" : "smt2:shiftLooseBVarRange",
+      "role" : "realizes",
+      "statementFingerprint" : "efc8cb7b1e3d92250c93d6664d9806433989dd8bfc1c6685be30e220a590e33d"
     },
     {
       "codeFingerprint" : "3aa3bdcc28faa3f4ed9234df03bcdc18b6a249b3025596d509e6e263250034bb",
@@ -132,9 +177,18 @@
       "statementFingerprint" : "543c45bc2c2312ef2c7934ce1c125b5daeda09e9c3dad6a97c1b710912b546a9"
     },
     {
+      "codeFingerprint" : "e917cea8ef855a7dd1a52b7f03c514889a082cb2cd95f3e42b1081645328401a",
+      "declaration" : "LeanOLeanReader.isValidOLeanOffset(_:fileCount:)",
+      "line" : 157,
+      "path" : "Sources/LeanKernel/LeanOLeanReader.swift",
+      "reference" : "smt2:isValidOLeanOffset",
+      "role" : "realizes",
+      "statementFingerprint" : "e8adc527ded21af8057ec3c9b1bd111ed75f761887fd16ade6a3f6a879d6d2f7"
+    },
+    {
       "codeFingerprint" : "ab78898d97454b5bdda87e6d9d209c40c4370d902e7cb91d95af9915d238aaea",
       "declaration" : "TLCChecker.maxDiameter(current:depth:)",
-      "line" : 17,
+      "line" : 19,
       "path" : "Sources/TLC/TLCChecker.swift",
       "reference" : "smt2:maxDiameter",
       "role" : "realizes",
@@ -155,8 +209,8 @@
     {
       "mode" : "solver",
       "prover" : "smt2",
-      "solverChecksPassed" : 16,
-      "statementsChecked" : 47,
+      "solverChecksPassed" : 22,
+      "statementsChecked" : 61,
       "toolchain" : "z3"
     }
   ],

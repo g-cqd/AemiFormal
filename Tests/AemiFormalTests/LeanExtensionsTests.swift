@@ -370,4 +370,17 @@ struct LeanExtensionsTests {
             _ = try checker.checkAll()
         }
     }
+
+    @Test("BigNat supports pow, gcd, land, lor, xor, shiftLeft, and shiftRight across 2^64 boundary")
+    func bigNatBitwiseAndPowGcd() {
+        #expect(BigNat(2).pow(BigNat(64)) == BigNat(UInt64.max).succ())
+        #expect(BigNat(48).gcd(BigNat(18)) == BigNat(6))
+        #expect(BigNat(0b1100).land(BigNat(0b1010)) == BigNat(0b1000))
+        #expect(BigNat(0b1100).lor(BigNat(0b1010)) == BigNat(0b1110))
+        #expect(BigNat(0b1100).xor(BigNat(0b1010)) == BigNat(0b0110))
+        let shifted = BigNat(1).shiftLeft(BigNat(64))
+        #expect(shifted == BigNat(UInt64.max).succ())
+        #expect(shifted?.shiftRight(BigNat(64)) == BigNat(1))
+        #expect(BigNat(2).pow(BigNat(10_000_000)) == nil)  // safety cap
+    }
 }

@@ -151,13 +151,26 @@ public struct LeanOLeanReader: Sendable {
         return .object(offset: try Self.relocatePointer(word, baseAddress: header.baseAddress, fileCount: bytes.count))
     }
 
+    /// Verifies that an `.olean` object byte offset is 8-byte aligned and stays strictly within
+    /// the post-header compacted region `[96, fileCount - 8]` without signed overflow.
+    ///
+    /// @fc:proof realizes smt2:isValidOLeanOffset
+    /// @fc:spec requires: fileCount >= 0
+    /// @fc:spec requires: fileCount <= 1_073_741_824
+    /// @fc:spec ensures: implies(result, offset >= 96)
+    /// @fc:spec ensures: implies(result, fileCount >= 8)
+    /// @fc:spec ensures: implies(result, offset <= fileCount - 8)
+    /// @fc:spec ensures: implies(result, (offset & 7) == 0)
+    static func isValidOLeanOffset(_ offset: Int, fileCount: Int) -> Bool {
+        offset >= 96 && fileCount >= 8 && offset <= fileCount - 8 && (offset & 7) == 0
+    }
+
     static func relocatePointer(_ word: UInt64, baseAddress: UInt64, fileCount: Int) throws(LeanError) -> Int {
         guard word >= baseAddress else {
             throw .parseError(line: 0, message: "olean pointer below base address")
         }
         let delta = word - baseAddress
-        guard let offset = Int(exactly: delta), offset >= headerByteCount + 8, offset + 8 <= fileCount,
-            (offset & 7) == 0
+        guard let offset = Int(exactly: delta), isValidOLeanOffset(offset, fileCount: fileCount)
         else { throw .parseError(line: 0, message: "olean pointer offset out of bounds or unaligned") }
         return offset
     }

@@ -131,6 +131,60 @@ theorem clampOffset_spec (offset : Int64) (count : Int64) :
   unfold clampOffset_pre clampOffset_post clampOffset
   bv_decide
 
+/-- Precondition of `BigNat.isSafePowExponent(_:)`. -/
+def isSafePowExponent_pre (exp : UInt64) : Prop :=
+  True
+
+/-- Postcondition of `BigNat.isSafePowExponent(_:)`. -/
+def isSafePowExponent_post (exp : UInt64) (result : Bool) : Prop :=
+  ((result = true) → (exp ≤ 1_048_576))
+
+/-- Executable Lean 4 model lifted from `BigNat.isSafePowExponent(_:)`. -/
+def isSafePowExponent (exp : UInt64) : Bool :=
+  (decide (exp ≤ 1_048_576))
+
+/-- Kernel-checked functional specification theorem for `BigNat.isSafePowExponent(_:)`. -/
+theorem isSafePowExponent_spec (exp : UInt64) :
+    isSafePowExponent_pre exp → isSafePowExponent_post exp (isSafePowExponent exp) := by
+  unfold isSafePowExponent_pre isSafePowExponent_post isSafePowExponent
+  bv_decide
+
+/-- Precondition of `BigNat.shiftWordIndex(_:)`. -/
+def shiftWordIndex_pre (bits : Int64) : Prop :=
+  (bits ≥ 0) ∧ (bits ≤ 1_048_576)
+
+/-- Postcondition of `BigNat.shiftWordIndex(_:)`. -/
+def shiftWordIndex_post (bits : Int64) (result : Int64) : Prop :=
+  (result ≥ 0) ∧ (result ≤ 16_384) ∧ ((result * 64) ≤ bits)
+
+/-- Executable Lean 4 model lifted from `BigNat.shiftWordIndex(_:)`. -/
+def shiftWordIndex (bits : Int64) : Int64 :=
+  (bits / 64)
+
+/-- Kernel-checked functional specification theorem for `BigNat.shiftWordIndex(_:)`. -/
+theorem shiftWordIndex_spec (bits : Int64) :
+    shiftWordIndex_pre bits → shiftWordIndex_post bits (shiftWordIndex bits) := by
+  unfold shiftWordIndex_pre shiftWordIndex_post shiftWordIndex
+  bv_decide
+
+/-- Precondition of `BigNat.shiftBitOffset(_:)`. -/
+def shiftBitOffset_pre (bits : Int64) : Prop :=
+  (bits ≥ 0) ∧ (bits ≤ 1_048_576)
+
+/-- Postcondition of `BigNat.shiftBitOffset(_:)`. -/
+def shiftBitOffset_post (bits : Int64) (result : Int64) : Prop :=
+  (result ≥ 0) ∧ (result < 64)
+
+/-- Executable Lean 4 model lifted from `BigNat.shiftBitOffset(_:)`. -/
+def shiftBitOffset (bits : Int64) : Int64 :=
+  (bits % 64)
+
+/-- Kernel-checked functional specification theorem for `BigNat.shiftBitOffset(_:)`. -/
+theorem shiftBitOffset_spec (bits : Int64) :
+    shiftBitOffset_pre bits → shiftBitOffset_post bits (shiftBitOffset bits) := by
+  unfold shiftBitOffset_pre shiftBitOffset_post shiftBitOffset
+  bv_decide
+
 /-- Precondition of `BigNat.bigNatBitLength(limbCount:leadingZeros:)`. -/
 def bigNatBitLength_pre (limbCount : Int64) (leadingZeros : Int64) : Prop :=
   (limbCount ≥ 1) ∧ (limbCount ≤ 1_000_000) ∧ (leadingZeros ≥ 0) ∧ (leadingZeros < 64)
@@ -147,6 +201,24 @@ def bigNatBitLength (limbCount : Int64) (leadingZeros : Int64) : Int64 :=
 theorem bigNatBitLength_spec (limbCount : Int64) (leadingZeros : Int64) :
     bigNatBitLength_pre limbCount leadingZeros → bigNatBitLength_post limbCount leadingZeros (bigNatBitLength limbCount leadingZeros) := by
   unfold bigNatBitLength_pre bigNatBitLength_post bigNatBitLength
+  bv_decide
+
+/-- Precondition of `LeanChecker.deltaUnfoldSide(lhsHeight:rhsHeight:)`. -/
+def deltaUnfoldSide_pre (lhsHeight : Int32) (rhsHeight : Int32) : Prop :=
+  True
+
+/-- Postcondition of `LeanChecker.deltaUnfoldSide(lhsHeight:rhsHeight:)`. -/
+def deltaUnfoldSide_post (lhsHeight : Int32) (rhsHeight : Int32) (result : Int64) : Prop :=
+  (result ≥ (-1)) ∧ (result ≤ 1) ∧ ((lhsHeight > rhsHeight) → (result = (-1))) ∧ ((rhsHeight > lhsHeight) → (result = 1)) ∧ ((lhsHeight = rhsHeight) → (result = 0))
+
+/-- Executable Lean 4 model lifted from `LeanChecker.deltaUnfoldSide(lhsHeight:rhsHeight:)`. -/
+def deltaUnfoldSide (lhsHeight : Int32) (rhsHeight : Int32) : Int64 :=
+  if (lhsHeight > rhsHeight) then (-1) else if (rhsHeight > lhsHeight) then 1 else 0
+
+/-- Kernel-checked functional specification theorem for `LeanChecker.deltaUnfoldSide(lhsHeight:rhsHeight:)`. -/
+theorem deltaUnfoldSide_spec (lhsHeight : Int32) (rhsHeight : Int32) :
+    deltaUnfoldSide_pre lhsHeight rhsHeight → deltaUnfoldSide_post lhsHeight rhsHeight (deltaUnfoldSide lhsHeight rhsHeight) := by
+  unfold deltaUnfoldSide_pre deltaUnfoldSide_post deltaUnfoldSide
   bv_decide
 
 /-- Precondition of `LeanChecker.partitionChunkSize(total:workers:)`. -/
@@ -183,6 +255,24 @@ def workerSliceEnd (start : Int64) (chunk : Int64) (total : Int64) : Int64 :=
 theorem workerSliceEnd_spec (start : Int64) (chunk : Int64) (total : Int64) :
     workerSliceEnd_pre start chunk total → workerSliceEnd_post start chunk total (workerSliceEnd start chunk total) := by
   unfold workerSliceEnd_pre workerSliceEnd_post workerSliceEnd
+  bv_decide
+
+/-- Precondition of `LeanEnvironment.shiftLooseBVarRange(_:)`. -/
+def shiftLooseBVarRange_pre (range : UInt32) : Prop :=
+  (range ≤ 65535)
+
+/-- Postcondition of `LeanEnvironment.shiftLooseBVarRange(_:)`. -/
+def shiftLooseBVarRange_post (range : UInt32) (result : UInt32) : Prop :=
+  (result ≤ 65535) ∧ ((range = 0) → (result = 0)) ∧ ((range = 65535) → (result = 65535)) ∧ (((range > 0) ∧ (range < 65535)) → (result = (range - 1)))
+
+/-- Executable Lean 4 model lifted from `LeanEnvironment.shiftLooseBVarRange(_:)`. -/
+def shiftLooseBVarRange (range : UInt32) : UInt32 :=
+  if (range = 0) then 0 else if (range = 65535) then 65535 else (range - 1)
+
+/-- Kernel-checked functional specification theorem for `LeanEnvironment.shiftLooseBVarRange(_:)`. -/
+theorem shiftLooseBVarRange_spec (range : UInt32) :
+    shiftLooseBVarRange_pre range → shiftLooseBVarRange_post range (shiftLooseBVarRange range) := by
+  unfold shiftLooseBVarRange_pre shiftLooseBVarRange_post shiftLooseBVarRange
   bv_decide
 
 /-- Precondition of `LeanExportParser.asciiDigitValue(_:)`. -/
@@ -255,6 +345,24 @@ def levelSucc (level : Int64) : Int64 :=
 theorem levelSucc_spec (level : Int64) :
     levelSucc_pre level → levelSucc_post level (levelSucc level) := by
   unfold levelSucc_pre levelSucc_post levelSucc
+  bv_decide
+
+/-- Precondition of `LeanOLeanReader.isValidOLeanOffset(_:fileCount:)`. -/
+def isValidOLeanOffset_pre (offset : Int64) (fileCount : Int64) : Prop :=
+  (fileCount ≥ 0) ∧ (fileCount ≤ 1_073_741_824)
+
+/-- Postcondition of `LeanOLeanReader.isValidOLeanOffset(_:fileCount:)`. -/
+def isValidOLeanOffset_post (offset : Int64) (fileCount : Int64) (result : Bool) : Prop :=
+  ((result = true) → (offset ≥ 96)) ∧ ((result = true) → (fileCount ≥ 8)) ∧ ((result = true) → (offset ≤ (fileCount - 8))) ∧ ((result = true) → (((offset &&& 7)) = 0))
+
+/-- Executable Lean 4 model lifted from `LeanOLeanReader.isValidOLeanOffset(_:fileCount:)`. -/
+def isValidOLeanOffset (offset : Int64) (fileCount : Int64) : Bool :=
+  ((((decide (offset ≥ 96)) && (decide (fileCount ≥ 8))) && (decide (offset ≤ (fileCount - 8)))) && (decide (((offset &&& 7)) = 0)))
+
+/-- Kernel-checked functional specification theorem for `LeanOLeanReader.isValidOLeanOffset(_:fileCount:)`. -/
+theorem isValidOLeanOffset_spec (offset : Int64) (fileCount : Int64) :
+    isValidOLeanOffset_pre offset fileCount → isValidOLeanOffset_post offset fileCount (isValidOLeanOffset offset fileCount) := by
+  unfold isValidOLeanOffset_pre isValidOLeanOffset_post isValidOLeanOffset
   bv_decide
 
 /-- Precondition of `TLCChecker.maxDiameter(current:depth:)`. -/

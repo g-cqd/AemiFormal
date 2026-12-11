@@ -65,6 +65,9 @@ extension LeanOLeanReader {
                 let valueID = try decodeExpr(val.fields[1], state: &state, budget: &budget)
                 if wrapper.tag == 1 {
                     let safety = val.scalarBytes.first ?? 1
+                    if val.fields.count >= 3 {
+                        state.env.definitionHeights[base.name] = decodeHints(val.fields[2], budget: &budget)
+                    }
                     return (
                         .definition(name: base.name, levelParams: base.levelParams, type: base.type, value: valueID),
                         safety != 1
@@ -198,5 +201,20 @@ extension LeanOLeanReader {
             throw .parseError(line: 0, message: "Nat field exceeds Int range")
         }
         return intVal
+    }
+
+    private func decodeHints(_ value: Value, budget: inout Budget) -> Int32 {
+        switch value {
+            case .scalar(0): return 0  // ReducibilityHints.opaque
+            case .scalar(1): return Int32.max  // ReducibilityHints.abbrev
+            case .object(let off):
+                guard let ctor = try? readCtor(at: off, budget: &budget), ctor.tag == 2, ctor.scalarBytes.count >= 4
+                else { return 1 }
+                let h =
+                    UInt32(ctor.scalarBytes[0]) | (UInt32(ctor.scalarBytes[1]) << 8)
+                    | (UInt32(ctor.scalarBytes[2]) << 16) | (UInt32(ctor.scalarBytes[3]) << 24)
+                return Int32(clamping: max(1, h))
+            default: return 1
+        }
     }
 }
