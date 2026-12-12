@@ -56,6 +56,7 @@ struct AFormalCLI {
         var maxStates = 250_000
         var noDeadlock = false
         var frontierOnly = false
+        var diskSpillDir: String?
         var maxSteps: Int?
         var jsonOutput = false
         var simulate = false
@@ -96,6 +97,10 @@ struct AFormalCLI {
                 case "--frontier-only":
                     opts.frontierOnly = true
                     idx += 1
+                case "--disk-spill":
+                    guard idx + 1 < args.count else { fail("missing path after --disk-spill", code: 64) }
+                    opts.diskSpillDir = args[idx + 1]
+                    idx += 2
                 case "--max-steps":
                     opts.maxSteps = parsePositiveInt(args, at: idx + 1, flag: "--max-steps")
                     idx += 2
@@ -143,6 +148,13 @@ struct AFormalCLI {
                         traces: opts.traces,
                         maxDepth: opts.depth,
                         seed: opts.seed,
+                        budget: &budget
+                    )
+                } else if let spillDir = opts.diskSpillDir {
+                    try TLCChecker.checkDiskSpilled(
+                        module: module,
+                        config: config,
+                        spillDirectory: spillDir,
                         budget: &budget
                     )
                 } else if opts.frontierOnly && opts.workers > 1 {

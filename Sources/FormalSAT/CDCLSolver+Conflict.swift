@@ -2,7 +2,7 @@ extension CDCLSolver {
     /// Unit propagation (BCP) using 2-watched literals with zero-arena binary watch fast path
     /// and zero-ARC watch-list swapping. Returns the falsified clause index on conflict, or `-1`.
     // swiftlint:disable:next cyclomatic_complexity function_body_length
-    mutating func propagate() -> Int {
+    mutating func propagate(ignoringClause ignoredCID: Int = -1) -> Int {
         var ws: [Watch] = []
         while propHead < trail.count {
             let p = trail[propHead]
@@ -20,13 +20,18 @@ extension CDCLSolver {
             while i < count {
                 let w = ws[i]
                 i += 1
+                let cid = w.clauseIndex
+                if cid == ignoredCID {
+                    ws[j] = w
+                    j += 1
+                    continue
+                }
                 let bv = literalValue(w.blocker)
                 if bv == 1 {
                     ws[j] = w
                     j += 1
                     continue
                 }
-                let cid = w.clauseIndex
                 // Binary clause fast path: blocker IS the other literal (zero clause-arena access!).
                 if w.isBinary {
                     ws[j] = w

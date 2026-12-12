@@ -152,7 +152,7 @@ jobs:
               return imps, axioms
           visited = set()
           seen_ax = set()
-          stack = ["Init.Core"]
+          stack = ["Init.Core", "Init.Data.Bool", "Init.Data.Option.Basic", "Init.Data.Nat.Basic"]
           while stack:
               mod = stack.pop()
               if mod in visited: continue
@@ -214,6 +214,13 @@ jobs:
           time .build/release/aformal olean-inspect /tmp/real-oleans/lib/Init/Core.olean --load --json
           time .build/release/aformal lean-check /tmp/real-oleans/lib/Init/Core.olean --olean-path /tmp/real-oleans/lib --workers 4 "${AXIOM_ARGS[@]}" --json
           time .build/release/aformal lean-check /tmp/real-oleans/lib/Init/Core.olean --olean-path /tmp/real-oleans/lib --target-only --workers 4 "${AXIOM_ARGS[@]}" --json
+          # Extended real Lean 4.21.0 stdlib modules (Init.Data.Bool, Init.Data.Option.Basic, Init.Data.Nat.Basic):
+          time .build/release/aformal lean-check /tmp/real-oleans/lib/Init/Data/Bool.olean --olean-path /tmp/real-oleans/lib --target-only --workers 4 "${AXIOM_ARGS[@]}" --json
+          time .build/release/aformal lean-check /tmp/real-oleans/lib/Init/Data/Option/Basic.olean --olean-path /tmp/real-oleans/lib --target-only --workers 4 "${AXIOM_ARGS[@]}" --json
+          time .build/release/aformal lean-check /tmp/real-oleans/lib/Init/Data/Nat/Basic.olean --olean-path /tmp/real-oleans/lib --target-only --workers 4 "${AXIOM_ARGS[@]}" --json
+          # Extended real Lean 4.21.0 stdlib modules (Init/Data/Nat/Basic & Init/Data/Option/Basic):
+          time .build/release/aformal lean-check /tmp/real-oleans/lib/Init/Data/Nat/Basic.olean --olean-path /tmp/real-oleans/lib --target-only --workers 4 "${AXIOM_ARGS[@]}" --json
+          time .build/release/aformal lean-check /tmp/real-oleans/lib/Init/Data/Option/Basic.olean --olean-path /tmp/real-oleans/lib --target-only --workers 4 "${AXIOM_ARGS[@]}" --json
           # Self-verification of AemiFormal's own formal models (Roadmap 0029):
           .build/release/aformal tlc Proofs/models/FingerprintSet.tla Proofs/models/FingerprintSet.cfg
           .build/release/aformal tlc Proofs/models/TLCCheckerBFS.tla Proofs/models/TLCCheckerBFS.cfg

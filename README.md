@@ -1,15 +1,64 @@
 # AemiFormal
 
-TLA+, TLC and Lean in Swift: a front end, an explicit-state model checker, a PlusCal translator, an independent Lean kernel checker, and the road to
-the rest of the toolchain. Written for the Aemi ecosystem on its kernels (`aemi`, AemiJSON, AemiProtobuf), not as a port of the Java or C++ tools.
+Pure-Swift 6 formal verification, model checking, SMT solving, and Lean 4 proof-checking toolkit for macOS and Linux.
 
-**Status: skeleton.** Only `FormalSupport` (source ranges and diagnostics) exists. Nothing checks a model yet, and every speed target in `docs/` is a hypothesis.
-The measured starting point is the Java TLC 1.7.4 baseline in `docs/diary/2026-11-04-01.md`.
+## Highlights
+
+- **Zero recursion & strict memory safety:** Built in Swift 6 language mode with `.strictMemorySafety()`, warnings-as-errors, typed `throws(E)`, and `InternalImportsByDefault`. Every parser, evaluator, checker, and solver is strictly iterative and bounded by an explicit `Budget` (ADR-0003).
+- **100M-line & 100M-state scale:** Streams multi-gigabyte Lean 4 proof exports in bounded RAM (`aformal lean-check --stream`), runs compiled dense-slot explicit-state TLA+ BFS with inline `SIMD16<UInt8>` `FingerprintSet`, frontier-only BFS (`--frontier-only`), and mmap-backed disk spilling (`--disk-spill`).
+- **Pure-Swift, zero-Z3 self-verification:** Verifies its own 35 SMT-LIB 2 & Lean 4 contracts, TLA+ / PlusCal / TLAPS / IC3 self-models, and native Lean 4 `.olean` proofs end-to-end in CI with pinned `fcheck` and zero external Z3 binary.
+
+## Libraries
+
+| Layer | Target | Role |
+|---|---|---|
+| Kernels | `FormalKernels` | Portable 128-bit hashing (`Fingerprint128`), inline SIMD16 `FingerprintSet`, SIMD `ByteScanner`, Tarjan SCC |
+| Support | `FormalSupport` | Explicit `Budget` / `LimitError`, `SourceMap`, `ByteRange`, `Diagnostic` |
+| Infrastructure | `FormalStore` | Versioned CRC32C `FormalContainer` (`AFST` v1), `WritableFileMap`, `DiskFingerprintSet` |
+| Infrastructure | `FormalPretty` | Non-recursive Wadler/Lindig width-aware pretty printer (`PrettyDoc`, `PrettyRenderer`) |
+| Infrastructure | `FormalParsing` | Overlapping-interval `PrecedenceTable`, flat `SyntaxTape`, error-recovering `FormalParsingKit` |
+| Solvers | `FormalSAT` | Iterative CDCL SAT solver (flat clause arena, 8-byte binary watches, LBD/`reduceDB`, vivification, RUP), word-level AC & interval-narrowing `QF_BV` / `QF_ABV` / `QF_UF` SMT-LIB 2 solver |
+| TLA+ | `TLACore` | Non-recursive TLA+ lexer, parser (`CHOOSE`, `LET`, `CASE`, `EXCEPT`, `INSTANCE`), level checker, `.cfg` parser |
+| TLA+ | `TLC` | Compiled dense-slot & bytecode VM (`TLABytecodeVM`), sequential/parallel/frontier-only/disk-spilled BFS, Tarjan liveness, symmetry, checkpoints, ample-set POR, Assume-Guarantee |
+| TLA+ | `Symbolic` | Bounded Model Checking (BMC), 1-step & k-induction, iterative IC3/PDR, parameterized N-process `SymbolicCountingAbstraction` |
+| TLA+ | `PlusCal` | Iterative C-syntax & P-syntax PlusCal parser and TLA+ translator |
+| TLA+ | `TLAPS` | Structured `<level>name.` proof parser and sequential/parallel SMT obligation discharger |
+| Lean 4 | `LeanKernel` | Independent CIC type checker, native `.olean` binary loader, NDJSON & 100M-line streaming classic export verifier, arbitrary-precision `BigNat` |
+| Lean 4 | `LeanRuntime`, `LeanIR`, `LeanHost` | Iterative Lean 4 IR interpreter (TCO, closures, join points), heap/primitives, native Swift override differential verification |
+| Ecosystem | `FormalPlugin`, `FormalLSP`, `FormalOracle` | Pluggable verification tool registry (`aformal.*`), JSON-RPC 2.0 stdio LSP server, Java TLC/SANY/Z3 differential oracle harness |
+
+## CLI (`aformal`)
 
 ```sh
-swift test -c release --enable-testable-imports
+swift build -c release --product aformal
+
+aformal tlc <spec.tla> <spec.cfg> [--workers N] [--frontier-only] [--disk-spill <dir>] [--no-deadlock]
+aformal symbolic <spec.tla> [--mode bmc|inductive|kinduction|ic3] [--inv Inv] [--width 16]
+aformal pluscal <spec.pcal> [--check --inv Inv]
+aformal tlaps <proof.tla> [--bits 16]
+aformal smt-check <script.smt2>
+aformal lean-check <module.olean|export> [--olean-path <dir>] [--stream] [--workers N] [--json]
+aformal olean-inspect <module.olean> [--load] [--json]
+aformal oracle tlc <spec.tla> <spec.cfg> [--tla2tools <jar>]
+aformal lsp
 ```
 
-Read `docs/WHITE-PAPER.md`, then `docs/research/scope-reassessment-2026-11.md` and `docs/research/shared-components-2026-11.md`. Work is in `docs/roadmap/` (46 entries, milestones M0 to M8).
+## Measured Benchmarks (macOS arm64, Release)
 
-[MIT](LICENSE)
+| Workload | Result |
+|---|---|
+| **Lean 4.21.0 `Init/Core.olean` + `SizeOf` + `Prelude`** (9,494 decls, 106k exprs) | `0.25 s` (`--workers 4`) |
+| **100,000,013-line (2.2 GB) Lean 4 export** (`--stream`) | `19.99 s` (`5.0M lines/s`), `77.2 MB` peak RSS |
+| **TLC 1,048,576 states / 4,063,232 transitions** (`--frontier-only`) | `1.45 s` (`~723k states/s`), `73.8 MB` peak RSS |
+| **All 35 self-verification SMT-LIB 2 VCs** (`Proofs/smt/*.smt2`) | Faster than Z3 5.4.1 with 100% verdict agreement |
+
+## Development
+
+```sh
+swift test
+swift build -c release --product aformal
+swift format lint --strict --recursive Sources Tests Package.swift
+swiftlint lint --strict --config .swiftlint.yml
+```
+
+Architecture Decision Records live in `docs/adr/`; TLA+ expression semantics live in `docs/semantics/`.

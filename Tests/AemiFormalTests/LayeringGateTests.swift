@@ -14,7 +14,7 @@ struct LayeringGateTests {
         "FormalParsing": ["FormalSupport", "FormalKernels"],
         "FormalSAT": ["FormalSupport"],
         "TLACore": ["FormalSupport", "FormalKernels"],
-        "TLC": ["FormalSupport", "FormalKernels", "TLACore"],
+        "TLC": ["FormalSupport", "FormalKernels", "FormalStore", "TLACore", "Foundation"],
         "Symbolic": ["FormalSupport", "FormalSAT", "TLACore"],
         "PlusCal": ["FormalSupport", "TLACore"],
         "TLAPS": ["FormalSupport", "FormalSAT", "TLACore", "Symbolic"],

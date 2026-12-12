@@ -181,6 +181,7 @@ public struct CDCLSolver: Sendable {
                 heap.decay()
                 if conflicts >= nextRestart {
                     backtrack(to: 0)
+                    if restartStep % 4 == 0 { vivifyLearntClauses(maxClauses: 48) }
                     restartStep += 1
                     nextRestart = conflicts + 100 * luby(restartStep)
                 }

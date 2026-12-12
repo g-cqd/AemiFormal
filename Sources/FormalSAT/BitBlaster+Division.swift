@@ -32,10 +32,15 @@ extension BitBlaster {
         }
         let bIsZero = aig.not(upperAnyOne[0])
 
+        // Skip leading constant-zero bits of dividend `a` (e.g. from interval narrowing):
+        // dramatically shrinks 64-bit restoring division when active width < 64.
+        var effA = w
+        while effA > 0 && a[effA - 1] == aig.falseLit { effA -= 1 }
+
         var rem: [SATLiteral] = []
         var quot = [SATLiteral](repeating: aig.falseLit, count: w)
 
-        for i in stride(from: w - 1, through: 0, by: -1) {
+        for i in stride(from: effA - 1, through: 0, by: -1) {
             do { try budget.consumeSteps(operation: "BitBlaster.bvudivRem") } catch { throw .limit(error) }
             // Shift `a[i]` into LSB of `rem`, keeping width = min(w, rem.count + 1).
             var shifted = [a[i]]
@@ -80,6 +85,9 @@ extension BitBlaster {
         try checkSameWidth(s, t)
         let msbS = s[s.count - 1]
         let msbT = t[t.count - 1]
+        if msbS == aig.falseLit && msbT == aig.falseLit {
+            return try bvudivRem(s, t, budget: &budget)
+        }
         let absS = try bvIte(msbS, try bvneg(s, budget: &budget), s, budget: &budget)
         let absT = try bvIte(msbT, try bvneg(t, budget: &budget), t, budget: &budget)
         let (uq, ur) = try bvudivRem(absS, absT, budget: &budget)

@@ -132,7 +132,7 @@ let package = Package(
         ),
         .target(
             name: "TLC",
-            dependencies: ["FormalSupport", "FormalKernels", "TLACore"],
+            dependencies: ["FormalSupport", "FormalKernels", "FormalStore", "TLACore"],
             swiftSettings: kernelSettings
         ),
         .target(
