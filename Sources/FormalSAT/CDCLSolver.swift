@@ -27,6 +27,11 @@ public struct CDCLSolver: Sendable {
     var clauseStart: [Int] = []
     var clauseLen: [Int32] = []
     var clauseLearnt: [Bool] = []
+    var clauseLBD: [UInt16] = []
+    var learntCount = 0
+    var learntLimit = 4000
+    var levelMark: [UInt32] = []
+    var levelMarkEpoch: UInt32 = 1
     var watches: [[Watch]] = []
     /// Assignment per variable: `0` = unassigned, `1` = true, `-1` = false.
     var values: [Int8] = []
@@ -166,8 +171,12 @@ public struct CDCLSolver: Sendable {
                 if learnt.count == 1 {
                     _ = enqueue(learnt[0], fromClause: -1)
                 } else {
-                    let cid = attachClause(learnt, isLearnt: true)
+                    let lbd = computeLBD(learnt)
+                    let cid = attachClause(learnt, isLearnt: true, lbd: lbd)
                     _ = enqueue(learnt[0], fromClause: cid)
+                    if !recordProof && learntCount >= learntLimit {
+                        reduceDB()
+                    }
                 }
                 heap.decay()
                 if conflicts >= nextRestart {
@@ -210,11 +219,13 @@ public struct CDCLSolver: Sendable {
         return true
     }
 
-    mutating func attachClause(_ lits: [SATLiteral], isLearnt: Bool) -> Int {
+    mutating func attachClause(_ lits: [SATLiteral], isLearnt: Bool, lbd: UInt16 = 0) -> Int {
         let cid = clauseStart.count
         clauseStart.append(clauseLits.count)
         clauseLen.append(Int32(lits.count))
         clauseLearnt.append(isLearnt)
+        clauseLBD.append(lbd)
+        if isLearnt { learntCount += 1 }
         clauseLits.append(contentsOf: lits)
         let isBin = lits.count == 2
         watches[lits[0].negated.index].append(Watch(clauseIndex: cid, blocker: lits[1], isBinary: isBin))

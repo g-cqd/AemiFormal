@@ -49,8 +49,8 @@ public struct TLABytecodeVM: Sendable {
         stateSlots: [TLAValue?],
         nextSlots: [TLAValue?]? = nil
     ) throws(TLAError) -> TLAValue {
-        valueStack.removeAll(keepingCapacity: true)
-        iterStack.removeAll(keepingCapacity: true)
+        if !valueStack.isEmpty { valueStack.removeAll(keepingCapacity: true) }
+        if !iterStack.isEmpty { iterStack.removeAll(keepingCapacity: true) }
         if locals.count < program.localCount {
             locals = [TLAValue](repeating: .bool(false), count: program.localCount)
         }
@@ -123,8 +123,8 @@ public struct TLABytecodeVM: Sendable {
         _ program: TLABytecodeProgram,
         slots: [TLAValue]
     ) throws(TLAError) -> TLAValue {
-        valueStack.removeAll(keepingCapacity: true)
-        iterStack.removeAll(keepingCapacity: true)
+        if !valueStack.isEmpty { valueStack.removeAll(keepingCapacity: true) }
+        if !iterStack.isEmpty { iterStack.removeAll(keepingCapacity: true) }
         if locals.count < program.localCount {
             locals = [TLAValue](repeating: .bool(false), count: program.localCount)
         }

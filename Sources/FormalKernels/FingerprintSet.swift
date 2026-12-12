@@ -1,12 +1,31 @@
 /// SwissTable-style SIMD open-addressed 128-bit fingerprint set for TLC state exploration
 /// (Roadmap 0012 + 0037).
 ///
-/// Stores 1-byte `h2` control tags in a flat array probed 16 lanes at a time via NEON/AVX2
-/// (`ByteScanner.matchControlGroup`), with mirrored tail bytes so every group load stays in-bounds.
+/// Stores 1-byte `h2` control tags in a flat array probed 16 lanes at a time via inline
+/// `SIMD16<UInt8>` (NEON/SSE2/AVX2), with mirrored tail bytes and quadratic triangular group
+/// probing at 75% max load factor for constant-time cache-friendly lookups up to 100M+ states.
 /// @fc:proof realizes tla:FingerprintSet!Safe
 public struct FingerprintSet: Sendable {
     private static let emptyTag: UInt8 = 0x00
     private static let groupWidth = 16
+    private static let laneWeights = SIMD16<UInt8>(
+        1,
+        2,
+        4,
+        8,
+        16,
+        32,
+        64,
+        128,
+        1,
+        2,
+        4,
+        8,
+        16,
+        32,
+        64,
+        128
+    )
 
     private var ctrl: [UInt8]
     private var slots: [Fingerprint128]
@@ -25,6 +44,7 @@ public struct FingerprintSet: Sendable {
     /// @fc:proof realizes smt2:controlTag
     /// @fc:spec ensures: result >= 128
     /// @fc:spec ensures: result != 0
+    @inline(__always)
     public static func controlTag(lowByte: UInt8) -> UInt8 {
         (lowByte & 0x7F) | 0x80
     }
@@ -32,7 +52,8 @@ public struct FingerprintSet: Sendable {
     /// Inserts `fp` if absent; returns `true` iff `fp` was newly inserted.
     @discardableResult
     public mutating func insert(_ fp: Fingerprint128) -> Bool {
-        if (count + 1) * 8 >= slots.count * 7 {
+        // 75% max load factor keeps average probe length ~1.05 groups even at 100M entries.
+        if (count &+ 1) &* 4 >= slots.count &* 3 {
             grow()
         }
         return insertUnchecked(fp)
@@ -43,31 +64,50 @@ public struct FingerprintSet: Sendable {
         probe(fp).found
     }
 
-    private func probe(_ fp: Fingerprint128) -> (found: Bool, emptySlot: Int) {
-        let cap = UInt64(slots.count)
-        let tag = Self.controlTag(lowByte: UInt8(truncatingIfNeeded: fp.hi))
-        var groupStart = Int(Fingerprint128.slotIndex(hashLo: fp.lo, capacity: cap))
-        let groups = max(1, slots.count / Self.groupWidth)
+    @inline(__always)
+    private static func matchMask(_ group: SIMD16<UInt8>, tag: UInt8) -> UInt16 {
+        let target = SIMD16<UInt8>(repeating: tag)
+        let bits = SIMD16<UInt8>(repeating: 0).replacing(with: laneWeights, where: group .== target)
+        let lo = UInt16(bits.lowHalf.wrappedSum())
+        let hi = UInt16(bits.highHalf.wrappedSum())
+        return lo | (hi &<< 8)
+    }
 
-        for _ in 0 ..< groups {
-            var matches = ByteScanner.matchControlGroup(in: ctrl, at: groupStart, tag: tag)
-            while matches != 0 {
-                let lane = matches.trailingZeroBitCount
-                let idx = Int(Fingerprint128.slotIndex(hashLo: UInt64(groupStart + lane), capacity: cap))
-                if slots[idx] == fp {
-                    return (true, idx)
+    private func probe(_ fp: Fingerprint128) -> (found: Bool, emptySlot: Int) {
+        let mask = slots.count &- 1
+        let tag = Self.controlTag(lowByte: UInt8(truncatingIfNeeded: fp.hi))
+        var groupStart = Int(truncatingIfNeeded: fp.lo) & mask
+        var jump = 0
+
+        return ctrl.withUnsafeBytes { ctrlRaw in
+            slots.withUnsafeBufferPointer { slotBuf in
+                guard let ctrlBase = ctrlRaw.baseAddress, let slotBase = slotBuf.baseAddress else {
+                    return (false, 0)
                 }
-                matches &= matches &- 1
+                while true {
+                    // SAFETY: `groupStart <= mask` and `ctrl.count == slots.count + 16`, so 16 bytes are valid.
+                    let group = unsafe ctrlBase.loadUnaligned(fromByteOffset: groupStart, as: SIMD16<UInt8>.self)
+                    var matches = Self.matchMask(group, tag: tag)
+                    while matches != 0 {
+                        let lane = matches.trailingZeroBitCount
+                        let idx = (groupStart &+ lane) & mask
+                        // SAFETY: `idx <= mask < slots.count`.
+                        if unsafe slotBase[idx] == fp {
+                            return (true, idx)
+                        }
+                        matches &= matches &- 1
+                    }
+                    let empties = Self.matchMask(group, tag: Self.emptyTag)
+                    if empties != 0 {
+                        let lane = empties.trailingZeroBitCount
+                        return (false, (groupStart &+ lane) & mask)
+                    }
+                    // Triangular probing visits every group mod 2^k without primary clustering.
+                    jump &+= Self.groupWidth
+                    groupStart = (groupStart &+ jump) & mask
+                }
             }
-            let empties = ByteScanner.matchControlGroup(in: ctrl, at: groupStart, tag: Self.emptyTag)
-            if empties != 0 {
-                let lane = empties.trailingZeroBitCount
-                let idx = Int(Fingerprint128.slotIndex(hashLo: UInt64(groupStart + lane), capacity: cap))
-                return (false, idx)
-            }
-            groupStart = Int(Fingerprint128.slotIndex(hashLo: UInt64(groupStart + Self.groupWidth), capacity: cap))
         }
-        return (false, 0)
     }
 
     /// Inserts into the current table without triggering growth (breaks any call cycle with `grow()`).
@@ -79,10 +119,10 @@ public struct FingerprintSet: Sendable {
         let tag = Self.controlTag(lowByte: UInt8(truncatingIfNeeded: fp.hi))
         ctrl[idx] = tag
         if idx < Self.groupWidth {
-            ctrl[slots.count + idx] = tag
+            ctrl[slots.count &+ idx] = tag
         }
         slots[idx] = fp
-        count += 1
+        count &+= 1
         return true
     }
 

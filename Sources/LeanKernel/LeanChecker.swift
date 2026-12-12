@@ -38,10 +38,14 @@ public struct LeanChecker: Sendable {
     var inferCache: [Int: Int] = [:]
     var equivParent: [Int: Int] = [:]
     var failedDefEq: Set<UInt64> = []
+    private var inferStackBuf: [InferFrame] = []
+    private var inferResultsBuf: [Int] = []
 
     public init(env: LeanEnvironment, budget: Budget = Budget()) {
         self.env = env
         self.budget = budget
+        self.inferStackBuf.reserveCapacity(32)
+        self.inferResultsBuf.reserveCapacity(16)
     }
 
     /// Checks all declarations in `env` in declaration order and audits transitive axioms.
@@ -53,9 +57,19 @@ public struct LeanChecker: Sendable {
     /// Iteratively infers the CIC type of `exprID` using an explicit continuation stack (zero recursion)
     /// and per-declaration DAG memoization (`inferCache`).
     public mutating func inferType(_ exprID: Int) throws(LeanError) -> Int {
-        if let cached = inferCache[exprID] { return cached }
-        var stack: [InferFrame] = [.infer(exprID)]
+        if !inferCache.isEmpty, let cached = inferCache[exprID] { return cached }
+        if let fast = try quickLeafType(exprID) { return fast }
+        var stack: [InferFrame] = []
         var results: [Int] = []
+        swap(&stack, &inferStackBuf)
+        swap(&results, &inferResultsBuf)
+        defer {
+            if !stack.isEmpty { stack.removeAll(keepingCapacity: true) }
+            if !results.isEmpty { results.removeAll(keepingCapacity: true) }
+            swap(&stack, &inferStackBuf)
+            swap(&results, &inferResultsBuf)
+        }
+        stack.append(.infer(exprID))
 
         while let frame = stack.popLast() {
             do {

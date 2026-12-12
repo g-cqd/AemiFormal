@@ -18,6 +18,7 @@ extension AFormalCLI {
         var maxNodes = 25_000_000
         var maxSteps = 500_000_000
         var workers = 1
+        var streamMode = false
         var jsonOutput = false
     }
 
@@ -37,40 +38,16 @@ extension AFormalCLI {
             let peekData = (try? handle.read(upToCount: 64)) ?? Data()
             try? handle.seek(toOffset: 0)
             let peekBytes = [UInt8](peekData)
-            var env: LeanEnvironment
-            var checkRange: Range<Int>?
-            if !options.oleanPaths.isEmpty {
-                guard let data = try? Data(contentsOf: URL(fileURLWithPath: options.filePath)) else {
-                    fail("cannot read export file \(options.filePath)", code: 66)
-                }
-                let rootName = URL(fileURLWithPath: options.filePath).deletingPathExtension().lastPathComponent
-                let loaded = try LeanOLeanLoader.loadWithImports(
-                    rootName: rootName,
-                    rootBytes: [UInt8](data),
-                    resolveImport: { modName throws(LeanError) in
-                        try resolveOLeanFile(moduleName: modName, searchPaths: options.oleanPaths)
-                    },
-                    budget: &budget
-                )
-                env = loaded.environment
-                if options.targetOnly { checkRange = loaded.targetDeclarationRange }
-            } else if peekBytes.first == 0x7B
-                || (peekBytes.count >= 4 && peekBytes[0] == 0xEF && peekBytes[1] == 0xBB && peekBytes[2] == 0xBF
-                    && peekBytes[3] == 0x7B)
-            {
-                env = try LeanExportParser.parseNDJSONStream(
-                    readChunk: { () throws(LeanError) -> [UInt8] in
-                        guard let chunk = try? handle.read(upToCount: 256 * 1024), !chunk.isEmpty else { return [] }
-                        return [UInt8](chunk)
-                    },
-                    budget: &budget
-                )
-            } else {
-                guard let data = try? Data(contentsOf: URL(fileURLWithPath: options.filePath)) else {
-                    fail("cannot read export file \(options.filePath)", code: 66)
-                }
-                env = try LeanExportParser.parse(bytes: [UInt8](data), budget: &budget)
+            if options.streamMode {
+                try runStreamLeanCheck(fd: handle.fileDescriptor, options: options, budget: &budget)
+                exit(0)
             }
+            var (env, checkRange) = try loadLeanEnvironment(
+                handle: handle,
+                peekBytes: peekBytes,
+                options: options,
+                budget: &budget
+            )
             env.sealForChecking()
             let range = checkRange ?? (0 ..< env.declarationOrder.count)
             let report = try await LeanChecker.checkRangeParallel(
@@ -100,6 +77,88 @@ extension AFormalCLI {
             }
             exit(1)
         }
+    }
+
+    private static func loadLeanEnvironment(
+        handle: FileHandle,
+        peekBytes: [UInt8],
+        options: LeanCheckOptions,
+        budget: inout Budget
+    ) throws(LeanError) -> (LeanEnvironment, Range<Int>?) {
+        if !options.oleanPaths.isEmpty {
+            guard let data = try? Data(contentsOf: URL(fileURLWithPath: options.filePath)) else {
+                fail("cannot read export file \(options.filePath)", code: 66)
+            }
+            let rootName = URL(fileURLWithPath: options.filePath).deletingPathExtension().lastPathComponent
+            let loaded = try LeanOLeanLoader.loadWithImports(
+                rootName: rootName,
+                rootBytes: [UInt8](data),
+                resolveImport: { modName throws(LeanError) in
+                    try resolveOLeanFile(moduleName: modName, searchPaths: options.oleanPaths)
+                },
+                budget: &budget
+            )
+            return (loaded.environment, options.targetOnly ? loaded.targetDeclarationRange : nil)
+        }
+        if peekBytes.first == 0x7B
+            || (peekBytes.count >= 4 && peekBytes[0] == 0xEF && peekBytes[1] == 0xBB && peekBytes[2] == 0xBF
+                && peekBytes[3] == 0x7B)
+        {
+            let fd = handle.fileDescriptor
+            let env = try LeanExportParser.parseNDJSONStream(
+                readChunk: { () throws(LeanError) -> [UInt8] in readChunkFromFD(fd) },
+                budget: &budget
+            )
+            return (env, nil)
+        }
+        if peekBytes.count >= 5, peekBytes[0] == 0x6F, peekBytes[1] == 0x6C, peekBytes[2] == 0x65,
+            peekBytes[3] == 0x61, peekBytes[4] == 0x6E
+        {
+            guard let data = try? Data(contentsOf: URL(fileURLWithPath: options.filePath)) else {
+                fail("cannot read export file \(options.filePath)", code: 66)
+            }
+            return (try LeanExportParser.parse(bytes: [UInt8](data), budget: &budget), nil)
+        }
+        let fd = handle.fileDescriptor
+        let env = try LeanExportParser.parseClassicStream(
+            readChunk: { () throws(LeanError) -> [UInt8] in readChunkFromFD(fd) },
+            budget: &budget
+        )
+        return (env, nil)
+    }
+
+    private static func runStreamLeanCheck(
+        fd: Int32,
+        options: LeanCheckOptions,
+        budget: inout Budget
+    ) throws(LeanError) {
+        let sReport = try LeanChecker.checkClassicStream(
+            readChunk: { () throws(LeanError) -> [UInt8] in readChunkFromFD(fd) },
+            allowedAxioms: options.allowed,
+            reclaimTheoremProofs: true,
+            budget: &budget
+        )
+        if options.jsonOutput {
+            print(
+                "{\"status\":\"ok\",\"checkedDeclarations\":\(sReport.checkedDeclarations),\"peakExprNodes\":\(sReport.peakExprNodes),\"retainedExprNodes\":\(sReport.retainedExprNodes),\"reclaimedProofExprs\":\(sReport.reclaimedProofExprs)}"
+            )
+        } else {
+            print(
+                "aformal lean-check --stream: ok (\(sReport.checkedDeclarations) declaration(s), peak \(sReport.peakExprNodes) exprs, reclaimed \(sReport.reclaimedProofExprs) proof exprs)"
+            )
+        }
+    }
+
+    /// Zero-autorelease POSIX chunk reader so streaming 100M-line files stays in constant RAM on macOS & Linux.
+    private static func readChunkFromFD(_ fd: Int32, chunkSize: Int = 512 * 1024) -> [UInt8] {
+        var buf = [UInt8](repeating: 0, count: chunkSize)
+        let n = buf.withUnsafeMutableBytes { raw in
+            // SAFETY: `raw.baseAddress` is valid for `raw.count` bytes.
+            unsafe read(fd, raw.baseAddress, raw.count)
+        }
+        if n <= 0 { return [] }
+        if n < buf.count { buf.removeLast(buf.count - n) }
+        return buf
     }
 
     private static func parseLeanCheckOptions(_ args: [String]) -> LeanCheckOptions {
@@ -143,6 +202,9 @@ extension AFormalCLI {
                     }
                     opts.maxSteps = n
                     idx += 2
+                case "--stream":
+                    opts.streamMode = true
+                    idx += 1
                 case "--json":
                     opts.jsonOutput = true
                     idx += 1
@@ -170,63 +232,5 @@ extension AFormalCLI {
             }
         }
         throw .parseError(line: 0, message: "cannot locate .olean for import `\(moduleName)` in \(searchPaths)")
-    }
-
-    static func runOLeanInspect(args: [String]) {
-        var positional: [String] = []
-        var jsonOutput = false
-        var loadEnv = false
-        for arg in args {
-            if arg == "--json" {
-                jsonOutput = true
-            } else if arg == "--load" {
-                loadEnv = true
-            } else {
-                positional.append(arg)
-            }
-        }
-        guard positional.count == 1 else {
-            fail("usage: aformal olean-inspect <file.olean> [--load] [--json]", code: 64)
-        }
-        guard let data = try? Data(contentsOf: URL(fileURLWithPath: positional[0])) else {
-            fail("cannot read olean file \(positional[0])", code: 66)
-        }
-        do {
-            var budget = Budget(
-                maxSteps: 500_000_000,
-                maxDepth: 4096,
-                maxBytes: 1024 * 1024 * 1024,
-                maxNodes: 25_000_000
-            )
-            let reader = try LeanOLeanReader(bytes: [UInt8](data), budget: &budget)
-            let summary = try reader.inspectModule(budget: &budget)
-            var loadedDecls = 0
-            var loadedExprs = 0
-            if loadEnv {
-                let env = try reader.loadEnvironment(budget: &budget)
-                loadedDecls = env.declarationOrder.count
-                loadedExprs = env.exprs.count
-            }
-            if jsonOutput {
-                let extra = loadEnv ? ",\"loadedDeclarations\":\(loadedDecls),\"exprNodes\":\(loadedExprs)" : ""
-                print(
-                    "{\"status\":\"ok\",\"leanVersion\":\"\(summary.header.leanVersion)\",\"gitHash\":\"\(summary.header.gitHash)\",\"usesGMP\":\(summary.header.usesGMP),\"imports\":\(summary.imports.count),\"constNames\":\(summary.constNames.count),\"constants\":\(summary.constantCount),\"extraConstNames\":\(summary.extraConstCount)\(extra)}"
-                )
-            } else {
-                let extra = loadEnv ? ", decoded \(loadedDecls) decl(s) / \(loadedExprs) expr node(s)" : ""
-                print(
-                    "aformal olean-inspect: Lean \(summary.header.leanVersion) (\(summary.header.gitHash.prefix(12))), \(summary.imports.count) import(s), \(summary.constNames.count) constant(s)\(extra)"
-                )
-            }
-            exit(0)
-        } catch {
-            if jsonOutput {
-                let escaped = "\(error)".replacing("\"", with: "\\\"")
-                print("{\"status\":\"failed\",\"error\":\"\(escaped)\"}")
-            } else {
-                writeStderr("aformal olean-inspect: failed: \(error)\n")
-            }
-            exit(1)
-        }
     }
 }

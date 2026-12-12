@@ -8,8 +8,14 @@ public enum LeanExportParser {
         var env = LeanEnvironment()
         /// Dense lookup tables indexed by export ID (`-1` / `nil` = unset), avoiding dictionary hashing overhead.
         var names: [String?] = [""]
-        var levelMap: [Int] = [0]
-        var exprMap: [Int] = []
+        var levelMap: [Int32] = [0]
+        var exprMap: [Int32] = []
+        /// Sliding proof-local map for streaming mode (`id >= proofWindowBaseID`), keeping `exprMap`
+        /// O(shared types/defs) instead of O(100M total lines) on multi-gigabyte proofs.
+        var streamingReclaimEnabled = false
+        var lastNonProofExprCount = 0
+        var proofWindowBaseID = 0
+        var proofWindow: [Int32] = []
 
         mutating func setName(_ id: Int, _ value: String) {
             if id >= names.count { names.append(contentsOf: repeatElement(nil, count: id - names.count + 1)) }
@@ -20,24 +26,62 @@ public enum LeanExportParser {
 
         mutating func setLevel(_ id: Int, _ value: Int) {
             if id >= levelMap.count { levelMap.append(contentsOf: repeatElement(-1, count: id - levelMap.count + 1)) }
-            levelMap[id] = value
+            levelMap[id] = Int32(value)
         }
 
         func level(_ id: Int) -> Int? {
             guard id >= 0, id < levelMap.count else { return nil }
             let v = levelMap[id]
-            return v >= 0 ? v : nil
+            return v >= 0 ? Int(v) : nil
         }
 
         mutating func setExpr(_ id: Int, _ value: Int) {
+            if streamingReclaimEnabled && id >= proofWindowBaseID {
+                let offset = id - proofWindowBaseID
+                if offset >= proofWindow.count {
+                    proofWindow.append(contentsOf: repeatElement(-1, count: offset - proofWindow.count + 1))
+                }
+                proofWindow[offset] = Int32(value)
+                return
+            }
             if id >= exprMap.count { exprMap.append(contentsOf: repeatElement(-1, count: id - exprMap.count + 1)) }
-            exprMap[id] = value
+            exprMap[id] = Int32(value)
         }
 
         func expr(_ id: Int) -> Int? {
+            if streamingReclaimEnabled && id >= proofWindowBaseID {
+                let offset = id - proofWindowBaseID
+                guard offset < proofWindow.count else { return nil }
+                let v = proofWindow[offset]
+                return v >= 0 ? Int(v) : nil
+            }
             guard id >= 0, id < exprMap.count else { return nil }
             let v = exprMap[id]
-            return v >= 0 ? v : nil
+            return v >= 0 ? Int(v) : nil
+        }
+
+        /// Flushes any proof-window entries into the permanent `exprMap` (called when a non-opaque decl commits).
+        mutating func commitProofWindow(newWatermark: Int) {
+            if !proofWindow.isEmpty {
+                let needed = proofWindowBaseID + proofWindow.count
+                if needed > exprMap.count {
+                    exprMap.append(contentsOf: repeatElement(-1, count: needed - exprMap.count))
+                }
+                for i in 0 ..< proofWindow.count where proofWindow[i] >= 0 {
+                    exprMap[proofWindowBaseID + i] = proofWindow[i]
+                }
+                proofWindowBaseID = needed
+                proofWindow.removeAll(keepingCapacity: true)
+            }
+            lastNonProofExprCount = newWatermark
+        }
+
+        /// Discards the entire proof-local window in O(1) after verifying an opaque `#THM`.
+        mutating func reclaimProofWindow() {
+            if !proofWindow.isEmpty {
+                proofWindowBaseID += proofWindow.count
+                proofWindow.removeAll(keepingCapacity: true)
+            }
         }
     }
 
@@ -71,27 +115,47 @@ public enum LeanExportParser {
             let lineStart = starts[idx]
             let rawEnd = (idx + 1 < lineCount) ? (starts[idx + 1] - 1) : bytes.count
             let lineEnd = (rawEnd > lineStart && bytes[rawEnd - 1] == 0x0D) ? (rawEnd - 1) : rawEnd
-
-            tokens.removeAll(keepingCapacity: true)
-            tokenizeLine(bytes, start: lineStart, end: lineEnd, into: &tokens)
-            guard !tokens.isEmpty else { continue }
-            let firstByte = bytes[tokens[0].start]
-            if firstByte == 0x3B
-                || (firstByte == 0x2D && tokens[0].end - tokens[0].start >= 2 && bytes[tokens[0].start + 1] == 0x2D)
-            {
-                continue
-            }
-            if lineNo == 1, tokens.count == 1, containsByte(bytes, slice: tokens[0], byte: 0x2E) { continue }
-
-            if firstByte == 0x23 {
-                try parseDeclarationRecord(bytes, tokens: tokens, line: lineNo, state: &state)
-            } else if tokens.count >= 2, let id = parseInt(bytes, tokens[0]), id >= 0 {
-                try parseIndexedRecord(bytes, id: id, tokens: tokens, line: lineNo, state: &state, budget: &budget)
-            } else {
-                throw .parseError(line: lineNo, message: "unrecognized record")
-            }
+            try parseClassicLine(
+                bytes,
+                start: lineStart,
+                end: lineEnd,
+                lineNo: lineNo,
+                tokens: &tokens,
+                state: &state,
+                budget: &budget
+            )
         }
         return state.env
+    }
+
+    // swiftlint:disable:next function_parameter_count
+    static func parseClassicLine(
+        _ bytes: [UInt8],
+        start: Int,
+        end: Int,
+        lineNo: Int,
+        tokens: inout [TokenSlice],
+        state: inout ParseState,
+        budget: inout Budget
+    ) throws(LeanError) {
+        tokens.removeAll(keepingCapacity: true)
+        tokenizeLine(bytes, start: start, end: end, into: &tokens)
+        guard !tokens.isEmpty else { return }
+        let firstByte = bytes[tokens[0].start]
+        if firstByte == 0x3B
+            || (firstByte == 0x2D && tokens[0].end - tokens[0].start >= 2 && bytes[tokens[0].start + 1] == 0x2D)
+        {
+            return
+        }
+        if lineNo == 1, tokens.count == 1, containsByte(bytes, slice: tokens[0], byte: 0x2E) { return }
+
+        if firstByte == 0x23 {
+            try parseDeclarationRecord(bytes, tokens: tokens, line: lineNo, state: &state)
+        } else if tokens.count >= 2, let id = parseInt(bytes, tokens[0]), id >= 0 {
+            try parseIndexedRecord(bytes, id: id, tokens: tokens, line: lineNo, state: &state, budget: &budget)
+        } else {
+            throw .parseError(line: lineNo, message: "unrecognized record")
+        }
     }
 
     private static func tokenizeLine(_ bytes: [UInt8], start: Int, end: Int, into out: inout [TokenSlice]) {

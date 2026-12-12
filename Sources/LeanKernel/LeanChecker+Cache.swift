@@ -3,11 +3,11 @@ internal import FormalSupport
 extension LeanChecker {
     /// Clears per-declaration WHNF, type-inference, and union-find caches when reclaiming scratch nodes.
     mutating func clearCaches() {
-        whnfCache.removeAll(keepingCapacity: true)
-        whnfCoreCache.removeAll(keepingCapacity: true)
-        inferCache.removeAll(keepingCapacity: true)
-        equivParent.removeAll(keepingCapacity: true)
-        failedDefEq.removeAll(keepingCapacity: true)
+        if !whnfCache.isEmpty { whnfCache.removeAll(keepingCapacity: true) }
+        if !whnfCoreCache.isEmpty { whnfCoreCache.removeAll(keepingCapacity: true) }
+        if !inferCache.isEmpty { inferCache.removeAll(keepingCapacity: true) }
+        if !equivParent.isEmpty { equivParent.removeAll(keepingCapacity: true) }
+        if !failedDefEq.isEmpty { failedDefEq.removeAll(keepingCapacity: true) }
     }
 
     @inline(__always)
@@ -31,6 +31,18 @@ extension LeanChecker {
         }
         cur = root
         return cur
+    }
+
+    /// Zero-allocation leaf fast path for fvars and monomorphic constants.
+    @inline(__always)
+    func quickLeafType(_ exprID: Int) throws(LeanError) -> Int? {
+        switch try env.expr(exprID) {
+            case .fvar(_, _, let type): return type
+            case .const(let name, let levels) where levels.isEmpty:
+                if let decl = env.declarations[name], decl.levelParams.isEmpty { return decl.type }
+                return nil
+            default: return nil
+        }
     }
 
     /// Records two expression IDs as definitionally equal in the per-declaration union-find.

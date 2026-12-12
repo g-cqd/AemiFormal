@@ -24,17 +24,17 @@
       "statementFingerprint" : "87d0805a80c0d1d07c9074d874c7614bd17927ffd661edba26137b0a46d03f36"
     },
     {
-      "codeFingerprint" : "c7e8195d6c80be3a4904e3809b162d25ae0348a82aedc94c56f7c48d4d77db9b",
+      "codeFingerprint" : "f21c6a89bb986772102437d7183c81d383c25759bfdda5deec9434852327f386",
       "declaration" : "FingerprintSet",
-      "line" : 6,
+      "line" : 7,
       "path" : "Sources/FormalKernels/FingerprintSet.swift",
       "reference" : "tla:FingerprintSet!Safe",
       "role" : "realizes"
     },
     {
-      "codeFingerprint" : "0c2e393586082a75f3bef58f4a7f8118d81d973a395c434dfc353e0fdc7e4f55",
+      "codeFingerprint" : "fe67065e2b7e51c800d596832e8b9562ae1484f33ba68c5e9962f20569ca06b5",
       "declaration" : "FingerprintSet.controlTag(lowByte:)",
-      "line" : 25,
+      "line" : 44,
       "path" : "Sources/FormalKernels/FingerprintSet.swift",
       "reference" : "smt2:controlTag",
       "role" : "realizes",
@@ -61,7 +61,7 @@
     {
       "codeFingerprint" : "97dafef8b6bc88fee9efad4a4e83d44d158879046ca58abcc520e1983530a52b",
       "declaration" : "CDCLSolver.clampedBackjumpLevel(candidate:decisionLevel:)",
-      "line" : 54,
+      "line" : 59,
       "path" : "Sources/FormalSAT/CDCLSolver.swift",
       "reference" : "smt2:clampedBackjumpLevel",
       "role" : "realizes",
@@ -70,7 +70,7 @@
     {
       "codeFingerprint" : "61dd2b02378781b1a4edba8350516a0c13522a2274f3ca58ef8f1c9c2be468e4",
       "declaration" : "CDCLSolver.secondWatchIndex(litCount:)",
-      "line" : 64,
+      "line" : 69,
       "path" : "Sources/FormalSAT/CDCLSolver.swift",
       "reference" : "smt2:secondWatchIndex",
       "role" : "realizes",
@@ -205,7 +205,7 @@
     {
       "codeFingerprint" : "3aa3bdcc28faa3f4ed9234df03bcdc18b6a249b3025596d509e6e263250034bb",
       "declaration" : "LeanExportParser.asciiDigitValue(_:)",
-      "line" : 110,
+      "line" : 174,
       "path" : "Sources/LeanKernel/LeanExportParser.swift",
       "reference" : "smt2:asciiDigitValue",
       "role" : "realizes",

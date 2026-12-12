@@ -64,6 +64,25 @@ public struct LeanEnvironment: Sendable {
 
     /// Freezes the base arena and drops parse-time hash tables so parallel workers share `exprs` / `levels`
     /// with zero Copy-on-Write duplication while routing transient nodes into tiny per-worker scratch arrays.
+    /// Reclaims transient proof-body expressions above `exprWatermark` after verifying an opaque `#THM`.
+    /// Sound because `#THM` proof bodies are never unfolded in CIC; only called when `decl.type < exprWatermark`.
+    mutating func truncateBaseExprs(to watermark: Int) {
+        guard watermark >= 0, watermark < exprs.count else { return }
+        exprs.removeSubrange(watermark...)
+        exprMeta.removeSubrange(watermark...)
+    }
+
+    /// Replaces a verified `#THM`'s stored proof-body index with a sentinel after verification.
+    mutating func eraseVerifiedTheoremBody(named name: String) {
+        guard case .theorem(let n, let params, let type, _) = declarations[name] else { return }
+        declarations[name] = .theorem(name: n, levelParams: params, type: type, value: -1)
+    }
+
+    /// Temporarily unseals base arena for appending the next streamed declaration batch.
+    mutating func unsealForStreaming() {
+        isSealed = false
+    }
+
     public mutating func sealForChecking() {
         isSealed = true
         exprIndex.removeAll(keepingCapacity: false)
@@ -96,14 +115,12 @@ public struct LeanEnvironment: Sendable {
 
     public mutating func internLevel(_ level: LeanLevel, budget: inout Budget) throws(LeanError) -> Int {
         if isSealed {
-            if let existing = scratchLevelIndex[level] { return existing }
             do {
                 try budget.checkNodes(totalLevelCount + totalExprCount + 1, operation: "LeanEnvironment.internLevel")
             } catch { throw .limit(error) }
             let id = levels.count + scratchLevels.count
             scratchLevels.append(level)
             scratchLevelHasParam.append(computeLevelHasParam(level))
-            scratchLevelIndex[level] = id
             return id
         }
         if let existing = levelIndex[level] { return existing }
@@ -119,14 +136,12 @@ public struct LeanEnvironment: Sendable {
 
     public mutating func internExpr(_ expr: LeanExpr, budget: inout Budget) throws(LeanError) -> Int {
         if isSealed {
-            if let existing = scratchExprIndex[expr] { return existing }
             do {
                 try budget.checkNodes(totalLevelCount + totalExprCount + 1, operation: "LeanEnvironment.internExpr")
             } catch { throw .limit(error) }
             let id = exprs.count + scratchExprs.count
             scratchExprs.append(expr)
             scratchExprMeta.append(computeExprMeta(expr))
-            scratchExprIndex[expr] = id
             return id
         }
         if let existing = exprIndex[expr] { return existing }
@@ -161,7 +176,6 @@ public struct LeanEnvironment: Sendable {
     public mutating func restoreScratch(_ checkpoint: ScratchCheckpoint) {
         if isSealed {
             if scratchExprs.count > checkpoint.scratchExprCount {
-                scratchExprIndex.removeAll(keepingCapacity: true)
                 if checkpoint.scratchExprCount == 0 {
                     scratchExprs.removeAll(keepingCapacity: true)
                     scratchExprMeta.removeAll(keepingCapacity: true)
@@ -171,7 +185,6 @@ public struct LeanEnvironment: Sendable {
                 }
             }
             if scratchLevels.count > checkpoint.scratchLevelCount {
-                scratchLevelIndex.removeAll(keepingCapacity: true)
                 if checkpoint.scratchLevelCount == 0 {
                     scratchLevels.removeAll(keepingCapacity: true)
                     scratchLevelHasParam.removeAll(keepingCapacity: true)

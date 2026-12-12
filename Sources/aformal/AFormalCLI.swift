@@ -55,6 +55,8 @@ struct AFormalCLI {
         var workers = 1
         var maxStates = 250_000
         var noDeadlock = false
+        var frontierOnly = false
+        var maxSteps: Int?
         var jsonOutput = false
         var simulate = false
         var traces = 200
@@ -91,6 +93,12 @@ struct AFormalCLI {
                 case "--no-deadlock", "-deadlock":
                     opts.noDeadlock = true
                     idx += 1
+                case "--frontier-only":
+                    opts.frontierOnly = true
+                    idx += 1
+                case "--max-steps":
+                    opts.maxSteps = parsePositiveInt(args, at: idx + 1, flag: "--max-steps")
+                    idx += 2
                 case "--json":
                     opts.jsonOutput = true
                     idx += 1
@@ -122,7 +130,8 @@ struct AFormalCLI {
         else { fail("cannot read TLA+ spec or config file", code: 66) }
 
         do {
-            var budget = Budget(maxSteps: 20_000_000, maxStates: opts.maxStates)
+            let steps = opts.maxSteps ?? max(50_000_000, opts.maxStates * 100)
+            var budget = Budget(maxSteps: steps, maxStates: opts.maxStates)
             let module = try TLAParser.parse(specText, budget: &budget)
             var config = try TLAConfig.parse(cfgText, budget: &budget)
             if opts.noDeadlock { config.checkDeadlock = false }
@@ -136,6 +145,8 @@ struct AFormalCLI {
                         seed: opts.seed,
                         budget: &budget
                     )
+                } else if opts.frontierOnly {
+                    try TLCChecker.checkFrontierOnly(module: module, config: config, budget: &budget)
                 } else if opts.workers > 1 {
                     try await TLCChecker.checkParallel(
                         module: module,
