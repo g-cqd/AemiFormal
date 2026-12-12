@@ -58,11 +58,31 @@ public enum SMTSolver {
         script: SMTScript,
         budget: inout Budget
     ) throws(SATError) -> (results: [SMTCheckResult], output: String) {
+        let ran = try executeScript(script: script, formatText: true, budget: &budget)
+        return (ran.results, ran.output)
+    }
+
+    /// Checks a single ``SMTScript`` and returns its last verdict plus structured variable
+    /// assignments when satisfiable.
+    public static func checkModel(
+        script: SMTScript,
+        budget: inout Budget
+    ) throws(SATError) -> (result: SMTCheckResult, model: [String: SMTModelValue]) {
+        let ran = try executeScript(script: script, formatText: false, budget: &budget)
+        return (ran.results.last ?? .unsat, ran.lastModel)
+    }
+
+    private static func executeScript(
+        script: SMTScript,
+        formatText: Bool,
+        budget: inout Budget
+    ) throws(SATError) -> (results: [SMTCheckResult], output: String, lastModel: [String: SMTModelValue]) {
         var scopes: [ScopeFrame] = [ScopeFrame()]
         var state = ActiveState()
         var results: [SMTCheckResult] = []
         var outputLines: [String] = []
-        var lastModel: String?
+        var lastModelText: String?
+        var lastModelValues: [String: SMTModelValue] = [:]
 
         for cmd in script.commands {
             switch cmd {
@@ -93,23 +113,32 @@ public enum SMTSolver {
                     }
                 case .checkSat:
                     state.assertions = scopes.flatMap(\.assertions)
-                    let (verdict, modelText) = try checkState(state, terms: script.terms, budget: &budget)
-                    results.append(verdict)
-                    outputLines.append(verdict.rawValue)
-                    lastModel = modelText
+                    let checked = try checkStateModel(state, terms: script.terms, budget: &budget)
+                    results.append(checked.result)
+                    lastModelValues = checked.model
+                    if formatText {
+                        outputLines.append(checked.result.rawValue)
+                        lastModelText =
+                            checked.result == .sat
+                            ? formatModel(sortedDecls: checked.sortedDecls, values: checked.model) : nil
+                    }
                 case .getModel:
-                    if let lastModel { outputLines.append(lastModel) }
+                    if formatText, let lastModelText { outputLines.append(lastModelText) }
             }
         }
         let output = outputLines.isEmpty ? "" : outputLines.joined(separator: "\n") + "\n"
-        return (results, output)
+        return (results, output, lastModelValues)
     }
 
-    private static func checkState(
+    private static func checkStateModel(
         _ active: ActiveState,
         terms: [SMTTerm],
         budget: inout Budget
-    ) throws(SATError) -> (SMTCheckResult, String?) {
+    ) throws(SATError) -> (
+        result: SMTCheckResult,
+        model: [String: SMTModelValue],
+        sortedDecls: [(key: String, value: SMTSort)]
+    ) {
         let sortedDecls = active.declared.sorted(by: { $0.key < $1.key })
         var evalCtx = EvalContext(
             terms: terms,
@@ -138,29 +167,42 @@ public enum SMTSolver {
         let solveRes = try evalCtx.blaster.aig.solver.solve(budget: &evalCtx.budget)
         budget = evalCtx.budget
         switch solveRes {
-            case .sat(let model):
-                return (.sat, formatModel(sortedDecls: sortedDecls, env: evalCtx.env, satModel: model))
+            case .sat(let satModel):
+                var values: [String: SMTModelValue] = [:]
+                for (name, sort) in sortedDecls {
+                    guard let val = evalCtx.env[name] else { continue }
+                    switch (sort, val) {
+                        case (.bool, .bool(let lit)):
+                            let raw = satModel[lit.variable]
+                            values[name] = .bool(lit.isNegated ? !raw : raw)
+                        case (.bitVec, .bv(let bits)):
+                            let bools = bits.map { lit -> Bool in
+                                let raw = satModel[lit.variable]
+                                return lit.isNegated ? !raw : raw
+                            }
+                            values[name] = .bv(bools)
+                        default:
+                            break
+                    }
+                }
+                return (.sat, values, sortedDecls)
             case .unsat:
-                return (.unsat, nil)
+                return (.unsat, [:], sortedDecls)
         }
     }
 
     private static func formatModel(
         sortedDecls: [(key: String, value: SMTSort)],
-        env: [String: BitValue],
-        satModel: [Bool]
+        values: [String: SMTModelValue]
     ) -> String {
         var lines = ["("]
         for (name, sort) in sortedDecls {
-            guard let val = env[name] else { continue }
+            guard let val = values[name] else { continue }
             switch (sort, val) {
-                case (.bool, .bool(let lit)):
-                    let raw = satModel[lit.variable]
-                    let truth = lit.isNegated ? !raw : raw
+                case (.bool, .bool(let truth)):
                     lines.append("  (define-fun |\(name)| () Bool \(truth ? "true" : "false"))")
-                case (.bitVec(let w), .bv(let bits)):
-                    let litStr = formatBVBits(bits, satModel: satModel)
-                    lines.append("  (define-fun |\(name)| () (_ BitVec \(w)) \(litStr))")
+                case (.bitVec(let w), .bv(let bools)):
+                    lines.append("  (define-fun |\(name)| () (_ BitVec \(w)) \(formatBVBits(bools)))")
                 default:
                     break
             }
@@ -169,11 +211,7 @@ public enum SMTSolver {
         return lines.joined(separator: "\n")
     }
 
-    private static func formatBVBits(_ bits: [SATLiteral], satModel: [Bool]) -> String {
-        let bools = bits.map { lit -> Bool in
-            let raw = satModel[lit.variable]
-            return lit.isNegated ? !raw : raw
-        }
+    private static func formatBVBits(_ bools: [Bool]) -> String {
         if bools.count % 4 == 0 {
             let hexChars = Array("0123456789abcdef")
             var out = "#x"

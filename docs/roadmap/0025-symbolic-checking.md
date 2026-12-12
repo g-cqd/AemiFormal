@@ -1,5 +1,5 @@
 ---
-status: not-started
+status: done
 phase: proof
 milestone: M7
 target: Symbolic

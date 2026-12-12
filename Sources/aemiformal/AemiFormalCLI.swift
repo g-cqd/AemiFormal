@@ -30,6 +30,8 @@ struct AemiFormalCLI {
                 runOLeanInspect(args: rest)
             case "smt-check":
                 runSMTCheck(args: rest)
+            case "symbolic":
+                runSymbolic(args: rest)
             case "-h", "--help", "help":
                 printUsage()
                 exit(0)
@@ -174,6 +176,7 @@ struct AemiFormalCLI {
               aemiformal lean-check <export> [--workers N] [--allow-axiom NAME] [--json]
               aemiformal olean-inspect <file.olean> [--json]
               aemiformal smt-check <file.smt2> [--json]
+              aemiformal symbolic <spec.tla> [--mode bmc|inductive|kinduction|ic3] [--inv NAME] [--depth N] [--width N] [--json]
 
             """
         )
