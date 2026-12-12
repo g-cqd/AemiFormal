@@ -1,8 +1,9 @@
-# ADR-0012: Term Store Architecture Decision (Roadmap 0038)
+---
+status: accepted
+date: 2026-12-12
+---
 
-- **Status:** Accepted
-- **Date:** 2026-12-12
-- **Roadmap:** `0038-term-store.md`
+# 0012 — Term store architecture decision (Roadmap 0038)
 
 ## Context
 
