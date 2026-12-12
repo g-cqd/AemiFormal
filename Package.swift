@@ -23,6 +23,9 @@ let package = Package(
         .library(name: "PlusCal", targets: ["PlusCal"]),
         .library(name: "TLAPS", targets: ["TLAPS"]),
         .library(name: "LeanKernel", targets: ["LeanKernel"]),
+        .library(name: "LeanRuntime", targets: ["LeanRuntime"]),
+        .library(name: "LeanIR", targets: ["LeanIR"]),
+        .library(name: "LeanHost", targets: ["LeanHost"]),
         .library(name: "TLACore", targets: ["TLACore"]),
         .library(name: "TLC", targets: ["TLC"]),
         .executable(name: "aemiformal", targets: ["aemiformal"])
@@ -75,6 +78,21 @@ let package = Package(
             swiftSettings: kernelSettings
         ),
         .target(
+            name: "LeanRuntime",
+            dependencies: ["FormalSupport", "LeanKernel"],
+            swiftSettings: kernelSettings
+        ),
+        .target(
+            name: "LeanIR",
+            dependencies: ["FormalSupport", "LeanKernel", "LeanRuntime"],
+            swiftSettings: kernelSettings
+        ),
+        .target(
+            name: "LeanHost",
+            dependencies: ["FormalSupport", "LeanKernel", "LeanRuntime", "LeanIR"],
+            swiftSettings: kernelSettings
+        ),
+        .target(
             name: "TLACore",
             dependencies: ["FormalSupport", "FormalKernels"],
             swiftSettings: kernelSettings
@@ -94,8 +112,8 @@ let package = Package(
         .testTarget(
             name: "AemiFormalTests",
             dependencies: [
-                "FormalKernels", "FormalSupport", "FormalSAT", "Symbolic", "PlusCal", "TLAPS", "LeanKernel", "TLACore",
-                "TLC"
+                "FormalKernels", "FormalSupport", "FormalSAT", "Symbolic", "PlusCal", "TLAPS", "LeanKernel",
+                "LeanRuntime", "LeanIR", "LeanHost", "TLACore", "TLC"
             ],
             swiftSettings: strictSettings
         )
