@@ -32,6 +32,23 @@ public enum LeanIRInterpreter {
         let extraArgs: [LeanValue]
     }
 
+    /// @fc:proof realizes smt2:canReuseSlot
+    /// @fc:spec requires: refCount >= 0
+    /// @fc:spec ensures: implies(result, refCount == 1)
+    /// @fc:spec ensures: implies(refCount != 1, !result)
+    public static func canReuseSlot(refCount: Int) -> Bool {
+        refCount == 1
+    }
+
+    /// @fc:proof realizes smt2:canPushFrame
+    /// @fc:spec requires: depth >= 0
+    /// @fc:spec requires: maxDepth >= 0
+    /// @fc:spec ensures: implies(result, depth < maxDepth)
+    /// @fc:spec ensures: implies(depth >= maxDepth, !result)
+    public static func canPushFrame(depth: Int, maxDepth: Int) -> Bool {
+        depth < maxDepth
+    }
+
     /// Evaluates `entryName(args...)` in `module` under an explicit step `budget`.
     public static func evaluate(
         module: LeanIRModule,

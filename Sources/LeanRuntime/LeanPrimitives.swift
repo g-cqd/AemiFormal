@@ -2,6 +2,14 @@ internal import LeanKernel
 
 /// Implementation of core Lean 4 runtime primitives matching `lean.h` specifications (Roadmap 0021).
 public enum LeanPrimitives {
+    /// @fc:proof realizes smt2:isValidArrayIndex
+    /// @fc:spec requires: count >= 0
+    /// @fc:spec ensures: implies(result, index >= 0 && index < count)
+    /// @fc:spec ensures: implies(index < 0 || index >= count, !result)
+    public static func isValidArrayIndex(_ index: Int, count: Int) -> Bool {
+        index >= 0 && index < count
+    }
+
     /// Evaluates a built-in runtime primitive if `name` is known; returns `nil` for user-defined functions.
     public static func tryEvaluate(
         name: String,

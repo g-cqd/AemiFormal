@@ -6,6 +6,7 @@ public import TLACore
 ///
 /// Captures the visited fingerprint set, BFS frontier queue, parent pointers (for shortest
 /// counterexample trace reconstruction after resume), and statistics.
+/// @fc:proof realizes tla:TLCCheckerBFS!Safe
 public struct TLCCheckpoint: Equatable, Sendable {
     public struct Node: Equatable, Sendable {
         public let state: TLAState
@@ -34,6 +35,16 @@ public struct TLCCheckpoint: Equatable, Sendable {
         self.transitionsChecked = transitionsChecked
         self.diameter = diameter
         self.nodes = nodes
+    }
+
+    /// @fc:proof realizes smt2:remainingFrontierCount
+    /// @fc:spec requires: head >= 0
+    /// @fc:spec requires: totalNodes >= head
+    /// @fc:spec ensures: result >= 0
+    /// @fc:spec ensures: result <= totalNodes
+    /// @fc:spec ensures: head + result == totalNodes
+    public static func remainingFrontierCount(head: Int, totalNodes: Int) -> Int {
+        totalNodes - head
     }
 
     /// Serializes this checkpoint into a deterministic, checksummed binary container (zero recursion).

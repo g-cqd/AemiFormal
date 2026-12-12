@@ -25,10 +25,19 @@ public struct SymbolicConfig: Hashable, Sendable {
         self.nextName = nextName
         self.invariantName = invariantName
         self.typeInvariantName = typeInvariantName
-        self.bitWidth = bitWidth
+        self.bitWidth = Self.clampedBitWidth(bitWidth)
         self.maxDepth = maxDepth
         self.simplePath = simplePath
         self.constants = constants
         self.variableSorts = variableSorts
+    }
+
+    /// @fc:proof realizes smt2:clampedBitWidth
+    /// @fc:spec ensures: result >= 1
+    /// @fc:spec ensures: result <= 64
+    public static func clampedBitWidth(_ bits: Int) -> Int {
+        if bits < 1 { return 1 }
+        if bits > 64 { return 64 }
+        return bits
     }
 }

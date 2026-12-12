@@ -5,12 +5,13 @@ internal import TLACore
 /// proves or refutes its invariant for all $N \ge 1$ using ``SymbolicChecker`` (Roadmap 0032).
 public enum SymbolicCountingAbstraction {
     /// Emits a TLA+ counter-abstraction module with counter variable `c_<State>` per local state
-    /// and a symbolic parameter variable `N >= 1`.
-    public static func emitCounterModule(_ proto: ParameterizedProtocol) -> String {
+    /// and a symbolic parameter variable `N >= 1` bounded safely within `bitWidth`.
+    public static func emitCounterModule(_ proto: ParameterizedProtocol, bitWidth: Int = 16) -> String {
         let counterVars = proto.states.map { "c_\($0)" }
         let allVars = ["N"] + counterVars
 
-        var initClauses: [String] = ["N >= 1", "N <= 1000"]
+        let maxN = safeMaxParameter(forBitWidth: bitWidth)
+        var initClauses: [String] = ["N >= 1", "N <= \(maxN)"]
         for st in proto.states {
             if st == proto.initialState {
                 initClauses.append("c_\(st) = N")
@@ -53,6 +54,14 @@ public enum SymbolicCountingAbstraction {
             """
     }
 
+    /// Computes the maximum safe `N` parameter that cannot overflow signed `bitWidth` sums.
+    public static func safeMaxParameter(forBitWidth bitWidth: Int) -> Int {
+        let clamped = SymbolicConfig.clampedBitWidth(bitWidth)
+        if clamped <= 4 { return 3 }
+        if clamped >= 14 { return 1000 }
+        return min(1000, (1 << (clamped - 2)) - 1)
+    }
+
     /// Verifies `proto` for ALL $N \ge 1$ using inductive / IC3 symbolic checking.
     public static func verify(
         _ proto: ParameterizedProtocol,
@@ -60,7 +69,7 @@ public enum SymbolicCountingAbstraction {
         maxFrames: Int = 12,
         budget: inout Budget
     ) throws(SymbolicError) -> SymbolicResult {
-        let tla = emitCounterModule(proto)
+        let tla = emitCounterModule(proto, bitWidth: bitWidth)
         let module: TLAModule
         do {
             module = try TLAParser.parse(tla, budget: &budget)

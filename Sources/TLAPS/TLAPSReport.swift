@@ -20,4 +20,15 @@ public struct TLAPSReport: Equatable, Sendable {
         }
         .count
     }
+
+    /// @fc:proof realizes smt2:unprovedCount
+    /// @fc:spec requires: total >= 0
+    /// @fc:spec requires: proved >= 0
+    /// @fc:spec requires: proved <= total
+    /// @fc:spec ensures: result >= 0
+    /// @fc:spec ensures: result <= total
+    /// @fc:spec ensures: proved + result == total
+    public static func unprovedCount(total: Int, proved: Int) -> Int {
+        total - proved
+    }
 }

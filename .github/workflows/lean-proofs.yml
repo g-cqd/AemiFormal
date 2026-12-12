@@ -214,6 +214,13 @@ jobs:
           time .build/release/aemiformal olean-inspect /tmp/real-oleans/lib/Init/Core.olean --load --json
           time .build/release/aemiformal lean-check /tmp/real-oleans/lib/Init/Core.olean --olean-path /tmp/real-oleans/lib --workers 4 "${AXIOM_ARGS[@]}" --json
           time .build/release/aemiformal lean-check /tmp/real-oleans/lib/Init/Core.olean --olean-path /tmp/real-oleans/lib --target-only --workers 4 "${AXIOM_ARGS[@]}" --json
+          # Self-verification of AemiFormal's own formal models (Roadmap 0029):
+          .build/release/aemiformal tlc Proofs/models/FingerprintSet.tla Proofs/models/FingerprintSet.cfg
+          .build/release/aemiformal tlc Proofs/models/TLCCheckerBFS.tla Proofs/models/TLCCheckerBFS.cfg
+          .build/release/aemiformal tlc Proofs/models/PORIndependent.tla Proofs/models/PORIndependent.cfg
+          .build/release/aemiformal symbolic Proofs/models/TLCCheckerBFS.tla --mode ic3 --inv Safe --width 8
+          .build/release/aemiformal pluscal Proofs/models/CheckpointProtocol.pcal --check --inv CheckpointSafe
+          .build/release/aemiformal tlaps Proofs/models/InductiveBudget.tlaps.tla --bits 8
 
   fcheck-stage0-verify:
     name: Stage-0 fcheck v0.8.2 Verify & Z3 Proof Gate (Acyclic Bootstrap)

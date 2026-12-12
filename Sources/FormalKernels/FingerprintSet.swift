@@ -3,6 +3,7 @@
 ///
 /// Stores 1-byte `h2` control tags in a flat array probed 16 lanes at a time via NEON/AVX2
 /// (`ByteScanner.matchControlGroup`), with mirrored tail bytes so every group load stays in-bounds.
+/// @fc:proof realizes tla:FingerprintSet!Safe
 public struct FingerprintSet: Sendable {
     private static let emptyTag: UInt8 = 0x00
     private static let groupWidth = 16

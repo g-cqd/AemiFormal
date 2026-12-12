@@ -5,15 +5,25 @@
       "solver": "z3",
       "verify": true
     },
+    "tla": {
+      "paths": ["Proofs/models"],
+      "verify": true
+    },
     "require": [
       "smt2:asciiDigitValue",
       "smt2:bigNatBitLength",
       "smt2:budgetRemaining",
       "smt2:canConsumeSteps",
+      "smt2:canPushFrame",
+      "smt2:canReuseSlot",
       "smt2:clampOffset",
+      "smt2:clampedBackjumpLevel",
+      "smt2:clampedBitWidth",
       "smt2:controlTag",
       "smt2:deltaUnfoldSide",
       "smt2:isSafePowExponent",
+      "smt2:isValidArrayIndex",
+      "smt2:isValidContentLength",
       "smt2:isValidOLeanOffset",
       "smt2:levelIMax",
       "smt2:levelMax",
@@ -22,12 +32,19 @@
       "smt2:minLowLink",
       "smt2:nextProbeSlot",
       "smt2:partitionChunkSize",
+      "smt2:remainingBytes",
+      "smt2:remainingFrontierCount",
       "smt2:searchMidpoint",
+      "smt2:secondWatchIndex",
       "smt2:shiftBitOffset",
       "smt2:shiftLooseBVarRange",
       "smt2:shiftWordIndex",
       "smt2:slotIndex",
-      "smt2:workerSliceEnd"
+      "smt2:unprovedCount",
+      "smt2:workerSliceEnd",
+      "tla:FingerprintSet!Safe",
+      "tla:TLCCheckerBFS!Safe",
+      "tla:PORIndependent!Safe"
     ]
   }
 }

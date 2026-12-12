@@ -166,6 +166,16 @@ public enum PlusCalLexer {
         return PlusCalToken(kind: .symbol(text), text: text, offset: start)
     }
 
+    /// @fc:proof realizes smt2:remainingBytes
+    /// @fc:spec requires: offset >= 0
+    /// @fc:spec requires: count >= offset
+    /// @fc:spec ensures: result >= 0
+    /// @fc:spec ensures: result <= count
+    /// @fc:spec ensures: offset + result == count
+    public static func remainingBytes(offset: Int, count: Int) -> Int {
+        count - offset
+    }
+
     private static func isDigit(_ b: UInt8) -> Bool { b >= 0x30 && b <= 0x39 }
     private static func isIdentStart(_ b: UInt8) -> Bool {
         (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A) || b == 0x5F

@@ -38,6 +38,24 @@ public struct CDCLSolver: Sendable {
         self.recordProof = recordProof
     }
 
+    /// @fc:proof realizes smt2:clampedBackjumpLevel
+    /// @fc:spec requires: decisionLevel >= 0
+    /// @fc:spec requires: candidate >= 0
+    /// @fc:spec ensures: result >= 0
+    /// @fc:spec ensures: result <= decisionLevel
+    /// @fc:spec ensures: result <= candidate
+    public static func clampedBackjumpLevel(candidate: Int, decisionLevel: Int) -> Int {
+        candidate < decisionLevel ? candidate : decisionLevel
+    }
+
+    /// @fc:proof realizes smt2:secondWatchIndex
+    /// @fc:spec requires: litCount >= 2
+    /// @fc:spec ensures: result == 1
+    /// @fc:spec ensures: result < litCount
+    public static func secondWatchIndex(litCount: Int) -> Int {
+        1
+    }
+
     /// Allocates and returns a fresh propositional variable ID (`0 ..< variableCount`).
     public mutating func newVariable() -> Int {
         let v = variableCount

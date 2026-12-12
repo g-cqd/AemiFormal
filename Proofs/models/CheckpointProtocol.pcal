@@ -1,0 +1,15 @@
+---- MODULE CheckpointProtocol ----
+EXTENDS Integers, TLC
+(* --algorithm CheckpointProtocol
+variables head = 0, total = 3, saved = 0;
+begin
+  Explore:
+    while head < total do
+      head := head + 1;
+      if head = 2 then
+        saved := head;
+      end if;
+    end while;
+end algorithm; *)
+CheckpointSafe == head >= 0 /\ head <= total /\ saved >= 0 /\ saved <= head
+====

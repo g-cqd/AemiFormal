@@ -59,6 +59,60 @@ theorem controlTag_spec (lowByte : UInt8) :
   unfold controlTag_pre controlTag_post controlTag
   bv_decide
 
+/-- Precondition of `FormalLSPTransport.isValidContentLength(_:maxBytes:)`. -/
+def isValidContentLength_pre (length : Int64) (maxBytes : Int64) : Prop :=
+  (maxBytes ≥ 0)
+
+/-- Postcondition of `FormalLSPTransport.isValidContentLength(_:maxBytes:)`. -/
+def isValidContentLength_post (length : Int64) (maxBytes : Int64) (result : Bool) : Prop :=
+  ((result = true) → ((length ≥ 0) ∧ (length ≤ maxBytes))) ∧ (((length < 0) ∨ (length > maxBytes)) → (¬ (result = true)))
+
+/-- Executable Lean 4 model lifted from `FormalLSPTransport.isValidContentLength(_:maxBytes:)`. -/
+def isValidContentLength (length : Int64) (maxBytes : Int64) : Bool :=
+  ((decide (length ≥ 0)) && (decide (length ≤ maxBytes)))
+
+/-- Kernel-checked functional specification theorem for `FormalLSPTransport.isValidContentLength(_:maxBytes:)`. -/
+theorem isValidContentLength_spec (length : Int64) (maxBytes : Int64) :
+    isValidContentLength_pre length maxBytes → isValidContentLength_post length maxBytes (isValidContentLength length maxBytes) := by
+  unfold isValidContentLength_pre isValidContentLength_post isValidContentLength
+  bv_decide
+
+/-- Precondition of `CDCLSolver.clampedBackjumpLevel(candidate:decisionLevel:)`. -/
+def clampedBackjumpLevel_pre (candidate : Int64) (decisionLevel : Int64) : Prop :=
+  (decisionLevel ≥ 0) ∧ (candidate ≥ 0)
+
+/-- Postcondition of `CDCLSolver.clampedBackjumpLevel(candidate:decisionLevel:)`. -/
+def clampedBackjumpLevel_post (candidate : Int64) (decisionLevel : Int64) (result : Int64) : Prop :=
+  (result ≥ 0) ∧ (result ≤ decisionLevel) ∧ (result ≤ candidate)
+
+/-- Executable Lean 4 model lifted from `CDCLSolver.clampedBackjumpLevel(candidate:decisionLevel:)`. -/
+def clampedBackjumpLevel (candidate : Int64) (decisionLevel : Int64) : Int64 :=
+  (if (candidate < decisionLevel) then candidate else decisionLevel)
+
+/-- Kernel-checked functional specification theorem for `CDCLSolver.clampedBackjumpLevel(candidate:decisionLevel:)`. -/
+theorem clampedBackjumpLevel_spec (candidate : Int64) (decisionLevel : Int64) :
+    clampedBackjumpLevel_pre candidate decisionLevel → clampedBackjumpLevel_post candidate decisionLevel (clampedBackjumpLevel candidate decisionLevel) := by
+  unfold clampedBackjumpLevel_pre clampedBackjumpLevel_post clampedBackjumpLevel
+  bv_decide
+
+/-- Precondition of `CDCLSolver.secondWatchIndex(litCount:)`. -/
+def secondWatchIndex_pre (litCount : Int64) : Prop :=
+  (litCount ≥ 2)
+
+/-- Postcondition of `CDCLSolver.secondWatchIndex(litCount:)`. -/
+def secondWatchIndex_post (litCount : Int64) (result : Int64) : Prop :=
+  (result = 1) ∧ (result < litCount)
+
+/-- Executable Lean 4 model lifted from `CDCLSolver.secondWatchIndex(litCount:)`. -/
+def secondWatchIndex (litCount : Int64) : Int64 :=
+  1
+
+/-- Kernel-checked functional specification theorem for `CDCLSolver.secondWatchIndex(litCount:)`. -/
+theorem secondWatchIndex_spec (litCount : Int64) :
+    secondWatchIndex_pre litCount → secondWatchIndex_post litCount (secondWatchIndex litCount) := by
+  unfold secondWatchIndex_pre secondWatchIndex_post secondWatchIndex
+  bv_decide
+
 /-- Precondition of `Budget.budgetRemaining(limit:used:)`. -/
 def budgetRemaining_pre (limit : Int64) (used : Int64) : Prop :=
   (limit ≥ 0) ∧ (used ≥ 0) ∧ (used ≤ limit)
@@ -129,6 +183,42 @@ def clampOffset (offset : Int64) (count : Int64) : Int64 :=
 theorem clampOffset_spec (offset : Int64) (count : Int64) :
     clampOffset_pre offset count → clampOffset_post offset count (clampOffset offset count) := by
   unfold clampOffset_pre clampOffset_post clampOffset
+  bv_decide
+
+/-- Precondition of `LeanIRInterpreter.canReuseSlot(refCount:)`. -/
+def canReuseSlot_pre (refCount : Int64) : Prop :=
+  (refCount ≥ 0)
+
+/-- Postcondition of `LeanIRInterpreter.canReuseSlot(refCount:)`. -/
+def canReuseSlot_post (refCount : Int64) (result : Bool) : Prop :=
+  ((result = true) → (refCount = 1)) ∧ ((refCount ≠ 1) → (¬ (result = true)))
+
+/-- Executable Lean 4 model lifted from `LeanIRInterpreter.canReuseSlot(refCount:)`. -/
+def canReuseSlot (refCount : Int64) : Bool :=
+  (decide (refCount = 1))
+
+/-- Kernel-checked functional specification theorem for `LeanIRInterpreter.canReuseSlot(refCount:)`. -/
+theorem canReuseSlot_spec (refCount : Int64) :
+    canReuseSlot_pre refCount → canReuseSlot_post refCount (canReuseSlot refCount) := by
+  unfold canReuseSlot_pre canReuseSlot_post canReuseSlot
+  bv_decide
+
+/-- Precondition of `LeanIRInterpreter.canPushFrame(depth:maxDepth:)`. -/
+def canPushFrame_pre (depth : Int64) (maxDepth : Int64) : Prop :=
+  (depth ≥ 0) ∧ (maxDepth ≥ 0)
+
+/-- Postcondition of `LeanIRInterpreter.canPushFrame(depth:maxDepth:)`. -/
+def canPushFrame_post (depth : Int64) (maxDepth : Int64) (result : Bool) : Prop :=
+  ((result = true) → (depth < maxDepth)) ∧ ((depth ≥ maxDepth) → (¬ (result = true)))
+
+/-- Executable Lean 4 model lifted from `LeanIRInterpreter.canPushFrame(depth:maxDepth:)`. -/
+def canPushFrame (depth : Int64) (maxDepth : Int64) : Bool :=
+  (decide (depth < maxDepth))
+
+/-- Kernel-checked functional specification theorem for `LeanIRInterpreter.canPushFrame(depth:maxDepth:)`. -/
+theorem canPushFrame_spec (depth : Int64) (maxDepth : Int64) :
+    canPushFrame_pre depth maxDepth → canPushFrame_post depth maxDepth (canPushFrame depth maxDepth) := by
+  unfold canPushFrame_pre canPushFrame_post canPushFrame
   bv_decide
 
 /-- Precondition of `BigNat.isSafePowExponent(_:)`. -/
@@ -365,6 +455,78 @@ theorem isValidOLeanOffset_spec (offset : Int64) (fileCount : Int64) :
   unfold isValidOLeanOffset_pre isValidOLeanOffset_post isValidOLeanOffset
   bv_decide
 
+/-- Precondition of `LeanPrimitives.isValidArrayIndex(_:count:)`. -/
+def isValidArrayIndex_pre (index : Int64) (count : Int64) : Prop :=
+  (count ≥ 0)
+
+/-- Postcondition of `LeanPrimitives.isValidArrayIndex(_:count:)`. -/
+def isValidArrayIndex_post (index : Int64) (count : Int64) (result : Bool) : Prop :=
+  ((result = true) → ((index ≥ 0) ∧ (index < count))) ∧ (((index < 0) ∨ (index ≥ count)) → (¬ (result = true)))
+
+/-- Executable Lean 4 model lifted from `LeanPrimitives.isValidArrayIndex(_:count:)`. -/
+def isValidArrayIndex (index : Int64) (count : Int64) : Bool :=
+  ((decide (index ≥ 0)) && (decide (index < count)))
+
+/-- Kernel-checked functional specification theorem for `LeanPrimitives.isValidArrayIndex(_:count:)`. -/
+theorem isValidArrayIndex_spec (index : Int64) (count : Int64) :
+    isValidArrayIndex_pre index count → isValidArrayIndex_post index count (isValidArrayIndex index count) := by
+  unfold isValidArrayIndex_pre isValidArrayIndex_post isValidArrayIndex
+  bv_decide
+
+/-- Precondition of `PlusCalLexer.remainingBytes(offset:count:)`. -/
+def remainingBytes_pre (offset : Int64) (count : Int64) : Prop :=
+  (offset ≥ 0) ∧ (count ≥ offset)
+
+/-- Postcondition of `PlusCalLexer.remainingBytes(offset:count:)`. -/
+def remainingBytes_post (offset : Int64) (count : Int64) (result : Int64) : Prop :=
+  (result ≥ 0) ∧ (result ≤ count) ∧ ((offset + result) = count)
+
+/-- Executable Lean 4 model lifted from `PlusCalLexer.remainingBytes(offset:count:)`. -/
+def remainingBytes (offset : Int64) (count : Int64) : Int64 :=
+  (count - offset)
+
+/-- Kernel-checked functional specification theorem for `PlusCalLexer.remainingBytes(offset:count:)`. -/
+theorem remainingBytes_spec (offset : Int64) (count : Int64) :
+    remainingBytes_pre offset count → remainingBytes_post offset count (remainingBytes offset count) := by
+  unfold remainingBytes_pre remainingBytes_post remainingBytes
+  bv_decide
+
+/-- Precondition of `SymbolicConfig.clampedBitWidth(_:)`. -/
+def clampedBitWidth_pre (bits : Int64) : Prop :=
+  True
+
+/-- Postcondition of `SymbolicConfig.clampedBitWidth(_:)`. -/
+def clampedBitWidth_post (bits : Int64) (result : Int64) : Prop :=
+  (result ≥ 1) ∧ (result ≤ 64)
+
+/-- Executable Lean 4 model lifted from `SymbolicConfig.clampedBitWidth(_:)`. -/
+def clampedBitWidth (bits : Int64) : Int64 :=
+  if (bits < 1) then 1 else if (bits > 64) then 64 else bits
+
+/-- Kernel-checked functional specification theorem for `SymbolicConfig.clampedBitWidth(_:)`. -/
+theorem clampedBitWidth_spec (bits : Int64) :
+    clampedBitWidth_pre bits → clampedBitWidth_post bits (clampedBitWidth bits) := by
+  unfold clampedBitWidth_pre clampedBitWidth_post clampedBitWidth
+  bv_decide
+
+/-- Precondition of `TLAPSReport.unprovedCount(total:proved:)`. -/
+def unprovedCount_pre (total : Int64) (proved : Int64) : Prop :=
+  (total ≥ 0) ∧ (proved ≥ 0) ∧ (proved ≤ total)
+
+/-- Postcondition of `TLAPSReport.unprovedCount(total:proved:)`. -/
+def unprovedCount_post (total : Int64) (proved : Int64) (result : Int64) : Prop :=
+  (result ≥ 0) ∧ (result ≤ total) ∧ ((proved + result) = total)
+
+/-- Executable Lean 4 model lifted from `TLAPSReport.unprovedCount(total:proved:)`. -/
+def unprovedCount (total : Int64) (proved : Int64) : Int64 :=
+  (total - proved)
+
+/-- Kernel-checked functional specification theorem for `TLAPSReport.unprovedCount(total:proved:)`. -/
+theorem unprovedCount_spec (total : Int64) (proved : Int64) :
+    unprovedCount_pre total proved → unprovedCount_post total proved (unprovedCount total proved) := by
+  unfold unprovedCount_pre unprovedCount_post unprovedCount
+  bv_decide
+
 /-- Precondition of `TLCChecker.maxDiameter(current:depth:)`. -/
 def maxDiameter_pre (current : Int64) (depth : Int64) : Prop :=
   (current ≥ 0) ∧ (depth ≥ 0)
@@ -381,6 +543,24 @@ def maxDiameter (current : Int64) (depth : Int64) : Int64 :=
 theorem maxDiameter_spec (current : Int64) (depth : Int64) :
     maxDiameter_pre current depth → maxDiameter_post current depth (maxDiameter current depth) := by
   unfold maxDiameter_pre maxDiameter_post maxDiameter
+  bv_decide
+
+/-- Precondition of `TLCCheckpoint.remainingFrontierCount(head:totalNodes:)`. -/
+def remainingFrontierCount_pre (head : Int64) (totalNodes : Int64) : Prop :=
+  (head ≥ 0) ∧ (totalNodes ≥ head)
+
+/-- Postcondition of `TLCCheckpoint.remainingFrontierCount(head:totalNodes:)`. -/
+def remainingFrontierCount_post (head : Int64) (totalNodes : Int64) (result : Int64) : Prop :=
+  (result ≥ 0) ∧ (result ≤ totalNodes) ∧ ((head + result) = totalNodes)
+
+/-- Executable Lean 4 model lifted from `TLCCheckpoint.remainingFrontierCount(head:totalNodes:)`. -/
+def remainingFrontierCount (head : Int64) (totalNodes : Int64) : Int64 :=
+  (totalNodes - head)
+
+/-- Kernel-checked functional specification theorem for `TLCCheckpoint.remainingFrontierCount(head:totalNodes:)`. -/
+theorem remainingFrontierCount_spec (head : Int64) (totalNodes : Int64) :
+    remainingFrontierCount_pre head totalNodes → remainingFrontierCount_post head totalNodes (remainingFrontierCount head totalNodes) := by
+  unfold remainingFrontierCount_pre remainingFrontierCount_post remainingFrontierCount
   bv_decide
 
 /-- Precondition of `TarjanSCC.minLowLink(_:_:)`. -/

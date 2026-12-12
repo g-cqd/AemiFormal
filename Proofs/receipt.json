@@ -24,13 +24,48 @@
       "statementFingerprint" : "87d0805a80c0d1d07c9074d874c7614bd17927ffd661edba26137b0a46d03f36"
     },
     {
+      "codeFingerprint" : "c7e8195d6c80be3a4904e3809b162d25ae0348a82aedc94c56f7c48d4d77db9b",
+      "declaration" : "FingerprintSet",
+      "line" : 6,
+      "path" : "Sources/FormalKernels/FingerprintSet.swift",
+      "reference" : "tla:FingerprintSet!Safe",
+      "role" : "realizes"
+    },
+    {
       "codeFingerprint" : "0c2e393586082a75f3bef58f4a7f8118d81d973a395c434dfc353e0fdc7e4f55",
       "declaration" : "FingerprintSet.controlTag(lowByte:)",
-      "line" : 24,
+      "line" : 25,
       "path" : "Sources/FormalKernels/FingerprintSet.swift",
       "reference" : "smt2:controlTag",
       "role" : "realizes",
       "statementFingerprint" : "917ec1e1731a109d574e0d2f7939f23c6f26e311499661ba281ca1cde914ae49"
+    },
+    {
+      "codeFingerprint" : "01fe160531ee1f2fe600f5c2cf6f5a49032479432e2f51f1fdc3ef045ebe22ca",
+      "declaration" : "FormalLSPTransport.isValidContentLength(_:maxBytes:)",
+      "line" : 40,
+      "path" : "Sources/FormalLSP/FormalLSPTransport.swift",
+      "reference" : "smt2:isValidContentLength",
+      "role" : "realizes",
+      "statementFingerprint" : "a77e95e6af54bcad2a70f397f287e8e55dede46a8a616e111aeaf3f2b2f6cb31"
+    },
+    {
+      "codeFingerprint" : "97dafef8b6bc88fee9efad4a4e83d44d158879046ca58abcc520e1983530a52b",
+      "declaration" : "CDCLSolver.clampedBackjumpLevel(candidate:decisionLevel:)",
+      "line" : 41,
+      "path" : "Sources/FormalSAT/CDCLSolver.swift",
+      "reference" : "smt2:clampedBackjumpLevel",
+      "role" : "realizes",
+      "statementFingerprint" : "189831383189b4fd3177ad5a437456624a80e98bb145dc1f1f21a19daddf4e69"
+    },
+    {
+      "codeFingerprint" : "61dd2b02378781b1a4edba8350516a0c13522a2274f3ca58ef8f1c9c2be468e4",
+      "declaration" : "CDCLSolver.secondWatchIndex(litCount:)",
+      "line" : 51,
+      "path" : "Sources/FormalSAT/CDCLSolver.swift",
+      "reference" : "smt2:secondWatchIndex",
+      "role" : "realizes",
+      "statementFingerprint" : "1b8a189930e593e9f5f15e89b5471c74f84fd26f4e8b0925d6fe263f4404ca20"
     },
     {
       "codeFingerprint" : "5cc0c66dc81c285aa63f69aedb4dedaa93097e8571366dfabe05e93e3f8fc9f9",
@@ -67,6 +102,24 @@
       "reference" : "smt2:clampOffset",
       "role" : "realizes",
       "statementFingerprint" : "be7b9f8f823ce6961fbf875af4b8106a533cb01d6b42ee86ff47470a276dda21"
+    },
+    {
+      "codeFingerprint" : "ee3d7f1bd9e969c435a218b9ac0522b813aed426251ce99cf92fc93c6fa49a0c",
+      "declaration" : "LeanIRInterpreter.canReuseSlot(refCount:)",
+      "line" : 35,
+      "path" : "Sources/LeanIR/LeanIRInterpreter.swift",
+      "reference" : "smt2:canReuseSlot",
+      "role" : "realizes",
+      "statementFingerprint" : "ae27a0fd23331995b6dbc3ddc24062acbffae3556cb8ef287bb6290c8543350a"
+    },
+    {
+      "codeFingerprint" : "89abc5a0e91a5da398f566f61e48504c38817b64b7bbfb3dc2bea66e30c35e85",
+      "declaration" : "LeanIRInterpreter.canPushFrame(depth:maxDepth:)",
+      "line" : 43,
+      "path" : "Sources/LeanIR/LeanIRInterpreter.swift",
+      "reference" : "smt2:canPushFrame",
+      "role" : "realizes",
+      "statementFingerprint" : "ff8156252c1ee86e50280b723c018f54f308357156dc2ae8dd9e799a31948d27"
     },
     {
       "codeFingerprint" : "1fcf2b43a9d408bb6e083410f120539e5ecef8553432d4d370c082341d913afd",
@@ -186,13 +239,74 @@
       "statementFingerprint" : "e8adc527ded21af8057ec3c9b1bd111ed75f761887fd16ade6a3f6a879d6d2f7"
     },
     {
+      "codeFingerprint" : "a5acc86673be06c3d417554887151f25835303e5b04944a75a6900637ca44f30",
+      "declaration" : "LeanPrimitives.isValidArrayIndex(_:count:)",
+      "line" : 5,
+      "path" : "Sources/LeanRuntime/LeanPrimitives.swift",
+      "reference" : "smt2:isValidArrayIndex",
+      "role" : "realizes",
+      "statementFingerprint" : "223f7b584c3e703f1319b4841fd35d15fdbd78c2635f701018fe61775201c617"
+    },
+    {
+      "codeFingerprint" : "5372e0876f0f883a6c6535bb8479e967b7f9fbda6d16ae2fc36fa7f99e534431",
+      "declaration" : "PlusCalLexer.remainingBytes(offset:count:)",
+      "line" : 169,
+      "path" : "Sources/PlusCal/PlusCalLexer.swift",
+      "reference" : "smt2:remainingBytes",
+      "role" : "realizes",
+      "statementFingerprint" : "6940e386d48fcf9cc2bcbce76e510ca52233a16564334284239d74a1529399d7"
+    },
+    {
+      "codeFingerprint" : "2293a49991348d6895e24f52d2a27394ec3f9554d60388d561313aa0794a86ba",
+      "declaration" : "SymbolicConfig.clampedBitWidth(_:)",
+      "line" : 35,
+      "path" : "Sources/Symbolic/SymbolicConfig.swift",
+      "reference" : "smt2:clampedBitWidth",
+      "role" : "realizes",
+      "statementFingerprint" : "636b5615f7494d3b919c938128e37930c7ba9276192a2541512f2d299fc8d26b"
+    },
+    {
+      "codeFingerprint" : "fbb310dba02e1c574537da3b64463706aa8c5cf8a49b71aaf113160584b44672",
+      "declaration" : "TLAPSReport.unprovedCount(total:proved:)",
+      "line" : 24,
+      "path" : "Sources/TLAPS/TLAPSReport.swift",
+      "reference" : "smt2:unprovedCount",
+      "role" : "realizes",
+      "statementFingerprint" : "5fe89db4d9a9738627aa5ae66359f1e6daec97dd887d6b60ee2f65bec32dc1a7"
+    },
+    {
       "codeFingerprint" : "ab78898d97454b5bdda87e6d9d209c40c4370d902e7cb91d95af9915d238aaea",
       "declaration" : "TLCChecker.maxDiameter(current:depth:)",
-      "line" : 19,
+      "line" : 20,
       "path" : "Sources/TLC/TLCChecker.swift",
       "reference" : "smt2:maxDiameter",
       "role" : "realizes",
       "statementFingerprint" : "67a10cd6efffb832168a4fc226e9e900c243a6746f51f73acc58f92cb47f6563"
+    },
+    {
+      "codeFingerprint" : "36374d374fb96336c677006b41cf023e0285d0d2be917a6be302a92c31074030",
+      "declaration" : "TLCCheckpoint",
+      "line" : 9,
+      "path" : "Sources/TLC/TLCCheckpoint.swift",
+      "reference" : "tla:TLCCheckerBFS!Safe",
+      "role" : "realizes"
+    },
+    {
+      "codeFingerprint" : "f03b7618f06319b00a97e7b85d3dde439cb385bd7672169f159b3c3644a2d07b",
+      "declaration" : "TLCCheckpoint.remainingFrontierCount(head:totalNodes:)",
+      "line" : 40,
+      "path" : "Sources/TLC/TLCCheckpoint.swift",
+      "reference" : "smt2:remainingFrontierCount",
+      "role" : "realizes",
+      "statementFingerprint" : "c8236156ed3120fa04ff0581bc523860098e04fa7563d4deddfd0036d39457ac"
+    },
+    {
+      "codeFingerprint" : "5534a0c91e24e9dffcbd74cb724b9418407e706fa03dd6362dc750e0804533ef",
+      "declaration" : "TLCPORResult",
+      "line" : 2,
+      "path" : "Sources/TLC/TLCPORResult.swift",
+      "reference" : "tla:PORIndependent!Safe",
+      "role" : "realizes"
     },
     {
       "codeFingerprint" : "beeb78714bf7e720c1a79ad5a856076edb7b35414bce3d759ec129e12a637065",
@@ -209,9 +323,16 @@
     {
       "mode" : "solver",
       "prover" : "smt2",
-      "solverChecksPassed" : 22,
-      "statementsChecked" : 61,
+      "solverChecksPassed" : 32,
+      "statementsChecked" : 88,
       "toolchain" : "z3"
+    },
+    {
+      "mode" : "model-checker",
+      "prover" : "tla",
+      "solverChecksPassed" : 3,
+      "statementsChecked" : 25,
+      "toolchain" : "aemiformal"
     }
   ],
   "schemaVersion" : 1,
@@ -219,8 +340,9 @@
   "tcbAssumptions" : [
     "Swift compiler (swiftc) and target platform semantics",
     "SwiftSyntax source parser and AST token fingerprinting",
+    "tla explicit-state model checker (aemiformal)",
     "smt2 SMT solver (z3)"
   ],
   "tool" : "fcheck",
-  "version" : "0.8.0"
+  "version" : "0.8.3"
 }

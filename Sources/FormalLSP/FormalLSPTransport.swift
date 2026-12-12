@@ -24,6 +24,10 @@ public enum FormalLSPTransport {
                 buffer.removeAll()
                 break
             }
+            guard isValidContentLength(contentLength, maxBytes: 64 * 1024 * 1024) else {
+                buffer.removeAll()
+                break
+            }
             let bodyStart = sepRange.upperBound
             let bodyEnd = bodyStart + contentLength
             guard bodyEnd <= buffer.endIndex else { break }
@@ -31,6 +35,14 @@ public enum FormalLSPTransport {
             buffer.removeSubrange(buffer.startIndex ..< bodyEnd)
         }
         return messages
+    }
+
+    /// @fc:proof realizes smt2:isValidContentLength
+    /// @fc:spec requires: maxBytes >= 0
+    /// @fc:spec ensures: implies(result, length >= 0 && length <= maxBytes)
+    /// @fc:spec ensures: implies(length < 0 || length > maxBytes, !result)
+    public static func isValidContentLength(_ length: Int, maxBytes: Int) -> Bool {
+        length >= 0 && length <= maxBytes
     }
 
     private static func parseContentLength(_ header: String) -> Int? {
