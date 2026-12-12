@@ -9,6 +9,9 @@ struct LayeringGateTests {
     private static let allowedImports: [String: Set<String>] = [
         "FormalKernels": ["CFormalKernels", "Darwin", "Glibc"],
         "FormalSupport": ["FormalKernels"],
+        "FormalStore": ["FormalSupport", "FormalKernels", "Foundation", "Darwin", "Glibc"],
+        "FormalPretty": ["FormalSupport"],
+        "FormalParsing": ["FormalSupport", "FormalKernels"],
         "FormalSAT": ["FormalSupport"],
         "TLACore": ["FormalSupport", "FormalKernels"],
         "TLC": ["FormalSupport", "FormalKernels", "TLACore"],

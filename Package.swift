@@ -18,6 +18,9 @@ let package = Package(
     products: [
         .library(name: "FormalKernels", targets: ["FormalKernels"]),
         .library(name: "FormalSupport", targets: ["FormalSupport"]),
+        .library(name: "FormalStore", targets: ["FormalStore"]),
+        .library(name: "FormalPretty", targets: ["FormalPretty"]),
+        .library(name: "FormalParsing", targets: ["FormalParsing"]),
         .library(name: "FormalSAT", targets: ["FormalSAT"]),
         .library(name: "Symbolic", targets: ["Symbolic"]),
         .library(name: "PlusCal", targets: ["PlusCal"]),
@@ -49,6 +52,21 @@ let package = Package(
         .target(
             name: "FormalSupport",
             dependencies: ["FormalKernels"],
+            swiftSettings: kernelSettings
+        ),
+        .target(
+            name: "FormalStore",
+            dependencies: ["FormalSupport", "FormalKernels"],
+            swiftSettings: kernelSettings
+        ),
+        .target(
+            name: "FormalPretty",
+            dependencies: ["FormalSupport"],
+            swiftSettings: kernelSettings
+        ),
+        .target(
+            name: "FormalParsing",
+            dependencies: ["FormalSupport", "FormalKernels"],
             swiftSettings: kernelSettings
         ),
         .target(
@@ -133,7 +151,8 @@ let package = Package(
         .testTarget(
             name: "AemiFormalTests",
             dependencies: [
-                "FormalKernels", "FormalSupport", "FormalSAT", "Symbolic", "PlusCal", "TLAPS", "LeanKernel",
+                "FormalKernels", "FormalSupport", "FormalStore", "FormalPretty", "FormalParsing", "FormalSAT",
+                "Symbolic", "PlusCal", "TLAPS", "LeanKernel",
                 "LeanRuntime", "LeanIR", "LeanHost", "FormalPlugin", "FormalLSP", "FormalOracle", "TLACore", "TLC"
             ],
             swiftSettings: strictSettings

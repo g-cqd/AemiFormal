@@ -1,5 +1,5 @@
 ---
-status: not-started
+status: done
 phase: tla
 milestone: M1
 target: docs/semantics
