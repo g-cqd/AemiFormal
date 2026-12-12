@@ -168,6 +168,17 @@ extension TLABytecodeCompiler {
                     state: &state,
                     stack: &stack
                 )
+            case .choose(let v, let dom, let body):
+                compileIter(
+                    .choose,
+                    variable: v,
+                    dom: dom,
+                    body: body,
+                    locals: locals,
+                    activeDefs: activeDefs,
+                    state: &state,
+                    stack: &stack
+                )
             case .setFilter(let v, let dom, let body):
                 compileIter(
                     .setFilter,

@@ -47,6 +47,18 @@ extension SMTLibParser {
                     script.commands.append(.checkSat)
                 case "get-model":
                     script.commands.append(.getModel)
+                case "get-value":
+                    guard items.count == 2, case .list(let symItems) = items[1] else {
+                        throw .parseError("get-value expects a list of symbols")
+                    }
+                    var names: [String] = []
+                    for sym in symItems {
+                        guard case .atom(let n) = sym else {
+                            throw .parseError("get-value expects symbol names")
+                        }
+                        names.append(n)
+                    }
+                    script.commands.append(.getValue(names))
                 case "exit", "set-option", "set-info":
                     break
                 default:

@@ -124,6 +124,13 @@ public enum SMTSolver {
                     }
                 case .getModel:
                     if formatText, let lastModelText { outputLines.append(lastModelText) }
+                case .getValue(let names):
+                    if formatText, lastModelText != nil {
+                        let pairs = names.compactMap { n -> String? in
+                            lastModelValues[n].map { "(\(n) \($0.smtLiteral))" }
+                        }
+                        outputLines.append("(" + pairs.joined(separator: " ") + ")")
+                    }
             }
         }
         let output = outputLines.isEmpty ? "" : outputLines.joined(separator: "\n") + "\n"
@@ -140,8 +147,21 @@ public enum SMTSolver {
         sortedDecls: [(key: String, value: SMTSort)]
     ) {
         let sortedDecls = active.declared.sorted(by: { $0.key < $1.key })
+        let effectiveTerms: [SMTTerm]
+        let effectiveAssertions: [Int]
+        if active.ufDefs.isEmpty {
+            let simplified = try simplifyAssertions(terms: terms, assertions: active.assertions, budget: &budget)
+            if simplified.triviallyUnsat {
+                return (.unsat, [:], sortedDecls)
+            }
+            effectiveTerms = simplified.terms
+            effectiveAssertions = simplified.assertions
+        } else {
+            effectiveTerms = terms
+            effectiveAssertions = active.assertions
+        }
         var evalCtx = EvalContext(
-            terms: terms,
+            terms: effectiveTerms,
             env: [:],
             blaster: BitBlaster(),
             theory: TheoryContext(ufDecls: active.ufDecls, ufDefs: active.ufDefs),
@@ -157,7 +177,7 @@ public enum SMTSolver {
                     evalCtx.env[name] = .array(evalCtx.theory.freshArray(index: idx, element: elem))
             }
         }
-        for termID in active.assertions {
+        for termID in effectiveAssertions {
             let val = try evalTerm(termID, context: &evalCtx)
             guard case .bool(let lit) = val else {
                 throw .typeError("asserted term does not have Bool sort")
@@ -199,34 +219,15 @@ public enum SMTSolver {
         for (name, sort) in sortedDecls {
             guard let val = values[name] else { continue }
             switch (sort, val) {
-                case (.bool, .bool(let truth)):
-                    lines.append("  (define-fun |\(name)| () Bool \(truth ? "true" : "false"))")
-                case (.bitVec(let w), .bv(let bools)):
-                    lines.append("  (define-fun |\(name)| () (_ BitVec \(w)) \(formatBVBits(bools)))")
+                case (.bool, .bool):
+                    lines.append("  (define-fun |\(name)| () Bool \(val.smtLiteral))")
+                case (.bitVec(let w), .bv):
+                    lines.append("  (define-fun |\(name)| () (_ BitVec \(w)) \(val.smtLiteral))")
                 default:
                     break
             }
         }
         lines.append(")")
         return lines.joined(separator: "\n")
-    }
-
-    private static func formatBVBits(_ bools: [Bool]) -> String {
-        if bools.count % 4 == 0 {
-            let hexChars = Array("0123456789abcdef")
-            var out = "#x"
-            for nibbleStart in stride(from: bools.count - 4, through: 0, by: -4) {
-                var n = 0
-                if bools[nibbleStart + 3] { n |= 8 }
-                if bools[nibbleStart + 2] { n |= 4 }
-                if bools[nibbleStart + 1] { n |= 2 }
-                if bools[nibbleStart] { n |= 1 }
-                out.append(hexChars[n])
-            }
-            return out
-        }
-        var out = "#b"
-        for b in bools.reversed() { out.append(b ? "1" : "0") }
-        return out
     }
 }

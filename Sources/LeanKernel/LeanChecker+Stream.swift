@@ -122,7 +122,7 @@ extension LeanChecker {
         let watermarkBeforeDecl = state.parseState.lastNonProofExprCount
         swap(&state.checker.env, &state.parseState.env)
         state.checker.budget = budget
-        state.checker.env.sealForChecking()
+        state.checker.env.isSealed = true
         try state.checker.verifySingleStreamedDeclaration(
             named: declName,
             effectiveAllowed: state.effectiveAllowed,

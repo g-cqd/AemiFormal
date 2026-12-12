@@ -34,6 +34,10 @@ public struct LeanEnvironment: Sendable {
     var scratchExprMeta: [UInt32]
     private var scratchLevelIndex: [LeanLevel: Int]
     private var scratchExprIndex: [LeanExpr: Int]
+    /// Dense declaration table built on `sealForChecking()` so `.const` lookups skip String hashing.
+    var declTable: [LeanDeclaration] = []
+    var declHeightTable: [Int32] = []
+    var exprDeclID: [Int32] = []
     var isSealed: Bool
     private var nextFVarID: Int
 
@@ -70,6 +74,7 @@ public struct LeanEnvironment: Sendable {
         levelIndex.removeAll(keepingCapacity: false)
         scratchExprIndex.removeAll(keepingCapacity: false)
         scratchLevelIndex.removeAll(keepingCapacity: false)
+        buildDenseDeclTables()
     }
 
     /// Appends a pre-deduplicated level directly into the base arena during export parsing.

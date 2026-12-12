@@ -19,4 +19,5 @@ public enum SMTCommand: Equatable, Sendable {
     case pop(Int)
     case checkSat
     case getModel
+    case getValue([String])
 }

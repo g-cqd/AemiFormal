@@ -24,7 +24,7 @@ public struct TLAEvaluator: Sendable {
         case iterStep(IterSpec, current: TLAValue, remaining: [TLAValue], acc: [(TLAValue, TLAValue)])
     }
 
-    enum IterMode { case exists, forall, setFilter, funcBuild }
+    enum IterMode { case exists, forall, choose, setFilter, funcBuild }
 
     struct IterSpec {
         let mode: IterMode

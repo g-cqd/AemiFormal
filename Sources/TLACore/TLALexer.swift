@@ -6,7 +6,7 @@ public enum TLALexer {
     private static let keywords: Set<String> = [
         "MODULE", "EXTENDS", "VARIABLES", "VARIABLE", "CONSTANTS", "CONSTANT",
         "IF", "THEN", "ELSE", "LET", "IN", "CASE", "OTHER", "UNCHANGED", "TRUE", "FALSE",
-        "Cardinality", "EXCEPT", "DOMAIN", "UNION", "SUBSET"
+        "Cardinality", "EXCEPT", "DOMAIN", "UNION", "SUBSET", "CHOOSE"
     ]
 
     public static func lex(_ source: String, budget: inout Budget) throws(TLAError) -> [TLAToken] {

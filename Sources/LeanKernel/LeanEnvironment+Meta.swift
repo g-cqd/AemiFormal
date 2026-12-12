@@ -18,6 +18,55 @@ extension LeanEnvironment {
     mutating func unsealForStreaming() {
         isSealed = false
     }
+
+    /// Populates dense `Int32`-indexed `declTable`, `declHeightTable`, and `exprDeclID` once per sealed
+    /// environment so CIC hot loops (`inferType`, `whnf`, `deltaHeadInfo`) avoid String hashing.
+    mutating func buildDenseDeclTables() {
+        guard declTable.count != declarationOrder.count || exprDeclID.count != exprs.count else { return }
+        var nameToID: [String: Int32] = [:]
+        nameToID.reserveCapacity(declarationOrder.count)
+        declTable.removeAll(keepingCapacity: true)
+        declTable.reserveCapacity(declarationOrder.count)
+        declHeightTable.removeAll(keepingCapacity: true)
+        declHeightTable.reserveCapacity(declarationOrder.count)
+        for name in declarationOrder {
+            guard let decl = declarations[name] else { continue }
+            let id = Int32(declTable.count)
+            nameToID[name] = id
+            declTable.append(decl)
+            declHeightTable.append(definitionHeights[name] ?? 1)
+        }
+        exprDeclID = [Int32](repeating: -1, count: exprs.count)
+        for i in 0 ..< exprs.count {
+            if case .const(let name, _) = exprs[i], let did = nameToID[name] {
+                exprDeclID[i] = did
+            }
+        }
+    }
+
+    /// O(1) zero-String-hash declaration lookup for base `.const` expressions (falls back to dictionary for scratch).
+    @inline(__always)
+    func fastDecl(forExpr id: Int, name: String) -> LeanDeclaration? {
+        if id >= 0 && id < exprDeclID.count {
+            let did = exprDeclID[id]
+            if did >= 0 { return declTable[Int(did)] }
+        }
+        return declarations[name]
+    }
+
+    /// O(1) zero-String-hash declaration + reducibility height lookup for base `.const` expressions.
+    @inline(__always)
+    func fastDeclAndHeight(forExpr id: Int, name: String) -> (LeanDeclaration, Int32)? {
+        if id >= 0 && id < exprDeclID.count {
+            let did = exprDeclID[id]
+            if did >= 0 {
+                let idx = Int(did)
+                return (declTable[idx], declHeightTable[idx])
+            }
+        }
+        guard let decl = declarations[name] else { return nil }
+        return (decl, definitionHeights[name] ?? 1)
+    }
     @inline(__always)
     func hasLevelParam(_ id: Int) -> Bool {
         if id >= 0 && id < levelHasParam.count { return levelHasParam[id] }

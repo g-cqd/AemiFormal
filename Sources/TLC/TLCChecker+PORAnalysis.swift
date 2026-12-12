@@ -104,7 +104,7 @@ extension TLCChecker {
                 stack.append(a)
             case .binary(_, let l, let r), .funcSet(let l, let r), .funcApply(let l, let r),
                 .letIn(_, let l, let r), .setFilter(_, let l, let r), .funcLiteral(_, let l, let r),
-                .exists(_, let l, let r), .forall(_, let l, let r):
+                .exists(_, let l, let r), .forall(_, let l, let r), .choose(_, let l, let r):
                 stack.append(l)
                 stack.append(r)
             case .ifThenElse(let a, let b, let c), .funcExcept(let a, let b, let c):

@@ -8,6 +8,7 @@ extension TLAEvaluator {
             switch spec.mode {
                 case .exists: results.append(.bool(false))
                 case .forall: results.append(.bool(true))
+                case .choose: throw .evalError("CHOOSE over empty domain")
                 case .setFilter: results.append(.set([]))
                 case .funcBuild: results.append(.function([]))
             }
@@ -43,6 +44,12 @@ extension TLAEvaluator {
                     results.append(.bool(false))
                     return
                 }
+            case .choose:
+                guard case .bool(let ok) = bodyVal else { throw .evalError("CHOOSE predicate must be Bool") }
+                if ok {
+                    results.append(current)
+                    return
+                }
             case .setFilter:
                 guard case .bool(let ok) = bodyVal else { throw .evalError("set filter predicate must be Bool") }
                 if ok { nextAcc.append((current, current)) }
@@ -54,6 +61,7 @@ extension TLAEvaluator {
             switch spec.mode {
                 case .exists: results.append(.bool(false))
                 case .forall: results.append(.bool(true))
+                case .choose: throw .evalError("CHOOSE found no satisfying element")
                 case .setFilter: results.append(.makeSet(nextAcc.map(\.0)))
                 case .funcBuild: results.append(.makeFunction(nextAcc))
             }
@@ -114,6 +122,8 @@ extension TLAEvaluator {
                 pushIter(.exists, variable: v, domain: dom, body: body, env: env, stack: &stack)
             case .forall(let v, let dom, let body):
                 pushIter(.forall, variable: v, domain: dom, body: body, env: env, stack: &stack)
+            case .choose(let v, let dom, let body):
+                pushIter(.choose, variable: v, domain: dom, body: body, env: env, stack: &stack)
             case .setFilter(let v, let dom, let pred):
                 pushIter(.setFilter, variable: v, domain: dom, body: pred, env: env, stack: &stack)
             case .funcLiteral(let v, let dom, let body):

@@ -5,6 +5,7 @@ public enum TLABytecodeOp: Equatable, Sendable {
     public enum IterKind: Equatable, Sendable {
         case exists
         case forall
+        case choose
         case setFilter
         case funcBuild
     }

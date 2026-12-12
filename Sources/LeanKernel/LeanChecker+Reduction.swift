@@ -30,7 +30,7 @@ extension LeanChecker {
     mutating func unfoldDefinitionStep(_ exprID: Int) throws(LeanError) -> Int? {
         let (head, args) = try collectAppSpine(exprID)
         guard case .const(let name, let lvls) = try env.expr(head),
-            case .definition(_, let params, _, let value) = env.declarations[name],
+            case .definition(_, let params, _, let value) = env.fastDecl(forExpr: head, name: name),
             params.count == lvls.count
         else { return nil }
         let unfoldedHead = try instantiateDecl(value, params: params, levels: lvls)
@@ -48,10 +48,11 @@ extension LeanChecker {
     func deltaHeadInfo(_ exprID: Int) throws(LeanError) -> DeltaHeadInfo? {
         let (head, args) = try collectAppSpine(exprID)
         guard case .const(let name, let lvls) = try env.expr(head),
-            case .definition(_, let params, _, _) = env.declarations[name],
+            let (decl, height) = env.fastDeclAndHeight(forExpr: head, name: name),
+            case .definition(_, let params, _, _) = decl,
             params.count == lvls.count
         else { return nil }
-        return DeltaHeadInfo(name: name, levels: lvls, args: args, height: env.definitionHeights[name] ?? 1)
+        return DeltaHeadInfo(name: name, levels: lvls, args: args, height: height)
     }
 
     private mutating func whnfUncached(_ exprID: Int, unfoldDefs: Bool) throws(LeanError) -> Int {
@@ -136,13 +137,14 @@ extension LeanChecker {
             current = lhs
             return true
         }
-        if unfoldDefs, case .definition(_, let params, _, let value) = env.declarations[name],
+        let resolvedDecl = env.fastDecl(forExpr: current, name: name)
+        if unfoldDefs, case .definition(_, let params, _, let value) = resolvedDecl,
             params.count == levels.count
         {
             current = try instantiateDecl(value, params: params, levels: levels)
             return true
         }
-        if case .recursor(let info) = env.declarations[name] {
+        if case .recursor(let info) = resolvedDecl {
             let majorIdx = info.numParams + info.numMotives + info.numMinors + info.numIndices
             if args.count > majorIdx {
                 let forward = Array(args.reversed())

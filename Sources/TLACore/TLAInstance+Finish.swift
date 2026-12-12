@@ -47,10 +47,12 @@ extension TLAInstance {
                 return .funcExcept(base: try pop(&results), key: key, value: val)
             case .buildFieldAccess(let f): return .fieldAccess(try pop(&results), f)
             case .buildCall(let n, let c): return .call(n, try popN(c, &results))
-            case .buildQuantifier(let isForall, let v):
+            case .buildQuantifier(let kind, let v):
                 let b = try pop(&results)
                 let d = try pop(&results)
-                return isForall ? .forall(variable: v, domain: d, body: b) : .exists(variable: v, domain: d, body: b)
+                if kind == 1 { return .forall(variable: v, domain: d, body: b) }
+                if kind == 2 { return .choose(variable: v, domain: d, body: b) }
+                return .exists(variable: v, domain: d, body: b)
         }
     }
 

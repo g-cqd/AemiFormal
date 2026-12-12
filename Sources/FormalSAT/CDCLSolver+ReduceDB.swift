@@ -67,17 +67,36 @@ extension CDCLSolver {
         newLBD.reserveCapacity(total - dropCount)
         var newLearntCount = 0
 
+        let atRootLevel = (decisionLevel == 0)
         for cid in 0 ..< total where !dropped[cid] {
-            remap[cid] = newStart.count
             let s = clauseStart[cid]
             let len = Int(clauseLen[cid])
-            newStart.append(newLits.count)
-            newLen.append(clauseLen[cid])
+            if atRootLevel {
+                var satisfied = false
+                for k in s ..< (s + len) {
+                    let lit = clauseLits[k]
+                    if level[lit.variable] == 0 && literalValue(lit) == 1 {
+                        satisfied = true
+                        break
+                    }
+                }
+                if satisfied { continue }
+            }
+            let writeStart = newLits.count
+            for k in s ..< (s + len) {
+                let lit = clauseLits[k]
+                if atRootLevel && level[lit.variable] == 0 && literalValue(lit) == -1 { continue }
+                newLits.append(lit)
+            }
+            let keptLen = newLits.count - writeStart
+            guard keptLen >= 2 else { continue }
+            remap[cid] = newStart.count
+            newStart.append(writeStart)
+            newLen.append(Int32(keptLen))
             let isL = clauseLearnt[cid]
             newLearnt.append(isL)
             if isL { newLearntCount += 1 }
             newLBD.append(clauseLBD[cid])
-            newLits.append(contentsOf: clauseLits[s ..< (s + len)])
         }
 
         clauseLits = newLits

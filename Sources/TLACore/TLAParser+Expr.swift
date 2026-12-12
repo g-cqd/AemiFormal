@@ -1,6 +1,12 @@
 internal import FormalSupport
 
 extension TLAParser {
+    enum QuantifierKind {
+        case exists
+        case forall
+        case choose
+    }
+
     enum ExprOp {
         case binary(TLAExpr.BinaryOp, prec: Int)
         case unary(TLAExpr.UnaryOp)
@@ -31,8 +37,8 @@ extension TLAParser {
         case funcApplyArg(base: Int)
         case boxActionBody
         case call(name: String, args: [Int])
-        case quantifierDomain(col: Int, isExists: Bool, variable: String)
-        case quantifierBody(col: Int, isExists: Bool, variable: String, domain: Int)
+        case quantifierDomain(col: Int, kind: QuantifierKind, variable: String)
+        case quantifierBody(col: Int, kind: QuantifierKind, variable: String, domain: Int)
         case cardinality
     }
 

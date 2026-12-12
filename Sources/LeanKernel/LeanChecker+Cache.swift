@@ -46,7 +46,7 @@ extension LeanChecker {
         switch try env.expr(exprID) {
             case .fvar(_, _, let type): return type
             case .const(let name, let levels) where levels.isEmpty:
-                if let decl = env.declarations[name], decl.levelParams.isEmpty { return decl.type }
+                if let decl = env.fastDecl(forExpr: exprID, name: name), decl.levelParams.isEmpty { return decl.type }
                 return nil
             default: return nil
         }

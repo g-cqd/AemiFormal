@@ -196,7 +196,7 @@
     {
       "codeFingerprint" : "60c0fd10e71dd4b188a7923ab2d3cfe2dd4bc2a7706a935450c7f205498207aa",
       "declaration" : "LeanEnvironment.shiftLooseBVarRange(_:)",
-      "line" : 31,
+      "line" : 97,
       "path" : "Sources/LeanKernel/LeanEnvironment+Meta.swift",
       "reference" : "smt2:shiftLooseBVarRange",
       "role" : "realizes",

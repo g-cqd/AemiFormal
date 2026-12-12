@@ -142,9 +142,14 @@ extension TLAParser {
                 st.containers.append(.letVal(col: col, name: name))
             case .keyword("CASE"):
                 try parseCasePrefix(&st)
-            case .exists, .forall:
+            case .exists, .forall, .keyword("CHOOSE"):
                 let col = column(of: current)
-                let isExists = current.kind == .exists
+                let qKind: QuantifierKind =
+                    switch current.kind {
+                        case .exists: .exists
+                        case .forall: .forall
+                        default: .choose
+                    }
                 _ = advance()
                 guard case .identifier(let variable) = current.kind else {
                     throw .parseError(range: current.range, message: "expected bound variable")
@@ -155,7 +160,7 @@ extension TLAParser {
                 }
                 _ = advance()
                 st.ops.append(.sentinel)
-                st.containers.append(.quantifierDomain(col: col, isExists: isExists, variable: variable))
+                st.containers.append(.quantifierDomain(col: col, kind: qKind, variable: variable))
             case .lParen:
                 _ = advance()
                 st.ops.append(.sentinel)

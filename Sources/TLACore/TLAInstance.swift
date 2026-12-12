@@ -24,7 +24,7 @@ public enum TLAInstance {
         case buildFuncExcept
         case buildFieldAccess(String)
         case buildCall(String, Int)
-        case buildQuantifier(Bool, String)
+        case buildQuantifier(Int, String)
     }
 
     private struct CloneContext {
@@ -154,11 +154,15 @@ public enum TLAInstance {
                     stack.append(.buildCall(mapped, args.count))
                     for a in args.reversed() { stack.append(.visit(a)) }
                 case .exists(let v, let d, let b):
-                    stack.append(.buildQuantifier(false, v))
+                    stack.append(.buildQuantifier(0, v))
                     stack.append(.visit(b))
                     stack.append(.visit(d))
                 case .forall(let v, let d, let b):
-                    stack.append(.buildQuantifier(true, v))
+                    stack.append(.buildQuantifier(1, v))
+                    stack.append(.visit(b))
+                    stack.append(.visit(d))
+                case .choose(let v, let d, let b):
+                    stack.append(.buildQuantifier(2, v))
                     stack.append(.visit(b))
                     stack.append(.visit(d))
                 default:

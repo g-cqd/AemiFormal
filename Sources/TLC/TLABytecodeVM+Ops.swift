@@ -68,6 +68,7 @@ extension TLABytecodeVM {
             switch kind {
                 case .exists: valueStack.append(.bool(false))
                 case .forall: valueStack.append(.bool(true))
+                case .choose: throw .evalError("CHOOSE over empty domain")
                 case .setFilter: valueStack.append(.set([]))
                 case .funcBuild: valueStack.append(.function([]))
             }
@@ -100,6 +101,13 @@ extension TLABytecodeVM {
                     ip = frame.endTarget
                     return
                 }
+            case .choose:
+                guard case .bool(let b) = bodyVal else { throw .evalError("CHOOSE predicate must be Bool") }
+                if b {
+                    valueStack.append(currentElem)
+                    ip = frame.endTarget
+                    return
+                }
             case .setFilter:
                 guard case .bool(let b) = bodyVal else { throw .evalError("set filter predicate must be Bool") }
                 if b { frame.acc.append((currentElem, currentElem)) }
@@ -115,6 +123,7 @@ extension TLABytecodeVM {
             switch frame.kind {
                 case .exists: valueStack.append(.bool(false))
                 case .forall: valueStack.append(.bool(true))
+                case .choose: throw .evalError("CHOOSE found no satisfying element")
                 case .setFilter: valueStack.append(.makeSet(frame.acc.map(\.0)))
                 case .funcBuild: valueStack.append(.makeFunction(frame.acc))
             }

@@ -69,7 +69,7 @@ public enum SymbolicTypeInference {
                 worklist.append(contentsOf: args)
             case .setLiteral(let elems):
                 worklist.append(contentsOf: elems)
-            case .exists(_, let dom, let body), .forall(_, let dom, let body):
+            case .exists(_, let dom, let body), .forall(_, let dom, let body), .choose(_, let dom, let body):
                 worklist.append(contentsOf: [dom, body])
             default:
                 break

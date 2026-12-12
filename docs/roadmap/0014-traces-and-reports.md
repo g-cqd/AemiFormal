@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: done
 phase: tla
 milestone: M3
 target: FormalReport

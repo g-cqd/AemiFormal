@@ -13,19 +13,21 @@ extension TLAParser {
             case .funcDomain, .funcBody, .funcSetDomain, .funcSetCodomain, .funcExceptKey, .funcExceptVal,
                 .funcApplyArg, .boxActionBody:
                 try closeFunctionForm(container: container, expr: expr, &st)
-            case .quantifierDomain(let col, let isExists, let variable):
+            case .quantifierDomain(let col, let kind, let variable):
                 guard current.kind == .colon else {
                     throw .parseError(range: current.range, message: "expected `:` after domain")
                 }
                 _ = advance()
-                st.containers.append(.quantifierBody(col: col, isExists: isExists, variable: variable, domain: expr))
+                st.containers.append(.quantifierBody(col: col, kind: kind, variable: variable, domain: expr))
                 st.expectingValue = true
-            case .quantifierBody(_, let isExists, let variable, let domain):
+            case .quantifierBody(_, let kind, let variable, let domain):
                 _ = st.ops.popLast()
                 let node: TLAExpr =
-                    isExists
-                    ? .exists(variable: variable, domain: domain, body: expr)
-                    : .forall(variable: variable, domain: domain, body: expr)
+                    switch kind {
+                        case .exists: .exists(variable: variable, domain: domain, body: expr)
+                        case .forall: .forall(variable: variable, domain: domain, body: expr)
+                        case .choose: .choose(variable: variable, domain: domain, body: expr)
+                    }
                 st.values.append(try alloc(node))
         }
         return nil

@@ -145,6 +145,13 @@ struct AFormalCLI {
                         seed: opts.seed,
                         budget: &budget
                     )
+                } else if opts.frontierOnly && opts.workers > 1 {
+                    try await TLCChecker.checkFrontierOnlyParallel(
+                        module: module,
+                        config: config,
+                        workers: opts.workers,
+                        budget: &budget
+                    )
                 } else if opts.frontierOnly {
                     try TLCChecker.checkFrontierOnly(module: module, config: config, budget: &budget)
                 } else if opts.workers > 1 {

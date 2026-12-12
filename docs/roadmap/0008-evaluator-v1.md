@@ -1,5 +1,5 @@
 ---
-status: not-started
+status: done
 phase: tla
 milestone: M2
 target: TLAEval

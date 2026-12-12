@@ -81,4 +81,5 @@ public enum TLAExpr: Hashable, Sendable {
     case call(String, [Int])
     case exists(variable: String, domain: Int, body: Int)
     case forall(variable: String, domain: Int, body: Int)
+    case choose(variable: String, domain: Int, body: Int)
 }
