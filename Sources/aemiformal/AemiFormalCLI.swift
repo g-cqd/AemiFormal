@@ -34,6 +34,8 @@ struct AemiFormalCLI {
                 runSymbolic(args: rest)
             case "pluscal":
                 runPlusCal(args: rest)
+            case "tlaps":
+                runTLAPS(args: rest)
             case "-h", "--help", "help":
                 printUsage()
                 exit(0)
@@ -96,7 +98,7 @@ struct AemiFormalCLI {
         return opts
     }
 
-    private static func parsePositiveInt(_ args: [String], at index: Int, flag: String) -> Int {
+    static func parsePositiveInt(_ args: [String], at index: Int, flag: String) -> Int {
         guard index < args.count, let n = Int(args[index]), n >= 1 else {
             fail("invalid \(flag)", code: 64)
         }
