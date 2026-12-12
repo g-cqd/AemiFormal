@@ -4,7 +4,7 @@ internal import TLC
 
 /// Built-in explicit-state ``TLCChecker`` plugin.
 public struct TLCPlugin: FormalPlugin {
-    public let id = "aemiformal.tlc"
+    public let id = "aformal.tlc"
     public let name = "TLC Explicit-State Model Checker"
     public let kind: FormalPluginKind = .checker
     public let supportedArtifacts: Set<FormalArtifactKind> = [.tlaModule]

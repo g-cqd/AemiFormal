@@ -3,7 +3,7 @@ internal import PlusCal
 
 /// Built-in ``PlusCalTranslator`` plugin.
 public struct PlusCalPlugin: FormalPlugin {
-    public let id = "aemiformal.pluscal"
+    public let id = "aformal.pluscal"
     public let name = "PlusCal-to-TLA+ Translator"
     public let kind: FormalPluginKind = .translator
     public let supportedArtifacts: Set<FormalArtifactKind> = [.plusCal]

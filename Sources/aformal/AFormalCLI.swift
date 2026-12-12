@@ -13,7 +13,7 @@ internal import TLC
 /// Lightweight CLI exposing AemiFormal's pure-Swift TLC model checker and independent Lean 4
 /// kernel checker for direct use or invocation by `fcheck proofs`.
 @main
-struct AemiFormalCLI {
+struct AFormalCLI {
     static func main() async {
         let args = Array(CommandLine.arguments.dropFirst())
         guard let subcommand = args.first else {
@@ -44,7 +44,7 @@ struct AemiFormalCLI {
                 printUsage()
                 exit(0)
             default:
-                writeStderr("aemiformal: unknown subcommand `\(subcommand)`\n")
+                writeStderr("aformal: unknown subcommand `\(subcommand)`\n")
                 printUsage()
                 exit(64)
         }
@@ -113,7 +113,7 @@ struct AemiFormalCLI {
         let opts = parseTLCOptions(args)
         guard opts.positional.count == 2 else {
             fail(
-                "usage: aemiformal tlc <spec.tla> <spec.cfg> [--workers N] [--max-states N] [--simulate [--traces N] [--depth N] [--seed N]] [--no-deadlock] [--json]",
+                "usage: aformal tlc <spec.tla> <spec.cfg> [--workers N] [--max-states N] [--simulate [--traces N] [--depth N] [--seed N]] [--no-deadlock] [--json]",
                 code: 64
             )
         }
@@ -180,19 +180,19 @@ struct AemiFormalCLI {
         writeStderr(
             """
             usage:
-              aemiformal tlc <spec.tla> <spec.cfg> [--workers N] [--max-states N] [--simulate] [--no-deadlock] [--json]
-              aemiformal lean-check <export> [--workers N] [--allow-axiom NAME] [--json]
-              aemiformal olean-inspect <file.olean> [--json]
-              aemiformal smt-check <file.smt2> [--json]
-              aemiformal symbolic <spec.tla> [--mode bmc|inductive|kinduction|ic3] [--inv NAME] [--depth N] [--width N] [--json]
-              aemiformal pluscal <file.tla> [--check [--inv NAME]]
+              aformal tlc <spec.tla> <spec.cfg> [--workers N] [--max-states N] [--simulate] [--no-deadlock] [--json]
+              aformal lean-check <export> [--workers N] [--allow-axiom NAME] [--json]
+              aformal olean-inspect <file.olean> [--json]
+              aformal smt-check <file.smt2> [--json]
+              aformal symbolic <spec.tla> [--mode bmc|inductive|kinduction|ic3] [--inv NAME] [--depth N] [--width N] [--json]
+              aformal pluscal <file.tla> [--check [--inv NAME]]
 
             """
         )
     }
 
     static func fail(_ message: String, code: Int32) -> Never {
-        writeStderr("aemiformal: \(message)\n")
+        writeStderr("aformal: \(message)\n")
         exit(code)
     }
 }

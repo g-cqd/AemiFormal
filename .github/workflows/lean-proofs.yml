@@ -198,29 +198,29 @@ jobs:
           name: lean-4.21-oleans
           path: /tmp/real-oleans
 
-      - name: Build aemiformal and decode + CIC-check real Lean 4.21.0 .olean modules
+      - name: Build aformal and decode + CIC-check real Lean 4.21.0 .olean modules
         shell: bash
         run: |
-          swift build -c release --product aemiformal
+          swift build -c release --product aformal
           ls -lh /tmp/real-oleans/ /tmp/real-oleans/lib/Init/
-          time .build/release/aemiformal olean-inspect /tmp/real-oleans/AemiFormalSpec.olean --load --json
-          time .build/release/aemiformal olean-inspect /tmp/real-oleans/lib/Init/Prelude.olean --load --json
+          time .build/release/aformal olean-inspect /tmp/real-oleans/AemiFormalSpec.olean --load --json
+          time .build/release/aformal olean-inspect /tmp/real-oleans/lib/Init/Prelude.olean --load --json
           # Full independent CIC type-check of all safe declarations in real Lean 4.21.0 Init/Prelude.olean
           # (sorryAx is explicitly excluded and always rejected by LeanChecker).
           mapfile -t AXIOM_ARGS < <(tr ' ' '\n' < /tmp/real-oleans/prelude-axioms.txt)
-          time .build/release/aemiformal lean-check /tmp/real-oleans/lib/Init/Prelude.olean --workers 1 "${AXIOM_ARGS[@]}" --json
-          time .build/release/aemiformal lean-check /tmp/real-oleans/lib/Init/Prelude.olean --workers 4 "${AXIOM_ARGS[@]}" --json
+          time .build/release/aformal lean-check /tmp/real-oleans/lib/Init/Prelude.olean --workers 1 "${AXIOM_ARGS[@]}" --json
+          time .build/release/aformal lean-check /tmp/real-oleans/lib/Init/Prelude.olean --workers 4 "${AXIOM_ARGS[@]}" --json
           # Multi-module .olean dependency loading + full CIC check: Init/Core.olean -> Init/SizeOf.olean -> Init/Prelude.olean
-          time .build/release/aemiformal olean-inspect /tmp/real-oleans/lib/Init/Core.olean --load --json
-          time .build/release/aemiformal lean-check /tmp/real-oleans/lib/Init/Core.olean --olean-path /tmp/real-oleans/lib --workers 4 "${AXIOM_ARGS[@]}" --json
-          time .build/release/aemiformal lean-check /tmp/real-oleans/lib/Init/Core.olean --olean-path /tmp/real-oleans/lib --target-only --workers 4 "${AXIOM_ARGS[@]}" --json
+          time .build/release/aformal olean-inspect /tmp/real-oleans/lib/Init/Core.olean --load --json
+          time .build/release/aformal lean-check /tmp/real-oleans/lib/Init/Core.olean --olean-path /tmp/real-oleans/lib --workers 4 "${AXIOM_ARGS[@]}" --json
+          time .build/release/aformal lean-check /tmp/real-oleans/lib/Init/Core.olean --olean-path /tmp/real-oleans/lib --target-only --workers 4 "${AXIOM_ARGS[@]}" --json
           # Self-verification of AemiFormal's own formal models (Roadmap 0029):
-          .build/release/aemiformal tlc Proofs/models/FingerprintSet.tla Proofs/models/FingerprintSet.cfg
-          .build/release/aemiformal tlc Proofs/models/TLCCheckerBFS.tla Proofs/models/TLCCheckerBFS.cfg
-          .build/release/aemiformal tlc Proofs/models/PORIndependent.tla Proofs/models/PORIndependent.cfg
-          .build/release/aemiformal symbolic Proofs/models/TLCCheckerBFS.tla --mode ic3 --inv Safe --width 8
-          .build/release/aemiformal pluscal Proofs/models/CheckpointProtocol.pcal --check --inv CheckpointSafe
-          .build/release/aemiformal tlaps Proofs/models/InductiveBudget.tlaps.tla --bits 8
+          .build/release/aformal tlc Proofs/models/FingerprintSet.tla Proofs/models/FingerprintSet.cfg
+          .build/release/aformal tlc Proofs/models/TLCCheckerBFS.tla Proofs/models/TLCCheckerBFS.cfg
+          .build/release/aformal tlc Proofs/models/PORIndependent.tla Proofs/models/PORIndependent.cfg
+          .build/release/aformal symbolic Proofs/models/TLCCheckerBFS.tla --mode ic3 --inv Safe --width 8
+          .build/release/aformal pluscal Proofs/models/CheckpointProtocol.pcal --check --inv CheckpointSafe
+          .build/release/aformal tlaps Proofs/models/InductiveBudget.tlaps.tla --bits 8
 
   fcheck-stage0-verify:
     name: Stage-0 fcheck v0.9.1 Zero-Z3 Proof Gate (Acyclic Pure-Swift Bootstrap)

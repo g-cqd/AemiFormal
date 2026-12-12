@@ -3,7 +3,7 @@ public import FormalSupport
 
 /// Built-in ``FormalSAT`` SMT-LIB 2 solver plugin.
 public struct FormalSATPlugin: FormalPlugin {
-    public let id = "aemiformal.smt"
+    public let id = "aformal.smt"
     public let name = "FormalSAT SMT-LIB 2 Solver"
     public let kind: FormalPluginKind = .solver
     public let supportedArtifacts: Set<FormalArtifactKind> = [.smt2Script]

@@ -31,7 +31,7 @@ let package = Package(
         .library(name: "FormalOracle", targets: ["FormalOracle"]),
         .library(name: "TLACore", targets: ["TLACore"]),
         .library(name: "TLC", targets: ["TLC"]),
-        .executable(name: "aemiformal", targets: ["aemiformal"])
+        .executable(name: "aformal", targets: ["aformal"])
     ],
     dependencies: [
         .package(url: "https://github.com/g-cqd/AemiJSON.git", from: "0.2.7")
@@ -123,7 +123,7 @@ let package = Package(
             swiftSettings: strictSettings
         ),
         .executableTarget(
-            name: "aemiformal",
+            name: "aformal",
             dependencies: [
                 "FormalSupport", "FormalSAT", "Symbolic", "PlusCal", "TLAPS", "LeanKernel", "LeanRuntime", "LeanIR",
                 "LeanHost", "FormalPlugin", "FormalLSP", "FormalOracle", "TLACore", "TLC"

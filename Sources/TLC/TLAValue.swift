@@ -39,7 +39,7 @@ public enum TLAValue: Hashable, Sendable, CustomStringConvertible {
         var unique: [TLAValue] = []
         unique.reserveCapacity(elements.count)
         for elem in elements where seen.insert(elem).inserted { unique.append(elem) }
-        unique.sort { $0.canonicalSortKey < $1.canonicalSortKey }
+        unique.sort { compare($0, $1) < 0 }
         return .set(unique)
     }
 
@@ -55,7 +55,7 @@ public enum TLAValue: Hashable, Sendable, CustomStringConvertible {
         var map: [TLAValue: TLAValue] = [:]
         for (k, v) in pairs { map[k] = v }
         let entries = map.map { Entry(key: $0.key, value: $0.value) }
-            .sorted { $0.key.canonicalSortKey < $1.key.canonicalSortKey }
+            .sorted { compare($0.key, $1.key) < 0 }
         return .function(entries)
     }
 
@@ -115,18 +115,5 @@ public enum TLAValue: Hashable, Sendable, CustomStringConvertible {
             }
         }
         return out
-    }
-
-    private var canonicalSortKey: String {
-        switch self {
-            case .bool(let b): b ? "0:1" : "0:0"
-            case .int(let n): "1:\(String(UInt64(bitPattern: Int64(n)) ^ (1 << 63), radix: 16))"
-            case .string(let s): "2:\(s)"
-            case .set: "3:\(description)"
-            case .tuple: "4:\(description)"
-            case .record: "5:\(description)"
-            case .function: "6:\(description)"
-            case .funcSet: "7:\(description)"
-        }
     }
 }

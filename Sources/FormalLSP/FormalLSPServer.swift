@@ -68,7 +68,7 @@ public struct FormalLSPServer: Sendable {
                                 "documentSymbolProvider": true,
                                 "hoverProvider": true
                             ],
-                            "serverInfo": ["name": "aemiformal-lsp", "version": "0.4.0"]
+                            "serverInfo": ["name": "aformal-lsp", "version": "0.4.0"]
                         ]
                     )
                 ]

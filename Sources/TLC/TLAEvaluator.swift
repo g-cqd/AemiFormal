@@ -37,6 +37,9 @@ public struct TLAEvaluator: Sendable {
     public let constants: [String: TLAValue]
     public let allowModelValues: Bool
     public var budget: Budget
+    let variableSet: Set<String>
+    var evalStack: [EvalFrame] = []
+    var evalResults: [TLAValue] = []
 
     public init(
         module: TLAModule,
@@ -48,6 +51,9 @@ public struct TLAEvaluator: Sendable {
         self.constants = constants
         self.allowModelValues = allowModelValues
         self.budget = budget
+        self.variableSet = Set(module.variables)
+        self.evalStack.reserveCapacity(32)
+        self.evalResults.reserveCapacity(16)
     }
 
     /// Evaluates expression `exprID` in `state` (with optional `nextState` for primed variables).
@@ -57,8 +63,17 @@ public struct TLAEvaluator: Sendable {
         nextState: [String: TLAValue]? = nil,
         bindings: [String: TLAValue] = [:]
     ) throws(TLAError) -> TLAValue {
-        var stack: [EvalFrame] = [.eval(exprID, bindings)]
+        var stack: [EvalFrame] = []
         var results: [TLAValue] = []
+        swap(&stack, &evalStack)
+        swap(&results, &evalResults)
+        defer {
+            swap(&stack, &evalStack)
+            swap(&results, &evalResults)
+        }
+        stack.removeAll(keepingCapacity: true)
+        results.removeAll(keepingCapacity: true)
+        stack.append(.eval(exprID, bindings))
 
         while let frame = stack.popLast() {
             do {

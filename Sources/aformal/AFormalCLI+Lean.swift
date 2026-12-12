@@ -8,7 +8,7 @@ internal import LeanKernel
     internal import Glibc
 #endif
 
-extension AemiFormalCLI {
+extension AFormalCLI {
     private struct LeanCheckOptions {
         var filePath: String
         var oleanPaths: [String] = []
@@ -87,7 +87,7 @@ extension AemiFormalCLI {
                 )
             } else {
                 print(
-                    "aemiformal lean-check: ok (\(report.checkedDeclarations) declaration(s), \(env.exprs.count) expr nodes verified)"
+                    "aformal lean-check: ok (\(report.checkedDeclarations) declaration(s), \(env.exprs.count) expr nodes verified)"
                 )
             }
             exit(0)
@@ -96,7 +96,7 @@ extension AemiFormalCLI {
                 let escaped = "\(error)".replacing("\"", with: "\\\"")
                 print("{\"status\":\"failed\",\"error\":\"\(escaped)\"}")
             } else {
-                writeStderr("aemiformal lean-check: failed: \(error)\n")
+                writeStderr("aformal lean-check: failed: \(error)\n")
             }
             exit(1)
         }
@@ -153,7 +153,7 @@ extension AemiFormalCLI {
         }
         guard positional.count == 1 else {
             fail(
-                "usage: aemiformal lean-check <export> [--workers N] [--allow-axiom NAME] [--max-bytes N] [--max-nodes N] [--max-steps N] [--json]",
+                "usage: aformal lean-check <export> [--workers N] [--allow-axiom NAME] [--max-bytes N] [--max-nodes N] [--max-steps N] [--json]",
                 code: 64
             )
         }
@@ -186,7 +186,7 @@ extension AemiFormalCLI {
             }
         }
         guard positional.count == 1 else {
-            fail("usage: aemiformal olean-inspect <file.olean> [--load] [--json]", code: 64)
+            fail("usage: aformal olean-inspect <file.olean> [--load] [--json]", code: 64)
         }
         guard let data = try? Data(contentsOf: URL(fileURLWithPath: positional[0])) else {
             fail("cannot read olean file \(positional[0])", code: 66)
@@ -215,7 +215,7 @@ extension AemiFormalCLI {
             } else {
                 let extra = loadEnv ? ", decoded \(loadedDecls) decl(s) / \(loadedExprs) expr node(s)" : ""
                 print(
-                    "aemiformal olean-inspect: Lean \(summary.header.leanVersion) (\(summary.header.gitHash.prefix(12))), \(summary.imports.count) import(s), \(summary.constNames.count) constant(s)\(extra)"
+                    "aformal olean-inspect: Lean \(summary.header.leanVersion) (\(summary.header.gitHash.prefix(12))), \(summary.imports.count) import(s), \(summary.constNames.count) constant(s)\(extra)"
                 )
             }
             exit(0)
@@ -224,7 +224,7 @@ extension AemiFormalCLI {
                 let escaped = "\(error)".replacing("\"", with: "\\\"")
                 print("{\"status\":\"failed\",\"error\":\"\(escaped)\"}")
             } else {
-                writeStderr("aemiformal olean-inspect: failed: \(error)\n")
+                writeStderr("aformal olean-inspect: failed: \(error)\n")
             }
             exit(1)
         }

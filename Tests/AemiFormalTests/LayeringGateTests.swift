@@ -27,7 +27,7 @@ struct LayeringGateTests {
         "FormalOracle": [
             "FormalSupport", "FormalSAT", "TLACore", "TLC", "LeanKernel", "Foundation", "Darwin", "Glibc"
         ],
-        "aemiformal": [
+        "aformal": [
             "FormalSupport", "FormalSAT", "Symbolic", "PlusCal", "TLAPS", "LeanKernel", "LeanRuntime", "LeanIR",
             "LeanHost", "TLACore", "TLC", "FormalPlugin", "FormalLSP", "FormalOracle", "Foundation", "Darwin", "Glibc"
         ]

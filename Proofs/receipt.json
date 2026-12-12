@@ -61,7 +61,7 @@
     {
       "codeFingerprint" : "97dafef8b6bc88fee9efad4a4e83d44d158879046ca58abcc520e1983530a52b",
       "declaration" : "CDCLSolver.clampedBackjumpLevel(candidate:decisionLevel:)",
-      "line" : 41,
+      "line" : 54,
       "path" : "Sources/FormalSAT/CDCLSolver.swift",
       "reference" : "smt2:clampedBackjumpLevel",
       "role" : "realizes",
@@ -70,7 +70,7 @@
     {
       "codeFingerprint" : "61dd2b02378781b1a4edba8350516a0c13522a2274f3ca58ef8f1c9c2be468e4",
       "declaration" : "CDCLSolver.secondWatchIndex(litCount:)",
-      "line" : 51,
+      "line" : 64,
       "path" : "Sources/FormalSAT/CDCLSolver.swift",
       "reference" : "smt2:secondWatchIndex",
       "role" : "realizes",
@@ -304,7 +304,7 @@
     {
       "codeFingerprint" : "ab78898d97454b5bdda87e6d9d209c40c4370d902e7cb91d95af9915d238aaea",
       "declaration" : "TLCChecker.maxDiameter(current:depth:)",
-      "line" : 20,
+      "line" : 21,
       "path" : "Sources/TLC/TLCChecker.swift",
       "reference" : "smt2:maxDiameter",
       "role" : "realizes",

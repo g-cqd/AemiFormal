@@ -10,7 +10,7 @@ internal import TLC
     internal import Glibc
 #endif
 
-extension AemiFormalCLI {
+extension AFormalCLI {
     static func runPlusCal(args: [String]) {
         var file: String?
         var shouldCheck = false
@@ -31,7 +31,7 @@ extension AemiFormalCLI {
             }
         }
         guard let path = file, let text = try? String(contentsOfFile: path, encoding: .utf8) else {
-            fail("usage: aemiformal pluscal <file.tla> [--check [--inv NAME]]", code: 64)
+            fail("usage: aformal pluscal <file.tla> [--check [--inv NAME]]", code: 64)
         }
         do {
             var budget = Budget(maxSteps: 5_000_000, maxStates: 200_000)

@@ -11,14 +11,14 @@ struct FormalPluginAndLSPTests {
         let registry = FormalPluginRegistry.standard()
         #expect(
             registry.registeredIDs == [
-                "aemiformal.pluscal", "aemiformal.smt", "aemiformal.symbolic", "aemiformal.tlaps", "aemiformal.tlc"
+                "aformal.pluscal", "aformal.smt", "aformal.symbolic", "aformal.tlaps", "aformal.tlc"
             ]
         )
 
         var budget = Budget(maxSteps: 2_000_000)
 
         let smtResp = try registry.execute(
-            pluginID: "aemiformal.smt",
+            pluginID: "aformal.smt",
             request: FormalPluginRequest(
                 artifactKind: .smt2Script,
                 source: "(set-logic QF_BV)(declare-const x (_ BitVec 8))(assert (distinct x x))(check-sat)"
@@ -37,7 +37,7 @@ struct FormalPluginAndLSPTests {
             ====
             """
         let tlcResp = try registry.execute(
-            pluginID: "aemiformal.tlc",
+            pluginID: "aformal.tlc",
             request: FormalPluginRequest(
                 artifactKind: .tlaModule,
                 source: tlaSpec,
@@ -49,7 +49,7 @@ struct FormalPluginAndLSPTests {
         #expect(tlcResp.metrics["distinctStates"] == 4)
 
         let symResp = try registry.execute(
-            pluginID: "aemiformal.symbolic",
+            pluginID: "aformal.symbolic",
             request: FormalPluginRequest(
                 artifactKind: .tlaModule,
                 source: tlaSpec,
@@ -61,7 +61,7 @@ struct FormalPluginAndLSPTests {
         #expect(symResp.summary == "proved")
 
         let pcalResp = try registry.execute(
-            pluginID: "aemiformal.pluscal",
+            pluginID: "aformal.pluscal",
             request: FormalPluginRequest(
                 artifactKind: .plusCal,
                 source: """
@@ -76,7 +76,7 @@ struct FormalPluginAndLSPTests {
         #expect(pcalResp.summary.contains("Init =="))
 
         let tlapsResp = try registry.execute(
-            pluginID: "aemiformal.tlaps",
+            pluginID: "aformal.tlaps",
             request: FormalPluginRequest(
                 artifactKind: .tlapsProof,
                 source: """

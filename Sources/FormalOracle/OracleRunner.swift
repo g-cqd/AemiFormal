@@ -158,7 +158,7 @@ public enum OracleRunner {
         }
 
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(
-            "aemiformal-oracle-\(UUID().uuidString).smt2"
+            "aformal-oracle-\(UUID().uuidString).smt2"
         )
         defer { try? FileManager.default.removeItem(at: tmp) }
         try? smt2Source.write(to: tmp, atomically: true, encoding: .utf8)

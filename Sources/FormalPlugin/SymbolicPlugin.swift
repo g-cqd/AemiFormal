@@ -4,7 +4,7 @@ internal import TLACore
 
 /// Built-in ``SymbolicChecker`` (BMC / k-induction / IC3) plugin.
 public struct SymbolicPlugin: FormalPlugin {
-    public let id = "aemiformal.symbolic"
+    public let id = "aformal.symbolic"
     public let name = "Symbolic BMC / k-Induction / IC3 Checker"
     public let kind: FormalPluginKind = .checker
     public let supportedArtifacts: Set<FormalArtifactKind> = [.tlaModule]

@@ -9,7 +9,7 @@ internal import TLACore
     internal import Glibc
 #endif
 
-extension AemiFormalCLI {
+extension AFormalCLI {
     private struct SymbolicCLIOptions {
         var file: String?
         var mode = "ic3"
@@ -68,7 +68,7 @@ extension AemiFormalCLI {
             }
         }
         guard let path = opts.file, let text = try? String(contentsOfFile: path, encoding: .utf8) else {
-            fail("usage: aemiformal symbolic <spec.tla> [--mode bmc|inductive|kinduction|ic3]", code: 64)
+            fail("usage: aformal symbolic <spec.tla> [--mode bmc|inductive|kinduction|ic3]", code: 64)
         }
 
         do {

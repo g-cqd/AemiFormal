@@ -6,7 +6,7 @@ extension TLCChecker {
     private struct ExpandedItem: Sendable {
         let parentIdx: Int
         let depth: Int
-        let successors: [TLAState]
+        let successors: [(state: TLAState, fingerprint: Fingerprint128)]
     }
 
     private struct MergeState {
@@ -31,34 +31,49 @@ extension TLCChecker {
         let (initBody, nextBody) = try resolveInitNext(in: module, config: config)
         let constants = try resolveConstantsShared(config.constants, budget: &budget)
         let invDefs = try resolveInvariantsShared(config.invariants, in: module)
+        let compiledInvs = try compilePredicates(invDefs, in: module, constants: constants, budget: &budget)
+        let sortedVars = module.variables.sorted()
         var eval = TLAEvaluator(module: module, constants: constants, budget: budget)
+        var vm = TLABytecodeVM(module: module, constants: constants, budget: budget)
         let initStates = try eval.initialStates(predicate: initBody)
         budget = eval.budget
 
-        var state = MergeState()
-        var frontier: [Int] = []
-        for s in initStates where state.visited.insert(s.fingerprint128) {
-            try budget.checkStates(state.nodes.count + 1, operation: "TLCChecker.parallelInit")
-            frontier.append(state.nodes.count)
-            state.nodes.append(LayerNode(state: s, parent: nil, depth: 0))
-            if let failed = try checkInvShared(invDefs, on: s, evaluator: &eval) {
-                budget = eval.budget
-                return TLCResult(
-                    verdict: .invariantViolated(name: failed, trace: [s]),
-                    distinctStates: state.nodes.count,
-                    transitionsChecked: 0,
-                    diameter: 0
-                )
-            }
+        if let compiledAction = TLAActionCompiler.compile(
+            actionExprID: nextBody,
+            in: module,
+            constants: constants,
+            budget: &budget
+        ) {
+            return try await runParallelCompiledBFS(
+                initStates: initStates,
+                module: module,
+                constants: constants,
+                plan: CompiledBFSPlan(
+                    action: compiledAction,
+                    invariants: compiledInvs,
+                    constraints: [],
+                    checkDeadlock: config.checkDeadlock
+                ),
+                workers: workerCount,
+                budget: &budget
+            )
         }
 
-        let shardBudget = Budget(
-            maxSteps: budget.maxSteps,
-            maxDepth: budget.maxDepth,
-            maxBytes: budget.maxBytes,
-            maxNodes: budget.maxNodes,
-            maxStates: budget.maxStates
-        )
+        var state = MergeState()
+        var frontier: [Int] = []
+        if let early = try seedParallelInit(
+            initStates,
+            sortedVars: sortedVars,
+            compiledInvs: compiledInvs,
+            state: &state,
+            frontier: &frontier,
+            vm: &vm,
+            budget: &budget
+        ) {
+            return early
+        }
+
+        let shardBudget = budget
         while !frontier.isEmpty {
             try Task.checkCancellation()
             try budget.consumeSteps(operation: "TLCChecker.parallelBfs")
@@ -69,14 +84,15 @@ extension TLCChecker {
                 module: module,
                 constants: constants,
                 nextBody: nextBody,
+                sortedVars: sortedVars,
                 shardBudget: shardBudget
             )
             let (nextFrontier, failure) = try mergeExpandedLayer(
                 expanded,
                 state: &state,
-                invariants: invDefs,
+                compiledInvs: compiledInvs,
                 checkDeadlock: config.checkDeadlock,
-                eval: &eval,
+                vm: &vm,
                 budget: &budget
             )
             if let failure { return failure }
@@ -91,12 +107,40 @@ extension TLCChecker {
         )
     }
 
+    // swiftlint:disable:next function_parameter_count
+    private static func seedParallelInit(
+        _ initStates: [TLAState],
+        sortedVars: [String],
+        compiledInvs: [(name: String, program: TLABytecodeProgram)],
+        state: inout MergeState,
+        frontier: inout [Int],
+        vm: inout TLABytecodeVM,
+        budget: inout Budget
+    ) throws -> TLCResult? {
+        var scratch: [UInt8] = []
+        for s in initStates where state.visited.insert(s.fingerprint128(variableOrder: sortedVars, scratch: &scratch)) {
+            try budget.checkStates(state.nodes.count + 1, operation: "TLCChecker.parallelInit")
+            frontier.append(state.nodes.count)
+            state.nodes.append(LayerNode(state: s, parent: nil, depth: 0))
+            if let failed = try checkCompiledInvariants(compiledInvs, on: s, vm: &vm) {
+                budget = vm.budget
+                return TLCResult(
+                    verdict: .invariantViolated(name: failed, trace: [s]),
+                    distinctStates: state.nodes.count,
+                    transitionsChecked: 0,
+                    diameter: 0
+                )
+            }
+        }
+        return nil
+    }
+
     private static func mergeExpandedLayer(
         _ expanded: [[ExpandedItem]],
         state: inout MergeState,
-        invariants: [(name: String, body: Int)],
+        compiledInvs: [(name: String, program: TLABytecodeProgram)],
         checkDeadlock: Bool,
-        eval: inout TLAEvaluator,
+        vm: inout TLABytecodeVM,
         budget: inout Budget
     ) throws -> ([Int], TLCResult?) {
         var nextFrontier: [Int] = []
@@ -115,17 +159,17 @@ extension TLCChecker {
                         )
                     )
                 }
-                for succ in item.successors {
+                for (succ, fp) in item.successors {
                     state.transitions += 1
-                    guard state.visited.insert(succ.fingerprint128) else { continue }
+                    guard state.visited.insert(fp) else { continue }
                     try budget.checkStates(state.nodes.count + 1, operation: "TLCChecker.parallelBfs")
                     let succIdx = state.nodes.count
                     let succDepth = item.depth + 1
                     state.nodes.append(LayerNode(state: succ, parent: item.parentIdx, depth: succDepth))
                     nextFrontier.append(succIdx)
                     state.diameter = maxDiameter(current: state.diameter, depth: succDepth)
-                    if let failed = try checkInvShared(invariants, on: succ, evaluator: &eval) {
-                        budget = eval.budget
+                    if let failed = try checkCompiledInvariants(compiledInvs, on: succ, vm: &vm) {
+                        budget = vm.budget
                         let trace = rebuildLayerTrace(endingAt: succIdx, nodes: state.nodes)
                         return (
                             [],
@@ -143,38 +187,49 @@ extension TLCChecker {
         return (nextFrontier, nil)
     }
 
+    // swiftlint:disable:next function_parameter_count
     private static func expandShards(
         _ shards: [[(Int, LayerNode)]],
         module: TLAModule,
         constants: [String: TLAValue],
         nextBody: Int,
+        sortedVars: [String],
         shardBudget: Budget
     ) async throws -> [[ExpandedItem]] {
         try await withThrowingTaskGroup(of: (Int, [ExpandedItem]).self) { group in
             for (shardID, shard) in shards.enumerated() {
                 group.addTask {
-                    var workerEval = TLAEvaluator(module: module, constants: constants, budget: shardBudget)
-                    var local: [ExpandedItem] = []
-                    local.reserveCapacity(shard.count)
-                    for (idx, node) in shard {
-                        let succs = try workerEval.nextStates(from: node.state, action: nextBody)
-                        local.append(ExpandedItem(parentIdx: idx, depth: node.depth, successors: succs))
+                    var localEval = TLAEvaluator(module: module, constants: constants, budget: shardBudget)
+                    var scratch: [UInt8] = []
+                    scratch.reserveCapacity(sortedVars.count * 24)
+                    var items: [ExpandedItem] = []
+                    items.reserveCapacity(shard.count)
+                    for (parentIdx, node) in shard {
+                        let succs = try localEval.nextStates(from: node.state, action: nextBody)
+                        var hashed: [(TLAState, Fingerprint128)] = []
+                        hashed.reserveCapacity(succs.count)
+                        for s in succs {
+                            let fp = s.fingerprint128(variableOrder: sortedVars, scratch: &scratch)
+                            hashed.append((s, fp))
+                        }
+                        items.append(ExpandedItem(parentIdx: parentIdx, depth: node.depth, successors: hashed))
                     }
-                    return (shardID, local)
+                    return (shardID, items)
                 }
             }
-            var ordered = [[ExpandedItem]](repeating: [], count: shards.count)
-            for try await (shardID, items) in group { ordered[shardID] = items }
-            return ordered
+            var expanded = [[ExpandedItem]](repeating: [], count: shards.count)
+            for try await (shardID, items) in group { expanded[shardID] = items }
+            return expanded
         }
     }
 
     private static func splitIntoShards<T>(_ items: [T], count: Int) -> [[T]] {
-        let size = max(1, (items.count + count - 1) / count)
+        guard count > 1, items.count > 1 else { return [items] }
+        let chunk = (items.count + count - 1) / count
         var shards: [[T]] = []
         var offset = 0
         while offset < items.count {
-            let end = min(items.count, offset + size)
+            let end = min(items.count, offset + chunk)
             shards.append(Array(items[offset ..< end]))
             offset = end
         }

@@ -8,7 +8,7 @@ internal import TLAPS
     internal import Glibc
 #endif
 
-extension AemiFormalCLI {
+extension AFormalCLI {
     static func runTLAPS(args: [String]) {
         var path: String?
         var bitWidth = 16
@@ -28,7 +28,7 @@ extension AemiFormalCLI {
             }
         }
         guard let path else {
-            fail("usage: aemiformal tlaps <spec.tla> [--bits N]", code: 64)
+            fail("usage: aformal tlaps <spec.tla> [--bits N]", code: 64)
         }
         do {
             let source = try String(contentsOfFile: path, encoding: .utf8)

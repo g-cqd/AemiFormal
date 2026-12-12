@@ -47,7 +47,57 @@ extension TLCChecker {
     ) throws(TLAError) -> Fingerprint128 {
         guard let viewBody else { return state.fingerprint128 }
         let projected = try evaluator.eval(viewBody, state: state.values)
-        return Fingerprint128.hash([UInt8]("\(projected)".utf8))
+        var buf: [UInt8] = []
+        projected.appendCanonicalBytes(to: &buf)
+        return Fingerprint128.hash(buf)
+    }
+
+    static func compilePredicates(
+        _ preds: [(name: String, body: Int)],
+        in module: TLAModule,
+        constants: [String: TLAValue],
+        budget: inout Budget
+    ) throws(TLAError) -> [(name: String, program: TLABytecodeProgram)] {
+        var out: [(String, TLABytecodeProgram)] = []
+        out.reserveCapacity(preds.count)
+        for pred in preds {
+            let prog = try TLABytecodeCompiler.compile(
+                exprID: pred.body,
+                in: module,
+                constants: constants,
+                budget: &budget
+            )
+            out.append((pred.name, prog))
+        }
+        return out
+    }
+
+    static func checkCompiledInvariants(
+        _ compiled: [(name: String, program: TLABytecodeProgram)],
+        on state: TLAState,
+        vm: inout TLABytecodeVM
+    ) throws(TLAError) -> String? {
+        for inv in compiled {
+            guard case .bool(let holds) = try vm.evaluate(inv.program, state: state.values) else {
+                throw .evalError("invariant `\(inv.name)` did not evaluate to Bool")
+            }
+            if !holds { return inv.name }
+        }
+        return nil
+    }
+
+    static func satisfiesCompiledConstraints(
+        _ compiled: [(name: String, program: TLABytecodeProgram)],
+        on state: TLAState,
+        vm: inout TLABytecodeVM
+    ) throws(TLAError) -> Bool {
+        for constraint in compiled {
+            guard case .bool(let holds) = try vm.evaluate(constraint.program, state: state.values) else {
+                throw .evalError("CONSTRAINT `\(constraint.name)` did not evaluate to Bool")
+            }
+            if !holds { return false }
+        }
+        return true
     }
 
     /// Resolves `(initBody, nextBody)` from explicit `INIT`/`NEXT` or `SPECIFICATION Spec` (`Init /\ [][Next]_vars`).

@@ -8,7 +8,7 @@ internal import Foundation
     internal import Glibc
 #endif
 
-extension AemiFormalCLI {
+extension AFormalCLI {
     static func runSMTCheck(args: [String]) {
         var jsonOutput = false
         var positional: [String] = []
@@ -20,7 +20,7 @@ extension AemiFormalCLI {
             }
         }
         guard positional.count == 1 else {
-            fail("usage: aemiformal smt-check <file.smt2> [--json]", code: 64)
+            fail("usage: aformal smt-check <file.smt2> [--json]", code: 64)
         }
         guard let source = try? String(contentsOfFile: positional[0], encoding: .utf8) else {
             fail("cannot read SMT-LIB2 file `\(positional[0])`", code: 66)

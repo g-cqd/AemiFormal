@@ -1,10 +1,10 @@
 internal import FormalOracle
 internal import Foundation
 
-extension AemiFormalCLI {
+extension AFormalCLI {
     static func runOracle(args: [String]) {
         guard args.count >= 3, args[0] == "tlc" else {
-            fail("usage: aemiformal oracle tlc <spec.tla> <spec.cfg> [--tla2tools <jar>] [--java <path>]", code: 64)
+            fail("usage: aformal oracle tlc <spec.tla> <spec.cfg> [--tla2tools <jar>] [--java <path>]", code: 64)
         }
         let specPath = args[1]
         let cfgPath = args[2]

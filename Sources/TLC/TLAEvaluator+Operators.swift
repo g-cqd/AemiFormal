@@ -44,15 +44,15 @@ extension TLAEvaluator {
     func applyFuncLookup(base: TLAValue, key: TLAValue) throws(TLAError) -> TLAValue {
         switch base {
             case .function(let entries):
-                guard let hit = entries.first(where: { $0.key == key }) else {
+                guard let idx = binarySearchFunction(entries, key: key) else {
                     throw .evalError("key `\(key)` not in function domain")
                 }
-                return hit.value
+                return entries[idx].value
             case .record(let fields):
-                guard case .string(let name) = key, let hit = fields.first(where: { $0.key == name }) else {
+                guard case .string(let name) = key, let idx = binarySearchRecord(fields, key: name) else {
                     throw .evalError("field `\(key)` not in record")
                 }
-                return hit.value
+                return fields[idx].value
             case .tuple(let elems):
                 guard case .int(let idx) = key, idx >= 1, idx <= elems.count else {
                     throw .evalError("tuple index `\(key)` out of bounds 1..\(elems.count)")
@@ -66,23 +66,45 @@ extension TLAEvaluator {
     func applyFuncExcept(base: TLAValue, key: TLAValue, value: TLAValue) throws(TLAError) -> TLAValue {
         switch base {
             case .function(let entries):
-                var pairs = entries.map { ($0.key, $0.value) }
-                guard let idx = pairs.firstIndex(where: { $0.0 == key }) else {
+                guard let idx = binarySearchFunction(entries, key: key) else {
                     throw .evalError("EXCEPT key `\(key)` not in function domain")
                 }
-                pairs[idx] = (key, value)
-                return .makeFunction(pairs)
+                var updated = entries
+                updated[idx] = TLAValue.Entry(key: key, value: value)
+                return .function(updated)
             case .record(let fields):
-                guard case .string(let name) = key else { throw .evalError("record EXCEPT requires string key") }
-                var pairs = fields.map { ($0.key, $0.value) }
-                guard let idx = pairs.firstIndex(where: { $0.0 == name }) else {
-                    throw .evalError("EXCEPT field `\(name)` not in record")
+                guard case .string(let name) = key, let idx = binarySearchRecord(fields, key: name) else {
+                    throw .evalError("EXCEPT field `\(key)` not in record")
                 }
-                pairs[idx] = (name, value)
-                return .makeRecord(pairs)
+                var updated = fields
+                updated[idx] = TLAValue.Field(key: name, value: value)
+                return .record(updated)
             default:
                 throw .evalError("EXCEPT requires a function or record")
         }
+    }
+
+    private func binarySearchFunction(_ entries: [TLAValue.Entry], key: TLAValue) -> Int? {
+        var lo = 0
+        var hi = entries.count - 1
+        while lo <= hi {
+            let mid = lo + ((hi - lo) >> 1)
+            let cmp = TLAValue.compare(entries[mid].key, key)
+            if cmp == 0 { return mid }
+            if cmp < 0 { lo = mid + 1 } else { hi = mid - 1 }
+        }
+        return nil
+    }
+
+    private func binarySearchRecord(_ fields: [TLAValue.Field], key: String) -> Int? {
+        var lo = 0
+        var hi = fields.count - 1
+        while lo <= hi {
+            let mid = lo + ((hi - lo) >> 1)
+            if fields[mid].key == key { return mid }
+            if fields[mid].key < key { lo = mid + 1 } else { hi = mid - 1 }
+        }
+        return nil
     }
 
     mutating func applyBinary(_ op: TLAExpr.BinaryOp, _ lhs: TLAValue, _ rhs: TLAValue) throws(TLAError) -> TLAValue {

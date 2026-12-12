@@ -3,7 +3,7 @@ internal import TLAPS
 
 /// Built-in ``TLAPSChecker`` structured proof obligation plugin.
 public struct TLAPSPlugin: FormalPlugin {
-    public let id = "aemiformal.tlaps"
+    public let id = "aformal.tlaps"
     public let name = "TLAPS Proof Obligation Checker"
     public let kind: FormalPluginKind = .proofVerifier
     public let supportedArtifacts: Set<FormalArtifactKind> = [.tlapsProof]

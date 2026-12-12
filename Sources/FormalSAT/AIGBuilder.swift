@@ -9,6 +9,7 @@ public struct AIGBuilder: Sendable {
     /// Canonical constant `false` literal (`trueLit.negated`).
     public let falseLit: SATLiteral
     private var andCache: [UInt64: SATLiteral] = [:]
+    private var xorCache: [UInt64: SATLiteral] = [:]
 
     public init(recordProof: Bool = false) {
         var s = CDCLSolver(recordProof: recordProof)
@@ -69,13 +70,24 @@ public struct AIGBuilder: Sendable {
         if b == trueLit { return a.negated }
         if a == b { return falseLit }
         if a == b.negated { return trueLit }
+        // Normalize polarities: (~a XOR b) == ~(a XOR b), (~a XOR ~b) == (a XOR b)
+        let flip = a.isNegated != b.isNegated
+        let ua = SATLiteral(variable: a.variable, isNegated: false)
+        let ub = SATLiteral(variable: b.variable, isNegated: false)
+        let lo = min(ua.raw, ub.raw)
+        let hi = max(ua.raw, ub.raw)
+        let key = (UInt64(lo) << 32) | UInt64(hi)
+        if let existing = xorCache[key] {
+            return flip ? existing.negated : existing
+        }
         let out = try freshLiteral(budget: &budget)
-        // 4 compact Tseitin clauses for out <=> (a XOR b)
-        _ = solver.addClause([out.negated, a, b])
-        _ = solver.addClause([out.negated, a.negated, b.negated])
-        _ = solver.addClause([out, a.negated, b])
-        _ = solver.addClause([out, a, b.negated])
-        return out
+        // 4 compact Tseitin clauses for out <=> (ua XOR ub)
+        _ = solver.addClause([out.negated, ua, ub])
+        _ = solver.addClause([out.negated, ua.negated, ub.negated])
+        _ = solver.addClause([out, ua.negated, ub])
+        _ = solver.addClause([out, ua, ub.negated])
+        xorCache[key] = out
+        return flip ? out.negated : out
     }
 
     public mutating func iff(_ a: SATLiteral, _ b: SATLiteral, budget: inout Budget) throws(SATError) -> SATLiteral {

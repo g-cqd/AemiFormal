@@ -1,13 +1,16 @@
 extension CDCLSolver {
-    /// Unit propagation (BCP) using 2-watched literals with blocking-literal fast path.
-    /// Returns the index of a falsified clause on conflict, or `-1` if propagation completes cleanly.
+    /// Unit propagation (BCP) using 2-watched literals with zero-arena binary watch fast path
+    /// and zero-ARC watch-list swapping. Returns the falsified clause index on conflict, or `-1`.
+    // swiftlint:disable:next cyclomatic_complexity function_body_length
     mutating func propagate() -> Int {
+        var ws: [Watch] = []
         while propHead < trail.count {
             let p = trail[propHead]
             propHead += 1
+            let pIdx = p.index
             let falseLit = p.negated
-            var ws = watches[p.index]
-            watches[p.index] = []
+            ws.removeAll(keepingCapacity: true)
+            swap(&ws, &watches[pIdx])
 
             var i = 0
             var j = 0
@@ -17,31 +20,51 @@ extension CDCLSolver {
             while i < count {
                 let w = ws[i]
                 i += 1
-                if literalValue(w.blocker) == 1 {
+                let bv = literalValue(w.blocker)
+                if bv == 1 {
                     ws[j] = w
                     j += 1
                     continue
                 }
                 let cid = w.clauseIndex
-                // Ensure the falsified literal sits at index 1.
-                if clauses[cid].lits[0] == falseLit {
-                    clauses[cid].lits.swapAt(0, 1)
+                // Binary clause fast path: blocker IS the other literal (zero clause-arena access!).
+                if w.isBinary {
+                    ws[j] = w
+                    j += 1
+                    guard bv == -1 else {
+                        _ = enqueue(w.blocker, fromClause: cid)
+                        continue
+                    }
+                    conflict = cid
+                    while i < count {
+                        ws[j] = ws[i]
+                        j += 1
+                        i += 1
+                    }
+                    break
                 }
-                let first = clauses[cid].lits[0]
+
+                let start = clauseStart[cid]
+                let cLen = Int(clauseLen[cid])
+                if clauseLits[start] == falseLit {
+                    clauseLits.swapAt(start, start + 1)
+                }
+                let first = clauseLits[start]
                 if first != w.blocker && literalValue(first) == 1 {
-                    ws[j] = Watch(clauseIndex: cid, blocker: first)
+                    ws[j] = Watch(clauseIndex: cid, blocker: first, isBinary: false)
                     j += 1
                     continue
                 }
-                // Search for a non-falsified replacement watch in lits[2...].
                 var foundReplacement = false
-                let cLen = clauses[cid].lits.count
                 var k = 2
                 while k < cLen {
-                    let cand = clauses[cid].lits[k]
+                    let cand = clauseLits[start + k]
                     if literalValue(cand) != -1 {
-                        clauses[cid].lits.swapAt(1, k)
-                        watches[cand.negated.index].append(Watch(clauseIndex: cid, blocker: first))
+                        clauseLits.swapAt(start + 1, start + k)
+                        watches[cand.negated.index]
+                            .append(
+                                Watch(clauseIndex: cid, blocker: first, isBinary: false)
+                            )
                         foundReplacement = true
                         break
                     }
@@ -49,7 +72,7 @@ extension CDCLSolver {
                 }
                 if foundReplacement { continue }
 
-                ws[j] = Watch(clauseIndex: cid, blocker: first)
+                ws[j] = Watch(clauseIndex: cid, blocker: first, isBinary: false)
                 j += 1
                 if literalValue(first) == -1 {
                     conflict = cid
@@ -64,10 +87,10 @@ extension CDCLSolver {
                 }
             }
             ws.removeLast(count - j)
-            if watches[p.index].isEmpty {
-                watches[p.index] = ws
+            if watches[pIdx].isEmpty {
+                swap(&ws, &watches[pIdx])
             } else {
-                watches[p.index].append(contentsOf: ws)
+                watches[pIdx].append(contentsOf: ws)
             }
             if conflict != -1 {
                 propHead = trail.count
@@ -77,8 +100,8 @@ extension CDCLSolver {
         return -1
     }
 
-    /// 1-UIP conflict analysis returning the asserting learned clause (asserting literal at index 0,
-    /// second-highest-level literal at index 1) and the non-chronological backtrack level.
+    /// 1-UIP conflict analysis with local learned-clause minimization returning the asserting learned
+    /// clause (asserting literal at index 0, second-highest-level literal at index 1) and backtrack level.
     mutating func analyzeConflict(_ initialConflict: Int) -> (clause: [SATLiteral], backtrackLevel: Int) {
         nextSeenEpoch()
         let curLevel = decisionLevel
@@ -89,10 +112,13 @@ extension CDCLSolver {
         var trailIdx = trail.count - 1
 
         while true {
-            let startIdx = (p == nil) ? 0 : 1
-            let lits = clauses[cid].lits
-            for i in startIdx ..< lits.count {
-                let q = lits[i]
+            let base = clauseStart[cid]
+            let end = base + Int(clauseLen[cid])
+            var idx = base
+            while idx < end {
+                let q = clauseLits[idx]
+                idx += 1
+                if let skip = p, q.variable == skip.variable { continue }
                 let qv = q.variable
                 if seen[qv] != seenEpoch && level[qv] > 0 {
                     seen[qv] = seenEpoch
@@ -119,28 +145,73 @@ extension CDCLSolver {
             cid = reason[nextLit.variable]
         }
 
-        // Put the highest-decision-level non-asserting literal at index 1 for 2WL invariant.
-        var btLevel = 0
-        if learnt.count > 1 {
-            var bestIdx = 1
-            btLevel = level[learnt[1].variable]
-            for i in 2 ..< learnt.count {
-                let lv = level[learnt[i].variable]
-                if lv > btLevel {
-                    btLevel = lv
-                    bestIdx = i
-                }
+        // Local 1-step clause minimization: drop any non-asserting literal whose reason literals are all seen/level-0.
+        if !recordProof && learnt.count > 2 {
+            var writeIdx = 1
+            for i in 1 ..< learnt.count {
+                let lit = learnt[i]
+                let r = reason[lit.variable]
+                if r != -1 && isRedundant(reasonClause: r, skipVar: lit.variable) { continue }
+                learnt[writeIdx] = lit
+                writeIdx += 1
             }
-            learnt.swapAt(1, bestIdx)
+            learnt.removeLast(learnt.count - writeIdx)
         }
-        return (learnt, btLevel)
+
+        if learnt.count == 1 {
+            return (learnt, 0)
+        }
+        var maxIdx = 1
+        var maxLevel = level[learnt[1].variable]
+        for i in 2 ..< learnt.count {
+            let lv = level[learnt[i].variable]
+            if lv > maxLevel {
+                maxLevel = lv
+                maxIdx = i
+            }
+        }
+        if maxIdx != 1 {
+            learnt.swapAt(1, maxIdx)
+        }
+        return (learnt, Self.clampedBackjumpLevel(candidate: maxLevel, decisionLevel: curLevel))
+    }
+
+    private func isRedundant(reasonClause cid: Int, skipVar: Int) -> Bool {
+        let base = clauseStart[cid]
+        let end = base + Int(clauseLen[cid])
+        var idx = base
+        while idx < end {
+            let v = clauseLits[idx].variable
+            idx += 1
+            if v == skipVar { continue }
+            if level[v] > 0 && seen[v] != seenEpoch { return false }
+        }
+        return true
+    }
+
+    mutating func pickBranchVariable() -> Int? {
+        while let v = heap.popMax() {
+            if values[v] == 0 { return v }
+        }
+        return nil
+    }
+
+    func luby(_ index: Int) -> Int {
+        var i = index
+        var size = 1
+        while size < i + 1 { size = (size << 1) + 1 }
+        while size - 1 != i {
+            size >>= 1
+            if i >= size { i -= size }
+        }
+        return (size + 1) >> 1
     }
 
     private mutating func nextSeenEpoch() {
         seenEpoch &+= 1
         if seenEpoch == 0 {
-            seenEpoch = 1
             for i in 0 ..< seen.count { seen[i] = 0 }
+            seenEpoch = 1
         }
     }
 }

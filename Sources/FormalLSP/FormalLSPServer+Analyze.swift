@@ -52,14 +52,14 @@ extension FormalLSPServer {
                     LSPDiagnostic(
                         range: zeroRange,
                         severity: 2,
-                        source: "aemiformal.smt",
+                        source: "aformal.smt",
                         message: "check-sat #\(idx + 1) is satisfiable (counterexample exists)"
                     )
                 )
             }
         } catch {
             diagnostics.append(
-                LSPDiagnostic(range: zeroRange, severity: 1, source: "aemiformal.smt", message: "\(error)")
+                LSPDiagnostic(range: zeroRange, severity: 1, source: "aformal.smt", message: "\(error)")
             )
         }
         return DocumentAnalysis(uri: uri, diagnostics: diagnostics, symbols: symbols, hoverTable: hoverTable)
@@ -77,7 +77,7 @@ extension FormalLSPServer {
                 effectiveSource = try PlusCalTranslator.translateToTLA(text, budget: &budget)
             } catch {
                 diagnostics.append(
-                    LSPDiagnostic(range: zeroRange, severity: 1, source: "aemiformal.pluscal", message: "\(error)")
+                    LSPDiagnostic(range: zeroRange, severity: 1, source: "aformal.pluscal", message: "\(error)")
                 )
             }
         }
@@ -131,7 +131,7 @@ extension FormalLSPServer {
             }
         } catch {
             diagnostics.append(
-                LSPDiagnostic(range: zeroRange, severity: 1, source: "aemiformal.tla", message: "\(error)")
+                LSPDiagnostic(range: zeroRange, severity: 1, source: "aformal.tla", message: "\(error)")
             )
         }
         return DocumentAnalysis(uri: uri, diagnostics: diagnostics, symbols: symbols, hoverTable: hoverTable)
@@ -152,7 +152,7 @@ extension FormalLSPServer {
                         LSPDiagnostic(
                             range: findSymbolRange(name: entry.obligation.theoremName, in: originalText),
                             severity: 2,
-                            source: "aemiformal.tlaps",
+                            source: "aformal.tlaps",
                             message: "Proof step \(entry.obligation.stepRef) is OMITTED"
                         )
                     )
@@ -161,7 +161,7 @@ extension FormalLSPServer {
                         LSPDiagnostic(
                             range: findSymbolRange(name: entry.obligation.theoremName, in: originalText),
                             severity: 1,
-                            source: "aemiformal.tlaps",
+                            source: "aformal.tlaps",
                             message: "Proof step \(entry.obligation.stepRef) failed: \(cex)"
                         )
                     )

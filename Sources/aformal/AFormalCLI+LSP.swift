@@ -1,7 +1,7 @@
 internal import FormalLSP
 internal import Foundation
 
-extension AemiFormalCLI {
+extension AFormalCLI {
     static func runLSP() {
         var server = FormalLSPServer()
         var buffer = Data()

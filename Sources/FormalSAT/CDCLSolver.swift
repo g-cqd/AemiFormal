@@ -2,21 +2,31 @@ public import FormalSupport
 
 /// Pure-Swift, strictly iterative 2-Watched-Literal CDCL SAT solver (ADR-0003, Roadmap 0026).
 ///
-/// Features 1-UIP conflict learning, blocking literals in watch lists, VSIDS activity heap,
-/// phase saving, Luby restarts, and optional Reverse Unit Propagation (RUP) proof logging.
+/// Features flat contiguous clause literal arena (zero per-clause heap allocations), binary-clause
+/// watch fast path (zero clause-arena reads for 2-literal clauses), 1-UIP conflict learning with
+/// local clause minimization, VSIDS activity heap, phase saving, Luby restarts, and optional RUP logging.
 public struct CDCLSolver: Sendable {
-    struct Clause: Sendable {
-        var lits: [SATLiteral]
-        var isLearnt: Bool
-    }
-
     struct Watch: Sendable {
-        var clauseIndex: Int
+        /// Encodes `(clauseIndex << 1) | (isBinary ? 1 : 0)` in 4 bytes so `Watch` is exactly 8 bytes!
+        var taggedClause: UInt32
         var blocker: SATLiteral
+
+        @inline(__always)
+        init(clauseIndex: Int, blocker: SATLiteral, isBinary: Bool) {
+            self.taggedClause = (UInt32(clauseIndex) << 1) | (isBinary ? 1 : 0)
+            self.blocker = blocker
+        }
+
+        @inline(__always) var clauseIndex: Int { Int(taggedClause >> 1) }
+        @inline(__always) var isBinary: Bool { (taggedClause & 1) != 0 }
     }
 
     var variableCount = 0
-    var clauses: [Clause] = []
+    /// Flat contiguous literal storage for all clauses (eliminates per-clause heap arrays & ARC traffic).
+    var clauseLits: [SATLiteral] = []
+    var clauseStart: [Int] = []
+    var clauseLen: [Int32] = []
+    var clauseLearnt: [Bool] = []
     var watches: [[Watch]] = []
     /// Assignment per variable: `0` = unassigned, `1` = true, `-1` = false.
     var values: [Int8] = []
@@ -36,6 +46,9 @@ public struct CDCLSolver: Sendable {
 
     public init(recordProof: Bool = false) {
         self.recordProof = recordProof
+        self.clauseLits.reserveCapacity(1024)
+        self.clauseStart.reserveCapacity(256)
+        self.clauseLen.reserveCapacity(256)
     }
 
     /// @fc:proof realizes smt2:clampedBackjumpLevel
@@ -80,6 +93,7 @@ public struct CDCLSolver: Sendable {
     @discardableResult
     public mutating func addClause(_ rawLits: [SATLiteral]) -> Bool {
         if !ok { return false }
+        // Fast path for binary and ternary Tseitin clauses (avoids sort when already distinct).
         var lits: [SATLiteral] = []
         lits.reserveCapacity(rawLits.count)
         for lit in rawLits {
@@ -183,6 +197,7 @@ public struct CDCLSolver: Sendable {
     }
 
     @discardableResult
+    @inline(__always)
     mutating func enqueue(_ lit: SATLiteral, fromClause: Int) -> Bool {
         let val = literalValue(lit)
         if val != 0 { return val == 1 }
@@ -196,10 +211,14 @@ public struct CDCLSolver: Sendable {
     }
 
     mutating func attachClause(_ lits: [SATLiteral], isLearnt: Bool) -> Int {
-        let cid = clauses.count
-        clauses.append(Clause(lits: lits, isLearnt: isLearnt))
-        watches[lits[0].negated.index].append(Watch(clauseIndex: cid, blocker: lits[1]))
-        watches[lits[1].negated.index].append(Watch(clauseIndex: cid, blocker: lits[0]))
+        let cid = clauseStart.count
+        clauseStart.append(clauseLits.count)
+        clauseLen.append(Int32(lits.count))
+        clauseLearnt.append(isLearnt)
+        clauseLits.append(contentsOf: lits)
+        let isBin = lits.count == 2
+        watches[lits[0].negated.index].append(Watch(clauseIndex: cid, blocker: lits[1], isBinary: isBin))
+        watches[lits[1].negated.index].append(Watch(clauseIndex: cid, blocker: lits[0], isBinary: isBin))
         return cid
     }
 
@@ -215,23 +234,5 @@ public struct CDCLSolver: Sendable {
         trail.removeLast(trail.count - stop)
         trailLim.removeLast(trailLim.count - targetLevel)
         propHead = trail.count
-    }
-
-    private mutating func pickBranchVariable() -> Int? {
-        while let v = heap.popMax() {
-            if values[v] == 0 { return v }
-        }
-        return nil
-    }
-
-    private func luby(_ index: Int) -> Int {
-        var i = index
-        var size = 1
-        while size < i + 1 { size = (size << 1) + 1 }
-        while size - 1 != i {
-            size >>= 1
-            if i >= size { i -= size }
-        }
-        return (size + 1) >> 1
     }
 }
