@@ -32,6 +32,8 @@ struct AemiFormalCLI {
                 runSMTCheck(args: rest)
             case "symbolic":
                 runSymbolic(args: rest)
+            case "pluscal":
+                runPlusCal(args: rest)
             case "-h", "--help", "help":
                 printUsage()
                 exit(0)
@@ -177,6 +179,7 @@ struct AemiFormalCLI {
               aemiformal olean-inspect <file.olean> [--json]
               aemiformal smt-check <file.smt2> [--json]
               aemiformal symbolic <spec.tla> [--mode bmc|inductive|kinduction|ic3] [--inv NAME] [--depth N] [--width N] [--json]
+              aemiformal pluscal <file.tla> [--check [--inv NAME]]
 
             """
         )
