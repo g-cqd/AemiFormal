@@ -26,6 +26,8 @@ let package = Package(
         .library(name: "LeanRuntime", targets: ["LeanRuntime"]),
         .library(name: "LeanIR", targets: ["LeanIR"]),
         .library(name: "LeanHost", targets: ["LeanHost"]),
+        .library(name: "FormalPlugin", targets: ["FormalPlugin"]),
+        .library(name: "FormalLSP", targets: ["FormalLSP"]),
         .library(name: "TLACore", targets: ["TLACore"]),
         .library(name: "TLC", targets: ["TLC"]),
         .executable(name: "aemiformal", targets: ["aemiformal"])
@@ -93,6 +95,18 @@ let package = Package(
             swiftSettings: kernelSettings
         ),
         .target(
+            name: "FormalPlugin",
+            dependencies: [
+                "FormalSupport", "FormalSAT", "TLACore", "TLC", "Symbolic", "PlusCal", "TLAPS", "LeanKernel"
+            ],
+            swiftSettings: kernelSettings
+        ),
+        .target(
+            name: "FormalLSP",
+            dependencies: ["FormalSupport", "FormalSAT", "TLACore", "TLC", "Symbolic", "PlusCal", "TLAPS"],
+            swiftSettings: strictSettings
+        ),
+        .target(
             name: "TLACore",
             dependencies: ["FormalSupport", "FormalKernels"],
             swiftSettings: kernelSettings
@@ -105,7 +119,8 @@ let package = Package(
         .executableTarget(
             name: "aemiformal",
             dependencies: [
-                "FormalSupport", "FormalSAT", "Symbolic", "PlusCal", "TLAPS", "LeanKernel", "TLACore", "TLC"
+                "FormalSupport", "FormalSAT", "Symbolic", "PlusCal", "TLAPS", "LeanKernel", "LeanRuntime", "LeanIR",
+                "LeanHost", "FormalPlugin", "FormalLSP", "TLACore", "TLC"
             ],
             swiftSettings: strictSettings
         ),
@@ -113,7 +128,7 @@ let package = Package(
             name: "AemiFormalTests",
             dependencies: [
                 "FormalKernels", "FormalSupport", "FormalSAT", "Symbolic", "PlusCal", "TLAPS", "LeanKernel",
-                "LeanRuntime", "LeanIR", "LeanHost", "TLACore", "TLC"
+                "LeanRuntime", "LeanIR", "LeanHost", "FormalPlugin", "FormalLSP", "TLACore", "TLC"
             ],
             swiftSettings: strictSettings
         )

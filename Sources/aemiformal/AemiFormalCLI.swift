@@ -36,6 +36,8 @@ struct AemiFormalCLI {
                 runPlusCal(args: rest)
             case "tlaps":
                 runTLAPS(args: rest)
+            case "lsp":
+                runLSP()
             case "-h", "--help", "help":
                 printUsage()
                 exit(0)
