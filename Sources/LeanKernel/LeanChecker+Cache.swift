@@ -33,6 +33,13 @@ extension LeanChecker {
         return cur
     }
 
+    /// Reduces `exprID` to WHNF and fetches its `LeanExpr` safely after any `env` scratch mutation.
+    @inline(__always)
+    mutating func whnfExpr(_ exprID: Int) throws(LeanError) -> LeanExpr {
+        let reduced = try whnf(exprID)
+        return try env.expr(reduced)
+    }
+
     /// Zero-allocation leaf fast path for fvars and monomorphic constants.
     @inline(__always)
     func quickLeafType(_ exprID: Int) throws(LeanError) -> Int? {

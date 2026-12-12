@@ -184,7 +184,7 @@ public struct LeanChecker: Sendable {
                 guard let bodyType = results.popLast(), let domSort = results.popLast() else {
                     throw .invalidIndex(kind: "infer-stack", index: 0)
                 }
-                guard case .sort = try env.expr(try whnf(domSort)) else {
+                guard case .sort = try whnfExpr(domSort) else {
                     throw .expectedSort("lambda domain `\(name)` is not a Sort")
                 }
                 let abstracted = try env.abstractFVar(bodyType, fvarID: fvarID, budget: &budget)
@@ -222,8 +222,8 @@ public struct LeanChecker: Sendable {
                 guard let bodySort = results.popLast(), let domSort = results.popLast() else {
                     throw .invalidIndex(kind: "infer-stack", index: 0)
                 }
-                guard case .sort(let u) = try env.expr(try whnf(domSort)),
-                    case .sort(let v) = try env.expr(try whnf(bodySort))
+                guard case .sort(let u) = try whnfExpr(domSort),
+                    case .sort(let v) = try whnfExpr(bodySort)
                 else { throw .expectedSort("forall domain or codomain is not a Sort") }
                 let lvl = try env.internLevel(.imax(u, v), budget: &budget)
                 results.append(try env.internExpr(.sort(level: lvl), budget: &budget))
@@ -231,7 +231,7 @@ public struct LeanChecker: Sendable {
                 guard let valType = results.popLast(), let typeSort = results.popLast() else {
                     throw .invalidIndex(kind: "infer-stack", index: 0)
                 }
-                guard case .sort = try env.expr(try whnf(typeSort)) else {
+                guard case .sort = try whnfExpr(typeSort) else {
                     throw .expectedSort("let binding type is not a Sort")
                 }
                 guard try isDefEq(valType, expectedType) else {

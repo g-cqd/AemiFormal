@@ -1,6 +1,23 @@
 internal import FormalSupport
 
 extension LeanEnvironment {
+    /// Reclaims transient proof-body expressions above `watermark` after verifying an opaque `#THM`.
+    mutating func truncateBaseExprs(to watermark: Int) {
+        guard watermark >= 0, watermark < exprs.count else { return }
+        exprs.removeSubrange(watermark...)
+        exprMeta.removeSubrange(watermark...)
+    }
+
+    /// Replaces a verified `#THM`'s stored proof-body index with a sentinel after verification.
+    mutating func eraseVerifiedTheoremBody(named name: String) {
+        guard case .theorem(let n, let params, let type, _) = declarations[name] else { return }
+        declarations[name] = .theorem(name: n, levelParams: params, type: type, value: -1)
+    }
+
+    /// Temporarily unseals the base arena for appending the next streamed declaration batch.
+    mutating func unsealForStreaming() {
+        isSealed = false
+    }
     @inline(__always)
     func hasLevelParam(_ id: Int) -> Bool {
         if id >= 0 && id < levelHasParam.count { return levelHasParam[id] }

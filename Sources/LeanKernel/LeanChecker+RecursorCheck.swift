@@ -36,7 +36,7 @@ extension LeanChecker {
         let majorIdx = rec.numParams + rec.numMotives + rec.numMinors + rec.numIndices
         var cur = rec.type
         for idx in 0 ..< majorIdx {
-            guard case .forallE(let name, let dom, let body, _) = try env.expr(try whnf(cur)) else {
+            guard case .forallE(let name, let dom, let body, _) = try whnfExpr(cur) else {
                 throw .typeMismatch(
                     declaration: rec.name,
                     detail: "recursor `\(rec.name)` missing binder #\(idx) before major premise"
@@ -45,10 +45,11 @@ extension LeanChecker {
             let fvar = try env.freshFVar(name: name, type: dom, budget: &budget)
             cur = try env.instantiate(body, with: fvar, budget: &budget)
         }
-        guard case .forallE(_, let majorDom, _, _) = try env.expr(try whnf(cur)) else {
+        guard case .forallE(_, let majorDom, _, _) = try whnfExpr(cur) else {
             throw .typeMismatch(declaration: rec.name, detail: "recursor `\(rec.name)` missing major premise binder")
         }
-        let (majorHead, _) = try collectAppSpine(try whnf(majorDom))
+        let reducedMajorDom = try whnf(majorDom)
+        let (majorHead, _) = try collectAppSpine(reducedMajorDom)
         guard case .const(let headName, _) = try env.expr(majorHead), headName == inductive.name else {
             throw .typeMismatch(
                 declaration: rec.name,
@@ -83,11 +84,11 @@ extension LeanChecker {
 
     private mutating func isInductiveInProp(_ ind: LeanDeclaration.InductiveInfo) throws(LeanError) -> Bool {
         var cur = ind.type
-        while case .forallE(let name, let dom, let body, _) = try env.expr(try whnf(cur)) {
+        while case .forallE(let name, let dom, let body, _) = try whnfExpr(cur) {
             let fvar = try env.freshFVar(name: name, type: dom, budget: &budget)
             cur = try env.instantiate(body, with: fvar, budget: &budget)
         }
-        guard case .sort(let lvl) = try env.expr(try whnf(cur)) else { return false }
+        guard case .sort(let lvl) = try whnfExpr(cur) else { return false }
         return try env.isLevelEquiv(lvl, 0, budget: &budget)
     }
 
@@ -98,29 +99,29 @@ extension LeanChecker {
         if rec.levelParams.count > inductive.levelParams.count { return true }
         var cur = rec.type
         for _ in 0 ..< rec.numParams {
-            guard case .forallE(let name, let dom, let body, _) = try env.expr(try whnf(cur)) else { return false }
+            guard case .forallE(let name, let dom, let body, _) = try whnfExpr(cur) else { return false }
             let fvar = try env.freshFVar(name: name, type: dom, budget: &budget)
             cur = try env.instantiate(body, with: fvar, budget: &budget)
         }
-        guard case .forallE(_, var motiveType, _, _) = try env.expr(try whnf(cur)) else { return false }
-        while case .forallE(let name, let dom, let body, _) = try env.expr(try whnf(motiveType)) {
+        guard case .forallE(_, var motiveType, _, _) = try whnfExpr(cur) else { return false }
+        while case .forallE(let name, let dom, let body, _) = try whnfExpr(motiveType) {
             let fvar = try env.freshFVar(name: name, type: dom, budget: &budget)
             motiveType = try env.instantiate(body, with: fvar, budget: &budget)
         }
-        guard case .sort(let motiveLvl) = try env.expr(try whnf(motiveType)) else { return false }
+        guard case .sort(let motiveLvl) = try whnfExpr(motiveType) else { return false }
         return !(try env.isLevelEquiv(motiveLvl, 0, budget: &budget))
     }
 
     private mutating func constructorIsSubsingleton(_ ctor: LeanDeclaration.ConstructorInfo) throws(LeanError) -> Bool {
         var cur = ctor.type
         for _ in 0 ..< ctor.numParams {
-            guard case .forallE(let name, let dom, let body, _) = try env.expr(try whnf(cur)) else { return false }
+            guard case .forallE(let name, let dom, let body, _) = try whnfExpr(cur) else { return false }
             let fvar = try env.freshFVar(name: name, type: dom, budget: &budget)
             cur = try env.instantiate(body, with: fvar, budget: &budget)
         }
         var nonPropFieldFVars: [Int] = []
         for _ in 0 ..< ctor.numFields {
-            guard case .forallE(let name, let dom, let body, _) = try env.expr(try whnf(cur)) else { return false }
+            guard case .forallE(let name, let dom, let body, _) = try whnfExpr(cur) else { return false }
             let domSort = try whnf(try inferType(dom))
             let isPropField: Bool
             if case .sort(let lvl) = try env.expr(domSort) {
@@ -133,7 +134,8 @@ extension LeanChecker {
             cur = try env.instantiate(body, with: fvar, budget: &budget)
         }
         if nonPropFieldFVars.isEmpty { return true }
-        let (_, retArgs) = try collectAppSpine(try whnf(cur))
+        let reducedRet = try whnf(cur)
+        let (_, retArgs) = try collectAppSpine(reducedRet)
         let indexArgs = Set(retArgs.dropFirst(ctor.numParams))
         return nonPropFieldFVars.allSatisfy { indexArgs.contains($0) }
     }
