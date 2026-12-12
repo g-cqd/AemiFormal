@@ -223,7 +223,7 @@ jobs:
           .build/release/aemiformal tlaps Proofs/models/InductiveBudget.tlaps.tla --bits 8
 
   fcheck-stage0-verify:
-    name: Stage-0 fcheck v0.8.2 Verify & Z3 Proof Gate (Acyclic Bootstrap)
+    name: Stage-0 fcheck v0.9.1 Zero-Z3 Proof Gate (Acyclic Pure-Swift Bootstrap)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -232,25 +232,24 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Z3 and pinned released fcheck v0.8.2
+      - name: Install pinned released fcheck v0.9.1 (zero external Z3)
         shell: bash
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq z3
           curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o /tmp/fcheck.tar.gz \
-            https://github.com/g-cqd/fcheck/releases/download/v0.8.2/fcheck-0.8.2-linux-x86_64.tar.gz
-          echo "96fcb43a2bb27b589bf2499e69c5c3abe6050e86fb47a421d211249ffbe65c41  /tmp/fcheck.tar.gz" | sha256sum -c -
+            https://github.com/g-cqd/fcheck/releases/download/v0.9.1/fcheck-0.9.1-linux-x86_64.tar.gz
+          echo "03c5cf51cc3dadacea0f488023c4d59feb081a56843ef61345dfe472abe9c98c  /tmp/fcheck.tar.gz" | sha256sum -c -
           tar -xzf /tmp/fcheck.tar.gz -C /tmp
           rm -f /tmp/fcheck.tar.gz
-          /tmp/fcheck-0.8.2-linux-x86_64/fcheck --version
+          /tmp/fcheck-0.9.1-linux-x86_64/fcheck --version
 
-      - name: Verify contracts, generated Lean/SMT artifacts, and Z3 proof receipt
+      - name: Verify contracts, SMT/Lean artifacts, TLA+ & TLAPS self-models, and receipt (zero Z3)
         shell: bash
         run: |
-          FCHECK=/tmp/fcheck-0.8.2-linux-x86_64/fcheck
+          FCHECK=/tmp/fcheck-0.9.1-linux-x86_64/fcheck
           "$FCHECK" check Sources
-          "$FCHECK" verify Sources --solver z3 --emit-smt2 Proofs/smt --emit-lean-project Proofs/AemiFormalSpec --module-name AemiFormalSpec --check-generated
+          "$FCHECK" verify Sources --solver aemiformal --emit-smt2 Proofs/smt --emit-lean-project Proofs/AemiFormalSpec --module-name AemiFormalSpec --check-generated
           "$FCHECK" proofs Sources --verify-smt --strict --receipt /tmp/ci-receipt.json
+          "$FCHECK" tlaps Proofs/models/InductiveBudget.tlaps.tla --bits 8
           cat /tmp/ci-receipt.json
 
 

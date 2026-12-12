@@ -325,7 +325,7 @@
       "prover" : "smt2",
       "solverChecksPassed" : 32,
       "statementsChecked" : 88,
-      "toolchain" : "z3"
+      "toolchain" : "aemiformal"
     },
     {
       "mode" : "model-checker",
@@ -341,8 +341,8 @@
     "Swift compiler (swiftc) and target platform semantics",
     "SwiftSyntax source parser and AST token fingerprinting",
     "tla explicit-state model checker (aemiformal)",
-    "smt2 SMT solver (z3)"
+    "smt2 SMT solver (aemiformal)"
   ],
   "tool" : "fcheck",
-  "version" : "0.8.3"
+  "version" : "0.9.0"
 }
