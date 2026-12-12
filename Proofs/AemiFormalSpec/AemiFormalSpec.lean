@@ -77,6 +77,24 @@ theorem isValidContentLength_spec (length : Int64) (maxBytes : Int64) :
   unfold isValidContentLength_pre isValidContentLength_post isValidContentLength
   bv_decide
 
+/-- Precondition of `OracleLimits.clampedTimeoutSeconds(_:)`. -/
+def clampedTimeoutSeconds_pre (seconds : Int64) : Prop :=
+  True
+
+/-- Postcondition of `OracleLimits.clampedTimeoutSeconds(_:)`. -/
+def clampedTimeoutSeconds_post (seconds : Int64) (result : Int64) : Prop :=
+  (result ≥ 1) ∧ (result ≤ 3600)
+
+/-- Executable Lean 4 model lifted from `OracleLimits.clampedTimeoutSeconds(_:)`. -/
+def clampedTimeoutSeconds (seconds : Int64) : Int64 :=
+  if (seconds < 1) then 1 else if (seconds > 3600) then 3600 else seconds
+
+/-- Kernel-checked functional specification theorem for `OracleLimits.clampedTimeoutSeconds(_:)`. -/
+theorem clampedTimeoutSeconds_spec (seconds : Int64) :
+    clampedTimeoutSeconds_pre seconds → clampedTimeoutSeconds_post seconds (clampedTimeoutSeconds seconds) := by
+  unfold clampedTimeoutSeconds_pre clampedTimeoutSeconds_post clampedTimeoutSeconds
+  bv_decide
+
 /-- Precondition of `CDCLSolver.clampedBackjumpLevel(candidate:decisionLevel:)`. -/
 def clampedBackjumpLevel_pre (candidate : Int64) (decisionLevel : Int64) : Prop :=
   (decisionLevel ≥ 0) ∧ (candidate ≥ 0)
@@ -525,6 +543,42 @@ def unprovedCount (total : Int64) (proved : Int64) : Int64 :=
 theorem unprovedCount_spec (total : Int64) (proved : Int64) :
     unprovedCount_pre total proved → unprovedCount_post total proved (unprovedCount total proved) := by
   unfold unprovedCount_pre unprovedCount_post unprovedCount
+  bv_decide
+
+/-- Precondition of `TLABytecodeProgram.isValidInstructionPointer(_:codeCount:)`. -/
+def isValidInstructionPointer_pre (ip : Int64) (codeCount : Int64) : Prop :=
+  (codeCount ≥ 0)
+
+/-- Postcondition of `TLABytecodeProgram.isValidInstructionPointer(_:codeCount:)`. -/
+def isValidInstructionPointer_post (ip : Int64) (codeCount : Int64) (result : Bool) : Prop :=
+  ((result = true) → ((ip ≥ 0) ∧ (ip < codeCount))) ∧ (((ip < 0) ∨ (ip ≥ codeCount)) → (¬ (result = true)))
+
+/-- Executable Lean 4 model lifted from `TLABytecodeProgram.isValidInstructionPointer(_:codeCount:)`. -/
+def isValidInstructionPointer (ip : Int64) (codeCount : Int64) : Bool :=
+  ((decide (ip ≥ 0)) && (decide (ip < codeCount)))
+
+/-- Kernel-checked functional specification theorem for `TLABytecodeProgram.isValidInstructionPointer(_:codeCount:)`. -/
+theorem isValidInstructionPointer_spec (ip : Int64) (codeCount : Int64) :
+    isValidInstructionPointer_pre ip codeCount → isValidInstructionPointer_post ip codeCount (isValidInstructionPointer ip codeCount) := by
+  unfold isValidInstructionPointer_pre isValidInstructionPointer_post isValidInstructionPointer
+  bv_decide
+
+/-- Precondition of `TLABytecodeProgram.isValidVarSlot(_:varCount:)`. -/
+def isValidVarSlot_pre (slot : Int64) (varCount : Int64) : Prop :=
+  (varCount ≥ 0)
+
+/-- Postcondition of `TLABytecodeProgram.isValidVarSlot(_:varCount:)`. -/
+def isValidVarSlot_post (slot : Int64) (varCount : Int64) (result : Bool) : Prop :=
+  ((result = true) → ((slot ≥ 0) ∧ (slot < varCount))) ∧ (((slot < 0) ∨ (slot ≥ varCount)) → (¬ (result = true)))
+
+/-- Executable Lean 4 model lifted from `TLABytecodeProgram.isValidVarSlot(_:varCount:)`. -/
+def isValidVarSlot (slot : Int64) (varCount : Int64) : Bool :=
+  ((decide (slot ≥ 0)) && (decide (slot < varCount)))
+
+/-- Kernel-checked functional specification theorem for `TLABytecodeProgram.isValidVarSlot(_:varCount:)`. -/
+theorem isValidVarSlot_spec (slot : Int64) (varCount : Int64) :
+    isValidVarSlot_pre slot varCount → isValidVarSlot_post slot varCount (isValidVarSlot slot varCount) := by
+  unfold isValidVarSlot_pre isValidVarSlot_post isValidVarSlot
   bv_decide
 
 /-- Precondition of `TLCChecker.maxDiameter(current:depth:)`. -/

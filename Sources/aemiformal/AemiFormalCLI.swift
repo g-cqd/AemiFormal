@@ -38,6 +38,8 @@ struct AemiFormalCLI {
                 runTLAPS(args: rest)
             case "lsp":
                 runLSP()
+            case "oracle":
+                runOracle(args: rest)
             case "-h", "--help", "help":
                 printUsage()
                 exit(0)

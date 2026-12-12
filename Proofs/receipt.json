@@ -50,6 +50,15 @@
       "statementFingerprint" : "a77e95e6af54bcad2a70f397f287e8e55dede46a8a616e111aeaf3f2b2f6cb31"
     },
     {
+      "codeFingerprint" : "c5651b3806484a9f059174bfe040e2702e1a0b164bf06d819e7067d5756bef64",
+      "declaration" : "OracleLimits.clampedTimeoutSeconds(_:)",
+      "line" : 13,
+      "path" : "Sources/FormalOracle/OracleLimits.swift",
+      "reference" : "smt2:clampedTimeoutSeconds",
+      "role" : "realizes",
+      "statementFingerprint" : "fbbec138908b6fbceb39c0e7cf40fdc9d48fb3ead7904fc0d27d55e38c2ab86e"
+    },
+    {
       "codeFingerprint" : "97dafef8b6bc88fee9efad4a4e83d44d158879046ca58abcc520e1983530a52b",
       "declaration" : "CDCLSolver.clampedBackjumpLevel(candidate:decisionLevel:)",
       "line" : 41,
@@ -275,6 +284,24 @@
       "statementFingerprint" : "5fe89db4d9a9738627aa5ae66359f1e6daec97dd887d6b60ee2f65bec32dc1a7"
     },
     {
+      "codeFingerprint" : "ec4e2a5bef25b045c718c082adba1467147f71ac45efd27f1460107c83d6ba0d",
+      "declaration" : "TLABytecodeProgram.isValidInstructionPointer(_:codeCount:)",
+      "line" : 35,
+      "path" : "Sources/TLC/TLABytecodeProgram.swift",
+      "reference" : "smt2:isValidInstructionPointer",
+      "role" : "realizes",
+      "statementFingerprint" : "c6a210527cab786a5ff26a366e13ad6fde8790dff6ba7736af61a22066f2bcda"
+    },
+    {
+      "codeFingerprint" : "515f79219e03e5b4ca0f804839ee0270a879bc0e102ebdafb7bdc48753a40c0d",
+      "declaration" : "TLABytecodeProgram.isValidVarSlot(_:varCount:)",
+      "line" : 43,
+      "path" : "Sources/TLC/TLABytecodeProgram.swift",
+      "reference" : "smt2:isValidVarSlot",
+      "role" : "realizes",
+      "statementFingerprint" : "f07d84a7a662a3641f2ed82dd41e0f7718419d889d12d02d44b8baeab6af6339"
+    },
+    {
       "codeFingerprint" : "ab78898d97454b5bdda87e6d9d209c40c4370d902e7cb91d95af9915d238aaea",
       "declaration" : "TLCChecker.maxDiameter(current:depth:)",
       "line" : 20,
@@ -323,8 +350,8 @@
     {
       "mode" : "solver",
       "prover" : "smt2",
-      "solverChecksPassed" : 32,
-      "statementsChecked" : 88,
+      "solverChecksPassed" : 35,
+      "statementsChecked" : 96,
       "toolchain" : "aemiformal"
     },
     {
