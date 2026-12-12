@@ -1,5 +1,5 @@
 ---
-status: not-started
+status: done
 phase: shared
 milestone: M0
 target: AemiFormalTests
