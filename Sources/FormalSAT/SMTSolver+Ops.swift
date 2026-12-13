@@ -240,18 +240,4 @@ extension SMTSolver {
             default: throw .unsupportedOperator(op)
         }
     }
-
-    private static func expectBool(_ args: [BitValue], at idx: Int, op: String) throws(SATError) -> SATLiteral {
-        guard idx < args.count, case .bool(let l) = args[idx] else {
-            throw .typeError("`\(op)` expected Bool argument at index \(idx)")
-        }
-        return l
-    }
-
-    private static func expectBV(_ args: [BitValue], at idx: Int, op: String) throws(SATError) -> [SATLiteral] {
-        guard idx < args.count, case .bv(let bits) = args[idx] else {
-            throw .typeError("`\(op)` expected BitVec argument at index \(idx)")
-        }
-        return bits
-    }
 }

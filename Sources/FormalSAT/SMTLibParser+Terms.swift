@@ -204,23 +204,13 @@ extension SMTLibParser {
         private func parseOperatorHead(_ head: SExpr) throws(SATError) -> (String, [Int]) {
             switch head {
                 case .atom(let op): return (op, [])
-                case .list(let parts) where parts.count == 3:
-                    if case .atom("as") = parts[0], case .atom("const") = parts[1] {
+                case .list(let parts) where parts.count >= 3:
+                    if parts.count == 3, case .atom("as") = parts[0], case .atom("const") = parts[1] {
                         guard case .array(let idxSort, let elemSort) = try parseSort(parts[2]) else {
                             throw .parseError("`as const` requires an (Array Index Element) sort")
                         }
-                        let idxCode = encodeScalarSortCode(idxSort)
-                        let elemCode = encodeScalarSortCode(elemSort)
-                        return ("const_array", [idxCode, elemCode])
+                        return ("const_array", [encodeScalarSortCode(idxSort), encodeScalarSortCode(elemSort)])
                     }
-                    guard case .atom("_") = parts[0], case .atom(let op) = parts[1] else {
-                        throw .parseError("invalid indexed operator")
-                    }
-                    guard case .atom(let s) = parts[2], let idx = Int(s) else {
-                        throw .parseError("non-integer operator index")
-                    }
-                    return (op, [idx])
-                case .list(let parts) where parts.count > 3:
                     guard case .atom("_") = parts[0], case .atom(let op) = parts[1] else {
                         throw .parseError("invalid indexed operator")
                     }
@@ -238,10 +228,8 @@ extension SMTLibParser {
         }
 
         private func encodeScalarSortCode(_ sort: SMTSort.ScalarSort) -> Int {
-            switch sort {
-                case .bool: return 0
-                case .bitVec(let w): return w
-            }
+            if case .bitVec(let w) = sort { return w }
+            return 0
         }
 
         private mutating func parseAtomTerm(_ s: String) throws(SATError) -> Int {
@@ -253,12 +241,9 @@ extension SMTLibParser {
         }
 
         private mutating func parseIndexedConstant(_ items: [SExpr]) throws(SATError) -> Int {
-            guard items.count == 3,
-                case .atom(let bvTok) = items[1], bvTok.hasPrefix("bv"),
+            guard items.count == 3, case .atom(let bvTok) = items[1], bvTok.hasPrefix("bv"),
                 case .atom(let wTok) = items[2], let width = Int(wTok), width > 0
-            else {
-                throw .parseError("invalid indexed constant")
-            }
+            else { throw .parseError("invalid indexed constant") }
             return try intern(.bvLit(try SMTLibParser.decodeDecimalBits(String(bvTok.dropFirst(2)), width: width)))
         }
     }

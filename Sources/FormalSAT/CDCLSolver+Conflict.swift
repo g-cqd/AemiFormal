@@ -194,6 +194,20 @@ extension CDCLSolver {
         return true
     }
 
+    mutating func backtrack(to targetLevel: Int) {
+        guard decisionLevel > targetLevel else { return }
+        let stop = trailLim[targetLevel]
+        for idx in stride(from: trail.count - 1, through: stop, by: -1) {
+            let v = trail[idx].variable
+            values[v] = 0
+            reason[v] = -1
+            heap.insert(v)
+        }
+        trail.removeLast(trail.count - stop)
+        trailLim.removeLast(trailLim.count - targetLevel)
+        propHead = trail.count
+    }
+
     mutating func pickBranchVariable() -> Int? {
         while let v = heap.popMax() {
             if values[v] == 0 { return v }

@@ -61,7 +61,7 @@
     {
       "codeFingerprint" : "97dafef8b6bc88fee9efad4a4e83d44d158879046ca58abcc520e1983530a52b",
       "declaration" : "CDCLSolver.clampedBackjumpLevel(candidate:decisionLevel:)",
-      "line" : 59,
+      "line" : 61,
       "path" : "Sources/FormalSAT/CDCLSolver.swift",
       "reference" : "smt2:clampedBackjumpLevel",
       "role" : "realizes",
@@ -70,7 +70,7 @@
     {
       "codeFingerprint" : "61dd2b02378781b1a4edba8350516a0c13522a2274f3ca58ef8f1c9c2be468e4",
       "declaration" : "CDCLSolver.secondWatchIndex(litCount:)",
-      "line" : 69,
+      "line" : 71,
       "path" : "Sources/FormalSAT/CDCLSolver.swift",
       "reference" : "smt2:secondWatchIndex",
       "role" : "realizes",
@@ -371,5 +371,5 @@
     "smt2 SMT solver (aemiformal)"
   ],
   "tool" : "fcheck",
-  "version" : "0.10.0"
+  "version" : "0.11.0"
 }

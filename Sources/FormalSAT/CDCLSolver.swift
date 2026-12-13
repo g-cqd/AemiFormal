@@ -235,18 +235,4 @@ public struct CDCLSolver: Sendable {
         watches[lits[1].negated.index].append(Watch(clauseIndex: cid, blocker: lits[0], isBinary: isBin))
         return cid
     }
-
-    mutating func backtrack(to targetLevel: Int) {
-        guard decisionLevel > targetLevel else { return }
-        let stop = trailLim[targetLevel]
-        for idx in stride(from: trail.count - 1, through: stop, by: -1) {
-            let v = trail[idx].variable
-            values[v] = 0
-            reason[v] = -1
-            heap.insert(v)
-        }
-        trail.removeLast(trail.count - stop)
-        trailLim.removeLast(trailLim.count - targetLevel)
-        propHead = trail.count
-    }
 }
