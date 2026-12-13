@@ -48,6 +48,8 @@ public struct CDCLSolver: Sendable {
     var ok = true
     var recordProof: Bool
     var rupProof: [[SATLiteral]] = []
+    /// Verbatim original CNF clauses recorded when `recordProof == true` for independent ``RUPChecker`` validation.
+    public private(set) var originalClauses: [[SATLiteral]] = []
 
     public init(recordProof: Bool = false) {
         self.recordProof = recordProof
@@ -97,40 +99,16 @@ public struct CDCLSolver: Sendable {
     /// Adds a CNF clause to the solver. Returns `false` immediately if a level-0 contradiction occurs.
     @discardableResult
     public mutating func addClause(_ rawLits: [SATLiteral]) -> Bool {
+        if recordProof { originalClauses.append(rawLits) }
         if !ok { return false }
-        // Fast path for binary and ternary Tseitin clauses (avoids sort when already distinct).
-        var lits: [SATLiteral] = []
-        lits.reserveCapacity(rawLits.count)
-        for lit in rawLits {
-            ensureVariable(lit.variable)
-            let val = literalValue(lit)
-            if val == 1 { return true }
-            if val == -1 { continue }
-            lits.append(lit)
-        }
-        if lits.count > 1 {
-            lits.sort()
-            var writeIdx = 0
-            for i in 0 ..< lits.count {
-                if writeIdx > 0 && lits[i] == lits[writeIdx - 1] { continue }
-                if writeIdx > 0 && lits[i] == lits[writeIdx - 1].negated { return true }
-                lits[writeIdx] = lits[i]
-                writeIdx += 1
-            }
-            lits.removeLast(lits.count - writeIdx)
-        }
+        guard let lits = simplifyIncomingClause(rawLits) else { return true }
         if lits.isEmpty {
             ok = false
             if recordProof { rupProof.append([]) }
             return false
         }
         if lits.count == 1 {
-            if !enqueue(lits[0], fromClause: -1) {
-                ok = false
-                if recordProof { rupProof.append([]) }
-                return false
-            }
-            if propagate() != -1 {
+            if !enqueue(lits[0], fromClause: -1) || propagate() != -1 {
                 ok = false
                 if recordProof { rupProof.append([]) }
                 return false
@@ -139,6 +117,30 @@ public struct CDCLSolver: Sendable {
         }
         _ = attachClause(lits, isLearnt: false)
         return true
+    }
+
+    private mutating func simplifyIncomingClause(_ rawLits: [SATLiteral]) -> [SATLiteral]? {
+        var lits: [SATLiteral] = []
+        lits.reserveCapacity(rawLits.count)
+        for lit in rawLits {
+            ensureVariable(lit.variable)
+            let val = literalValue(lit)
+            if val == 1 { return nil }
+            if val == -1 { continue }
+            lits.append(lit)
+        }
+        if lits.count > 1 {
+            lits.sort()
+            var writeIdx = 0
+            for i in 0 ..< lits.count {
+                if writeIdx > 0 && lits[i] == lits[writeIdx - 1] { continue }
+                if writeIdx > 0 && lits[i] == lits[writeIdx - 1].negated { return nil }
+                lits[writeIdx] = lits[i]
+                writeIdx += 1
+            }
+            lits.removeLast(lits.count - writeIdx)
+        }
+        return lits
     }
 
     /// Solves the current CNF formula under a bounded ``Budget``.
@@ -181,7 +183,7 @@ public struct CDCLSolver: Sendable {
                 heap.decay()
                 if conflicts >= nextRestart {
                     backtrack(to: 0)
-                    if restartStep % 4 == 0 { vivifyLearntClauses(maxClauses: 48) }
+                    if !recordProof && restartStep % 4 == 0 { vivifyLearntClauses(maxClauses: 48) }
                     restartStep += 1
                     nextRestart = conflicts + 100 * luby(restartStep)
                 }

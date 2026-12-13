@@ -17,6 +17,8 @@ extension SMTSolver {
         var baseID: Int
         var indexSort: SMTSort.ScalarSort
         var elementSort: SMTSort.ScalarSort
+        /// Optional uniform default value for extensional constant arrays (`((as const (Array K V)) val)`).
+        var defaultValue: ScalarValue?
         /// Functional store chain on top of `baseID` (oldest first, newest last).
         var stores: [(index: ScalarValue, value: ScalarValue)] = []
     }
@@ -44,6 +46,16 @@ extension SMTSolver {
             let id = nextArrayBaseID
             nextArrayBaseID += 1
             return ArrayState(baseID: id, indexSort: index, elementSort: element)
+        }
+
+        mutating func constArray(
+            index: SMTSort.ScalarSort,
+            element: SMTSort.ScalarSort,
+            defaultValue: ScalarValue
+        ) -> ArrayState {
+            let id = nextArrayBaseID
+            nextArrayBaseID += 1
+            return ArrayState(baseID: id, indexSort: index, elementSort: element, defaultValue: defaultValue)
         }
 
         mutating func freshScalar(
@@ -91,21 +103,28 @@ extension SMTSolver {
         }
 
         /// Evaluates `(select arr idx)` via exact McCarthy read-over-write lowering + base-array Ackermannization.
+        /// Extensional constant arrays skip Ackermannization completely and start directly from `defaultValue`.
         mutating func select(
             _ arr: ArrayState,
             at idx: ScalarValue,
             blaster: inout BitBlaster,
             budget: inout Budget
         ) throws(SATError) -> ScalarValue {
-            // Base read `select(baseID, idx)` with functional congruence against all prior reads on `baseID`.
-            let baseVal = try freshScalar(arr.elementSort, blaster: &blaster, budget: &budget)
-            let prevReads = arrayReads[arr.baseID] ?? []
-            for (prevIdx, prevVal) in prevReads {
-                let idxEq = try scalarEq(idx, prevIdx, blaster: &blaster, budget: &budget)
-                let valEq = try scalarEq(baseVal, prevVal, blaster: &blaster, budget: &budget)
-                blaster.aig.assertTrue(try blaster.aig.implies(idxEq, valEq, budget: &budget))
+            let baseVal: ScalarValue
+            if let def = arr.defaultValue {
+                baseVal = def
+            } else {
+                // Base read `select(baseID, idx)` with functional congruence against all prior reads on `baseID`.
+                let fresh = try freshScalar(arr.elementSort, blaster: &blaster, budget: &budget)
+                let prevReads = arrayReads[arr.baseID] ?? []
+                for (prevIdx, prevVal) in prevReads {
+                    let idxEq = try scalarEq(idx, prevIdx, blaster: &blaster, budget: &budget)
+                    let valEq = try scalarEq(fresh, prevVal, blaster: &blaster, budget: &budget)
+                    blaster.aig.assertTrue(try blaster.aig.implies(idxEq, valEq, budget: &budget))
+                }
+                arrayReads[arr.baseID, default: []].append((idx, fresh))
+                baseVal = fresh
             }
-            arrayReads[arr.baseID, default: []].append((idx, baseVal))
 
             // Fold store chain oldest -> newest: later stores shadow earlier ones on equal index.
             var cur = baseVal

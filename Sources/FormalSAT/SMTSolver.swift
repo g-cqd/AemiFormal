@@ -58,7 +58,7 @@ public enum SMTSolver {
         script: SMTScript,
         budget: inout Budget
     ) throws(SATError) -> (results: [SMTCheckResult], output: String) {
-        let ran = try executeScript(script: script, formatText: true, budget: &budget)
+        let ran = try executeScript(script: script, formatText: true, recordProof: false, budget: &budget)
         return (ran.results, ran.output)
     }
 
@@ -68,21 +68,61 @@ public enum SMTSolver {
         script: SMTScript,
         budget: inout Budget
     ) throws(SATError) -> (result: SMTCheckResult, model: [String: SMTModelValue]) {
-        let ran = try executeScript(script: script, formatText: false, budget: &budget)
+        let ran = try executeScript(script: script, formatText: false, recordProof: false, budget: &budget)
         return (ran.results.last ?? .unsat, ran.lastModel)
+    }
+
+    /// Parses and checks an SMT-LIB2 script with full RUP proof recording and independent
+    /// ``RUPChecker`` verification on every UNSAT result.
+    public static func checkCertified(
+        source: String,
+        budget: inout Budget
+    ) throws(SATError) -> SMTCertifiedResult {
+        let script = try SMTLibParser.parse(source, budget: &budget)
+        return try checkCertified(script: script, budget: &budget)
+    }
+
+    /// Checks a parsed ``SMTScript`` with full RUP proof recording and independent ``RUPChecker``
+    /// verification on UNSAT, removing the CDCL solver from the Trusted Computing Base.
+    public static func checkCertified(
+        script: SMTScript,
+        budget: inout Budget
+    ) throws(SATError) -> SMTCertifiedResult {
+        let ran = try executeScript(script: script, formatText: false, recordProof: true, budget: &budget)
+        return SMTCertifiedResult(
+            result: ran.results.last ?? .unsat,
+            model: ran.lastModel,
+            certificate: ran.lastCertificate
+        )
+    }
+
+    private struct ScriptExecutionResult {
+        let results: [SMTCheckResult]
+        let output: String
+        let lastModel: [String: SMTModelValue]
+        let lastCertificate: SMTProofCertificate?
+    }
+
+    private struct StateCheckOutput {
+        let result: SMTCheckResult
+        let model: [String: SMTModelValue]
+        let sortedDecls: [(key: String, value: SMTSort)]
+        let certificate: SMTProofCertificate?
     }
 
     private static func executeScript(
         script: SMTScript,
         formatText: Bool,
+        recordProof: Bool,
         budget: inout Budget
-    ) throws(SATError) -> (results: [SMTCheckResult], output: String, lastModel: [String: SMTModelValue]) {
+    ) throws(SATError) -> ScriptExecutionResult {
         var scopes: [ScopeFrame] = [ScopeFrame()]
         var state = ActiveState()
         var results: [SMTCheckResult] = []
         var outputLines: [String] = []
         var lastModelText: String?
         var lastModelValues: [String: SMTModelValue] = [:]
+        var lastCertificate: SMTProofCertificate?
 
         for cmd in script.commands {
             switch cmd {
@@ -113,9 +153,15 @@ public enum SMTSolver {
                     }
                 case .checkSat:
                     state.assertions = scopes.flatMap(\.assertions)
-                    let checked = try checkStateModel(state, terms: script.terms, budget: &budget)
+                    let checked = try checkStateModel(
+                        state,
+                        terms: script.terms,
+                        recordProof: recordProof,
+                        budget: &budget
+                    )
                     results.append(checked.result)
                     lastModelValues = checked.model
+                    lastCertificate = checked.certificate
                     if formatText {
                         outputLines.append(checked.result.rawValue)
                         lastModelText =
@@ -134,25 +180,27 @@ public enum SMTSolver {
             }
         }
         let output = outputLines.isEmpty ? "" : outputLines.joined(separator: "\n") + "\n"
-        return (results, output, lastModelValues)
+        return ScriptExecutionResult(
+            results: results,
+            output: output,
+            lastModel: lastModelValues,
+            lastCertificate: lastCertificate
+        )
     }
 
     private static func checkStateModel(
         _ active: ActiveState,
         terms: [SMTTerm],
+        recordProof: Bool,
         budget: inout Budget
-    ) throws(SATError) -> (
-        result: SMTCheckResult,
-        model: [String: SMTModelValue],
-        sortedDecls: [(key: String, value: SMTSort)]
-    ) {
+    ) throws(SATError) -> StateCheckOutput {
         let sortedDecls = active.declared.sorted(by: { $0.key < $1.key })
         let effectiveTerms: [SMTTerm]
         let effectiveAssertions: [Int]
-        if active.ufDefs.isEmpty {
+        if !recordProof && active.ufDefs.isEmpty {
             let simplified = try simplifyAssertions(terms: terms, assertions: active.assertions, budget: &budget)
             if simplified.triviallyUnsat {
-                return (.unsat, [:], sortedDecls)
+                return StateCheckOutput(result: .unsat, model: [:], sortedDecls: sortedDecls, certificate: nil)
             }
             effectiveTerms = simplified.terms
             effectiveAssertions = simplified.assertions
@@ -163,15 +211,18 @@ public enum SMTSolver {
         var evalCtx = EvalContext(
             terms: effectiveTerms,
             env: [:],
-            blaster: BitBlaster(),
+            blaster: BitBlaster(recordProof: recordProof),
             theory: TheoryContext(ufDecls: active.ufDecls, ufDefs: active.ufDefs),
             budget: budget
         )
-        let activeWidths = inferActiveBitWidths(
-            terms: effectiveTerms,
-            assertions: effectiveAssertions,
-            declared: active.declared
-        )
+        let activeWidths =
+            recordProof
+            ? [:]
+            : inferActiveBitWidths(
+                terms: effectiveTerms,
+                assertions: effectiveAssertions,
+                declared: active.declared
+            )
         for (name, sort) in sortedDecls {
             switch sort {
                 case .bool:
@@ -197,6 +248,20 @@ public enum SMTSolver {
         }
         let solveRes = try evalCtx.blaster.aig.solver.solve(budget: &evalCtx.budget)
         budget = evalCtx.budget
+        return buildStateCheckOutput(
+            solveRes: solveRes,
+            sortedDecls: sortedDecls,
+            evalCtx: evalCtx,
+            recordProof: recordProof
+        )
+    }
+
+    private static func buildStateCheckOutput(
+        solveRes: SATResult,
+        sortedDecls: [(key: String, value: SMTSort)],
+        evalCtx: EvalContext,
+        recordProof: Bool
+    ) -> StateCheckOutput {
         switch solveRes {
             case .sat(let satModel):
                 var values: [String: SMTModelValue] = [:]
@@ -216,9 +281,22 @@ public enum SMTSolver {
                             break
                     }
                 }
-                return (.sat, values, sortedDecls)
-            case .unsat:
-                return (.unsat, [:], sortedDecls)
+                return StateCheckOutput(result: .sat, model: values, sortedDecls: sortedDecls, certificate: nil)
+            case .unsat(let rupProof):
+                let cert: SMTProofCertificate?
+                if recordProof {
+                    let orig = evalCtx.blaster.aig.solver.originalClauses
+                    let ok = RUPChecker.verify(originalClauses: orig, proof: rupProof)
+                    cert = SMTProofCertificate(
+                        originalClauseCount: orig.count,
+                        proofStepCount: rupProof.count,
+                        verifiedByRUP: ok,
+                        rupProof: rupProof
+                    )
+                } else {
+                    cert = nil
+                }
+                return StateCheckOutput(result: .unsat, model: [:], sortedDecls: sortedDecls, certificate: cert)
         }
     }
 

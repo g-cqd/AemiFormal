@@ -204,7 +204,23 @@ extension SMTLibParser {
         private func parseOperatorHead(_ head: SExpr) throws(SATError) -> (String, [Int]) {
             switch head {
                 case .atom(let op): return (op, [])
-                case .list(let parts) where parts.count >= 3:
+                case .list(let parts) where parts.count == 3:
+                    if case .atom("as") = parts[0], case .atom("const") = parts[1] {
+                        guard case .array(let idxSort, let elemSort) = try parseSort(parts[2]) else {
+                            throw .parseError("`as const` requires an (Array Index Element) sort")
+                        }
+                        let idxCode = encodeScalarSortCode(idxSort)
+                        let elemCode = encodeScalarSortCode(elemSort)
+                        return ("const_array", [idxCode, elemCode])
+                    }
+                    guard case .atom("_") = parts[0], case .atom(let op) = parts[1] else {
+                        throw .parseError("invalid indexed operator")
+                    }
+                    guard case .atom(let s) = parts[2], let idx = Int(s) else {
+                        throw .parseError("non-integer operator index")
+                    }
+                    return (op, [idx])
+                case .list(let parts) where parts.count > 3:
                     guard case .atom("_") = parts[0], case .atom(let op) = parts[1] else {
                         throw .parseError("invalid indexed operator")
                     }
@@ -218,6 +234,13 @@ extension SMTLibParser {
                     return (op, indices)
                 default:
                     throw .parseError("invalid term operator head")
+            }
+        }
+
+        private func encodeScalarSortCode(_ sort: SMTSort.ScalarSort) -> Int {
+            switch sort {
+                case .bool: return 0
+                case .bitVec(let w): return w
             }
         }
 

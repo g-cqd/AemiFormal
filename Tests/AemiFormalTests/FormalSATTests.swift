@@ -242,4 +242,70 @@ struct FormalSATTests {
             )
         }
     }
+
+    @Test("SMTSolver.checkCertified emits independently RUP-verified UNSAT proof certificates")
+    func checkCertifiedRUPCertificates() throws {
+        // Non-trivial 8-bit modular commutativity + associativity theorem requiring CDCL conflict clauses
+        let unsatScript = """
+            (set-logic QF_BV)
+            (declare-const a (_ BitVec 8))
+            (declare-const b (_ BitVec 8))
+            (declare-const c (_ BitVec 8))
+            (assert (distinct (bvadd (bvadd a b) c) (bvadd a (bvadd c b))))
+            (check-sat)
+            """
+        var budget = Budget(maxSteps: 5_000_000, maxNodes: 500_000)
+        let certRes = try SMTSolver.checkCertified(source: unsatScript, budget: &budget)
+        #expect(certRes.result == .unsat)
+        let cert = try #require(certRes.certificate)
+        #expect(cert.verifiedByRUP, "RUPChecker MUST independently verify the CDCL UNSAT proof!")
+        #expect(cert.originalClauseCount > 0 && cert.proofStepCount > 0)
+
+        // SAT counterexample returns nil certificate + valid model
+        let satScript = """
+            (set-logic QF_BV)
+            (declare-const x (_ BitVec 8))
+            (assert (= (bvadd x #x01) #x2a))
+            (check-sat)
+            """
+        var satBudget = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        let satRes = try SMTSolver.checkCertified(source: satScript, budget: &satBudget)
+        #expect(satRes.result == .sat && satRes.certificate == nil)
+        #expect(satRes.model["x"]?.smtLiteral == "#x29")
+    }
+
+    @Test("QF_ABV extensional constant arrays ((as const (Array K V)) v) support read-over-write and certified UNSAT")
+    func extensionalConstantArrays() throws {
+        // Zero-initialized 64-bit indexed byte array: reading any unwritten index yields 0, writing idx yields val!
+        let validScript = """
+            (set-logic QF_ABV)
+            (declare-const i (_ BitVec 64))
+            (declare-const j (_ BitVec 64))
+            (declare-const v (_ BitVec 8))
+            (assert (distinct i j))
+            (assert
+              (let ((z ((as const (Array (_ BitVec 64) (_ BitVec 8))) #x00)))
+                (let ((a (store z i v)))
+                  (not (and (= (select a i) v) (= (select a j) #x00))))))
+            (check-sat)
+            """
+        var budget = Budget(maxSteps: 5_000_000, maxNodes: 500_000)
+        let res = try SMTSolver.checkCertified(source: validScript, budget: &budget)
+        #expect(res.result == .unsat)
+        #expect(res.certificate?.verifiedByRUP == true)
+
+        // Writing default value back to a constant array equals the constant array (extensionality!)
+        let extScript = """
+            (set-logic QF_ABV)
+            (declare-const k (_ BitVec 16))
+            (assert
+              (let ((z ((as const (Array (_ BitVec 16) (_ BitVec 8))) #x00)))
+                (not (= (store z k #x00) z))))
+            (check-sat)
+            """
+        var extBudget = Budget(maxSteps: 5_000_000, maxNodes: 500_000)
+        let extRes = try SMTSolver.checkCertified(source: extScript, budget: &extBudget)
+        #expect(extRes.result == .unsat)
+        #expect(extRes.certificate?.verifiedByRUP == true)
+    }
 }
