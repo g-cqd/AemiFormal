@@ -176,14 +176,12 @@ public struct CDCLSolver: Sendable {
                     let lbd = computeLBD(learnt)
                     let cid = attachClause(learnt, isLearnt: true, lbd: lbd)
                     _ = enqueue(learnt[0], fromClause: cid)
-                    if !recordProof && learntCount >= learntLimit {
-                        reduceDB()
-                    }
                 }
                 heap.decay()
                 if conflicts >= nextRestart {
-                    backtrack(to: 0)
-                    if !recordProof && restartStep % 4 == 0 { vivifyLearntClauses(maxClauses: 48) }
+                    if !performRestart(restartStep: restartStep) {
+                        return .unsat(rupProof: rupProof)
+                    }
                     restartStep += 1
                     nextRestart = conflicts + 100 * luby(restartStep)
                 }

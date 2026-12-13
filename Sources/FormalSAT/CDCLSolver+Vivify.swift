@@ -1,9 +1,33 @@
 extension CDCLSolver {
+    /// Resets to decision level 0, flushes pending root-level unit propagations before any clause
+    /// database maintenance, and optionally runs `reduceDB()` / root-level vivification.
+    /// Returns `false` if root-level unsatisfiability is derived.
+    mutating func performRestart(restartStep: Int) -> Bool {
+        backtrack(to: 0)
+        if propagate() != -1 {
+            ok = false
+            if recordProof { rupProof.append([]) }
+            return false
+        }
+        if !recordProof && learntCount >= learntLimit {
+            reduceDB()
+        }
+        if !recordProof && restartStep % 4 == 0 {
+            vivifyLearntClauses(maxClauses: 48)
+            if !ok { return false }
+        }
+        return true
+    }
+
     /// Root-level clause vivification: probes short learnt clauses by tentatively assuming
     /// negations of prefix literals; if BCP derives a conflict or implies a later literal,
     /// the clause is strictly strengthened in place (called at decision level 0 on restarts).
     mutating func vivifyLearntClauses(maxClauses: Int = 64) {
         guard !recordProof, decisionLevel == 0, ok else { return }
+        if propagate() != -1 {
+            ok = false
+            return
+        }
         var probed = 0
         let total = clauseStart.count
         for cid in stride(from: total - 1, through: 0, by: -1) {

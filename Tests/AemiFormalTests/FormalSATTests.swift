@@ -308,4 +308,26 @@ struct FormalSATTests {
         #expect(extRes.result == .unsat)
         #expect(extRes.certificate?.verifiedByRUP == true)
     }
+
+    @Test("CDCLSolver root-level propagation before reduceDB/vivification never returns spurious SAT")
+    func rootLevelPropagationSoundness() throws {
+        // Regression test from AemiHTTP HPACKDynamicTable.dynamicRingSlot:
+        // Previously triggered a level-0 backjump coinciding with restart/reduceDB/vivification,
+        // dropping unpropagated level-0 unit consequences and returning a spurious SAT model.
+        let script = """
+            (set-logic QF_BV)
+            (declare-const |position| (_ BitVec 64))
+            (declare-const |count| (_ BitVec 64))
+            (assert (and
+              (bvsge |count| (_ bv1 64))
+              (bvsle |count| (_ bv1000000000 64))
+              (bvsge |position| (_ bv0 64))
+              (bvslt |position| |count|)
+              (not (bvsge (bvsub (bvsub |count| (_ bv1 64)) |position|) (_ bv0 64)))))
+            (check-sat)
+            """
+        var budget = Budget(maxSteps: 10_000_000, maxNodes: 1_000_000)
+        let results = try SMTSolver.run(source: script, budget: &budget)
+        #expect(results == [.unsat])
+    }
 }
