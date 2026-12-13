@@ -138,7 +138,7 @@ public struct CDCLSolver: Sendable {
                 lits[writeIdx] = lits[i]
                 writeIdx += 1
             }
-            lits.removeLast(lits.count - writeIdx)
+            while lits.count > writeIdx { lits.removeLast() }
         }
         return lits
     }

@@ -91,7 +91,7 @@ extension CDCLSolver {
                     _ = enqueue(first, fromClause: cid)
                 }
             }
-            ws.removeLast(count - j)
+            while ws.count > j { ws.removeLast() }
             if watches[pIdx].isEmpty {
                 swap(&ws, &watches[pIdx])
             } else {
@@ -173,7 +173,7 @@ extension CDCLSolver {
                 learnt[writeIdx] = lit
                 writeIdx += 1
             }
-            learnt.removeLast(learnt.count - writeIdx)
+            while learnt.count > writeIdx { learnt.removeLast() }
         }
 
         if learnt.count == 1 {
@@ -226,8 +226,8 @@ extension CDCLSolver {
             reason[v] = -1
             heap.insert(v)
         }
-        trail.removeLast(trail.count - stop)
-        trailLim.removeLast(trailLim.count - targetLevel)
+        while trail.count > stop { trail.removeLast() }
+        while trailLim.count > targetLevel { trailLim.removeLast() }
         propHead = trail.count
     }
 
