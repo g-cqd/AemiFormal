@@ -208,11 +208,6 @@ public struct CDCLSolver: Sendable {
         return lit.isNegated ? -v : v
     }
 
-    @inline(__always)
-    func literalValue(_ lit: SATLiteral) -> Int8 {
-        Self.litValue(lit, in: values)
-    }
-
     @discardableResult
     @inline(__always)
     mutating func enqueue(_ lit: SATLiteral, fromClause: Int) -> Bool {

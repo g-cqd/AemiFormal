@@ -231,24 +231,6 @@ extension CDCLSolver {
         propHead = trail.count
     }
 
-    mutating func pickBranchVariable() -> Int? {
-        while let v = heap.popMax() {
-            if values[v] == 0 { return v }
-        }
-        return nil
-    }
-
-    static func luby(_ index: Int) -> Int {
-        var i = index
-        var size = 1
-        while size < i + 1 { size = (size << 1) + 1 }
-        while size - 1 != i {
-            size >>= 1
-            if i >= size { i -= size }
-        }
-        return (size + 1) >> 1
-    }
-
     private mutating func nextSeenEpoch() {
         seenEpoch &+= 1
         if seenEpoch == 0 {

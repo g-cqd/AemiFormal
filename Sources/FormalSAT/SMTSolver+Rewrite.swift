@@ -178,16 +178,23 @@ extension SMTSolver {
         return arena.intern(.apply(op: op, indices: indices, args: args))
     }
 
+    /// Iterative negation simplifier (ADR-0003: zero recursion), flattening `(not (=> A B))` into `(and A (not B))`.
     private static func simplifyNot(_ id: Int, arena: inout RewriteArena) -> Int {
-        switch arena.terms[id] {
-            case .boolLit(let b): return arena.intern(.boolLit(!b))
-            case .apply("not", _, let inner) where inner.count == 1: return inner[0]
-            case .apply("=>", _, let inner) where inner.count == 2:
-                // `(not (=> A B))` is identically `(and A (not B))`, exposing all antecedent bounds!
-                let notB = simplifyNot(inner[1], arena: &arena)
-                return simplifyBoolAC(isAnd: true, args: [inner[0], notB], arena: &arena)
-            default: return arena.intern(.apply(op: "not", indices: [], args: [id]))
+        var antecedents: [Int] = []
+        var cur = id
+        while case .apply("=>", _, let inner) = arena.terms[cur], inner.count == 2 {
+            antecedents.append(inner[0])
+            cur = inner[1]
         }
+        let negated: Int =
+            switch arena.terms[cur] {
+                case .boolLit(let b): arena.intern(.boolLit(!b))
+                case .apply("not", _, let inner) where inner.count == 1: inner[0]
+                default: arena.intern(.apply(op: "not", indices: [], args: [cur]))
+            }
+        guard !antecedents.isEmpty else { return negated }
+        antecedents.append(negated)
+        return simplifyBoolAC(isAnd: true, args: antecedents, arena: &arena)
     }
 
     /// Iterative McCarthy array read-over-write simplification (ADR-0003: zero recursion).
@@ -234,13 +241,5 @@ extension SMTSolver {
             }
         }
         return arena.intern(.apply(op: op, indices: [], args: unique))
-    }
-
-    private static func compareEqualLiterals(_ lhs: SMTTerm, _ rhs: SMTTerm) -> Bool? {
-        switch (lhs, rhs) {
-            case (.boolLit(let a), .boolLit(let b)): return a == b
-            case (.bvLit(let a), .bvLit(let b)): return a == b
-            default: return nil
-        }
     }
 }
