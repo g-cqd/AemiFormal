@@ -20,14 +20,14 @@ concurrency:
 
 jobs:
   ci:
-    uses: g-cqd/swift-ci/.github/workflows/swift-ci.yml@b53fa36a3673a39aa0c83359c1bbec84a0d1ef32 # swift-ci b53fa36
+    uses: g-cqd/swift-ci/.github/workflows/swift-ci.yml@15997031e072b0a9b8888aa6c1c46a4e717b7cae # 1599703 (ProjectKit gates)
     permissions:
       contents: read
       actions: write # a save prunes the caches it replaces
 
   scan:
     name: Code Scanning
-    uses: g-cqd/swift-ci/.github/workflows/code-scanning.yml@b53fa36a3673a39aa0c83359c1bbec84a0d1ef32 # swift-ci b53fa36
+    uses: g-cqd/swift-ci/.github/workflows/code-scanning.yml@15997031e072b0a9b8888aa6c1c46a4e717b7cae # 1599703 (ProjectKit gates)
     permissions:
       contents: read
       security-events: write
