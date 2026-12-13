@@ -70,7 +70,7 @@ extension SMTSolver {
         else {
             throw .typeError("`store` requires (Array, Scalar, Scalar)")
         }
-        return .array(try theory.store(arr, at: idx, value: val))
+        return .array(theory.store(arr, at: idx, value: val))
     }
 
     private static func evalCoreOp(

@@ -109,44 +109,24 @@ extension SMTSolver {
         else { return nil }
         let a = args[0]
         let b = args[1]
-        if let sym = scalarDeclaredSymbol(a, terms: terms, declared: declared),
-            !isArrayTerm(b, terms: terms, declared: declared)
-        {
+        if let sym = declaredSymbol(a, terms: terms, declared: declared) {
             return (sym, b)
         }
-        if let sym = scalarDeclaredSymbol(b, terms: terms, declared: declared),
-            !isArrayTerm(a, terms: terms, declared: declared)
-        {
+        if let sym = declaredSymbol(b, terms: terms, declared: declared) {
             return (sym, a)
         }
         return nil
     }
 
-    private static func scalarDeclaredSymbol(
+    private static func declaredSymbol(
         _ id: Int,
         terms: [SMTTerm],
         declared: [String: SMTSort]
     ) -> String? {
         guard id >= 0, id < terms.count, case .symbol(let name) = terms[id],
-            let sort = declared[name]
+            declared[name] != nil
         else { return nil }
-        switch sort {
-            case .bool, .bitVec: return name
-            case .array: return nil
-        }
-    }
-
-    private static func isArrayTerm(_ id: Int, terms: [SMTTerm], declared: [String: SMTSort]) -> Bool {
-        guard id >= 0, id < terms.count else { return false }
-        switch terms[id] {
-            case .symbol(let name):
-                if case .array = declared[name] { return true }
-                return false
-            case .apply(let op, _, _):
-                return op == "store" || op == "const"
-            default:
-                return false
-        }
+        return name
     }
 
     private static func collectSymbols(in rootID: Int, terms: [SMTTerm]) -> Set<String> {

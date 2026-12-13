@@ -1,7 +1,7 @@
 internal import FormalSupport
 
 extension SMTSolver {
-    enum ScalarValue {
+    enum ScalarValue: Equatable {
         case bool(SATLiteral)
         case bv([SATLiteral])
 
@@ -13,14 +13,18 @@ extension SMTSolver {
         }
     }
 
+    /// Arena-indexed functional array DAG node (ADR-0003: zero recursion, O(1) `store` & `ite`!).
+    enum ArrayNode {
+        case base(id: Int)
+        case const(defaultValue: ScalarValue)
+        case store(parent: Int, index: ScalarValue, value: ScalarValue)
+        case ite(cond: SATLiteral, thenNode: Int, elseNode: Int)
+    }
+
     struct ArrayState {
-        var baseID: Int
+        var nodeID: Int
         var indexSort: SMTSort.ScalarSort
         var elementSort: SMTSort.ScalarSort
-        /// Optional uniform default value for extensional constant arrays (`((as const (Array K V)) val)`).
-        var defaultValue: ScalarValue?
-        /// Functional store chain on top of `baseID` (oldest first, newest last).
-        var stores: [(index: ScalarValue, value: ScalarValue)] = []
     }
 
     struct FuncDecl {
@@ -34,18 +38,21 @@ extension SMTSolver {
         var body: Int
     }
 
-    /// Holds Ackermannization state for `QF_ABV` base-array reads and `QF_UF` uninterpreted functions.
+    /// Holds lazy DAG array arena + Ackermannization state for `QF_ABV` and `QF_UF`.
     struct TheoryContext {
         var nextArrayBaseID = 0
+        var arrayNodes: [ArrayNode] = []
         var arrayReads: [Int: [(index: ScalarValue, value: ScalarValue)]] = [:]
         var ufDecls: [String: FuncDecl] = [:]
         var ufDefs: [String: FuncDef] = [:]
         var ufApps: [String: [(args: [ScalarValue], result: ScalarValue)]] = [:]
 
         mutating func freshArray(index: SMTSort.ScalarSort, element: SMTSort.ScalarSort) -> ArrayState {
-            let id = nextArrayBaseID
+            let baseID = nextArrayBaseID
             nextArrayBaseID += 1
-            return ArrayState(baseID: id, indexSort: index, elementSort: element)
+            let nodeID = arrayNodes.count
+            arrayNodes.append(.base(id: baseID))
+            return ArrayState(nodeID: nodeID, indexSort: index, elementSort: element)
         }
 
         mutating func constArray(
@@ -53,9 +60,9 @@ extension SMTSolver {
             element: SMTSort.ScalarSort,
             defaultValue: ScalarValue
         ) -> ArrayState {
-            let id = nextArrayBaseID
-            nextArrayBaseID += 1
-            return ArrayState(baseID: id, indexSort: index, elementSort: element, defaultValue: defaultValue)
+            let nodeID = arrayNodes.count
+            arrayNodes.append(.const(defaultValue: defaultValue))
+            return ArrayState(nodeID: nodeID, indexSort: index, elementSort: element)
         }
 
         mutating func freshScalar(
@@ -75,6 +82,7 @@ extension SMTSolver {
             blaster: inout BitBlaster,
             budget: inout Budget
         ) throws(SATError) -> SATLiteral {
+            if a == b { return blaster.aig.trueLit }
             switch (a, b) {
                 case (.bool(let x), .bool(let y)):
                     return try blaster.aig.iff(x, y, budget: &budget)
@@ -85,6 +93,21 @@ extension SMTSolver {
             }
         }
 
+        /// Fast syntactic disequality check for constant bit-vectors/booleans (0 AIG nodes!).
+        private func definitelyDistinct(_ a: ScalarValue, _ b: ScalarValue, aig: AIGBuilder) -> Bool {
+            switch (a, b) {
+                case (.bool(let x), .bool(let y)):
+                    return x == aig.not(y)
+                case (.bv(let x), .bv(let y)) where x.count == y.count:
+                    for i in 0 ..< x.count where x[i] == aig.not(y[i]) {
+                        return true
+                    }
+                    return false
+                default:
+                    return false
+            }
+        }
+
         func scalarIte(
             _ cond: SATLiteral,
             _ t: ScalarValue,
@@ -92,6 +115,8 @@ extension SMTSolver {
             blaster: inout BitBlaster,
             budget: inout Budget
         ) throws(SATError) -> ScalarValue {
+            if t == e || cond == blaster.aig.trueLit { return t }
+            if cond == blaster.aig.falseLit { return e }
             switch (t, e) {
                 case (.bool(let a), .bool(let b)):
                     return .bool(try blaster.aig.ite(cond, a, b, budget: &budget))
@@ -102,44 +127,123 @@ extension SMTSolver {
             }
         }
 
-        /// Evaluates `(select arr idx)` via exact McCarthy read-over-write lowering + base-array Ackermannization.
-        /// Extensional constant arrays skip Ackermannization completely and start directly from `defaultValue`.
+        /// Strictly iterative, memoized lazy read over the functional array DAG (ADR-0003).
+        /// Constant-index fast-path resolves `select(store(a, k, v), j)` in 0 AIG nodes when `k == j` or `k != j`!
         mutating func select(
             _ arr: ArrayState,
             at idx: ScalarValue,
             blaster: inout BitBlaster,
             budget: inout Budget
         ) throws(SATError) -> ScalarValue {
-            let baseVal: ScalarValue
-            if let def = arr.defaultValue {
-                baseVal = def
-            } else {
-                // Base read `select(baseID, idx)` with functional congruence against all prior reads on `baseID`.
-                let fresh = try freshScalar(arr.elementSort, blaster: &blaster, budget: &budget)
-                let prevReads = arrayReads[arr.baseID] ?? []
-                for (prevIdx, prevVal) in prevReads {
-                    let idxEq = try scalarEq(idx, prevIdx, blaster: &blaster, budget: &budget)
-                    let valEq = try scalarEq(fresh, prevVal, blaster: &blaster, budget: &budget)
-                    blaster.aig.assertTrue(try blaster.aig.implies(idxEq, valEq, budget: &budget))
+            enum Frame {
+                case visit(Int)
+                case finishCopy(nodeID: Int, from: Int)
+                case finishStore(nodeID: Int, parent: Int, sIdx: ScalarValue, sVal: ScalarValue)
+                case finishIte(nodeID: Int, cond: SATLiteral, thenNode: Int, elseNode: Int)
+            }
+            var memo: [Int: ScalarValue] = [:]
+            var stack: [Frame] = [.visit(arr.nodeID)]
+            while let frame = stack.popLast() {
+                switch frame {
+                    case .visit(let nid):
+                        if memo[nid] != nil { continue }
+                        switch arrayNodes[nid] {
+                            case .const(let def):
+                                memo[nid] = def
+                            case .base(let baseID):
+                                memo[nid] = try selectBase(
+                                    baseID: baseID,
+                                    elementSort: arr.elementSort,
+                                    at: idx,
+                                    blaster: &blaster,
+                                    budget: &budget
+                                )
+                            case .store(let parent, let sIdx, let sVal):
+                                if idx == sIdx {
+                                    memo[nid] = sVal
+                                } else {
+                                    stack.append(.finishStore(nodeID: nid, parent: parent, sIdx: sIdx, sVal: sVal))
+                                    stack.append(.visit(parent))
+                                }
+                            case .ite(let cond, let tNode, let eNode):
+                                let trivialNode =
+                                    (tNode == eNode || cond == blaster.aig.trueLit)
+                                    ? tNode : (cond == blaster.aig.falseLit ? eNode : -1)
+                                if trivialNode >= 0 {
+                                    stack.append(.finishCopy(nodeID: nid, from: trivialNode))
+                                    stack.append(.visit(trivialNode))
+                                } else {
+                                    stack.append(.finishIte(nodeID: nid, cond: cond, thenNode: tNode, elseNode: eNode))
+                                    stack.append(.visit(eNode))
+                                    stack.append(.visit(tNode))
+                                }
+                        }
+                    case .finishCopy(let nid, let from):
+                        memo[nid] = memo[from]
+                    case .finishStore(let nid, let parent, let sIdx, let sVal):
+                        guard let pVal = memo[parent] else { throw .typeError("array select stack error") }
+                        if definitelyDistinct(idx, sIdx, aig: blaster.aig) {
+                            memo[nid] = pVal
+                        } else {
+                            let hit = try scalarEq(idx, sIdx, blaster: &blaster, budget: &budget)
+                            memo[nid] = try scalarIte(hit, sVal, pVal, blaster: &blaster, budget: &budget)
+                        }
+                    case .finishIte(let nid, let cond, let tNode, let eNode):
+                        guard let tv = memo[tNode], let ev = memo[eNode] else {
+                            throw .typeError("array ite select stack error")
+                        }
+                        memo[nid] = try scalarIte(cond, tv, ev, blaster: &blaster, budget: &budget)
                 }
-                arrayReads[arr.baseID, default: []].append((idx, fresh))
-                baseVal = fresh
             }
-
-            // Fold store chain oldest -> newest: later stores shadow earlier ones on equal index.
-            var cur = baseVal
-            for (sIdx, sVal) in arr.stores {
-                let hit = try scalarEq(idx, sIdx, blaster: &blaster, budget: &budget)
-                cur = try scalarIte(hit, sVal, cur, blaster: &blaster, budget: &budget)
-            }
-            return cur
+            guard let res = memo[arr.nodeID] else { throw .typeError("empty array select result") }
+            return res
         }
 
-        /// Evaluates `(store arr idx val)` by extending the functional store chain in O(1).
-        func store(_ arr: ArrayState, at idx: ScalarValue, value: ScalarValue) throws(SATError) -> ArrayState {
-            var next = arr
-            next.stores.append((idx, value))
-            return next
+        private mutating func selectBase(
+            baseID: Int,
+            elementSort: SMTSort.ScalarSort,
+            at idx: ScalarValue,
+            blaster: inout BitBlaster,
+            budget: inout Budget
+        ) throws(SATError) -> ScalarValue {
+            let prevReads = arrayReads[baseID] ?? []
+            for (prevIdx, prevVal) in prevReads where prevIdx == idx {
+                return prevVal
+            }
+            let fresh = try freshScalar(elementSort, blaster: &blaster, budget: &budget)
+            for (prevIdx, prevVal) in prevReads {
+                if definitelyDistinct(idx, prevIdx, aig: blaster.aig) { continue }
+                let idxEq = try scalarEq(idx, prevIdx, blaster: &blaster, budget: &budget)
+                let valEq = try scalarEq(fresh, prevVal, blaster: &blaster, budget: &budget)
+                blaster.aig.assertTrue(try blaster.aig.implies(idxEq, valEq, budget: &budget))
+            }
+            arrayReads[baseID, default: []].append((idx, fresh))
+            return fresh
+        }
+
+        /// Evaluates `(store arr idx val)` in O(1) time and 0 AIG nodes!
+        mutating func store(_ arr: ArrayState, at idx: ScalarValue, value: ScalarValue) -> ArrayState {
+            let nid = arrayNodes.count
+            arrayNodes.append(.store(parent: arr.nodeID, index: idx, value: value))
+            return ArrayState(nodeID: nid, indexSort: arr.indexSort, elementSort: arr.elementSort)
+        }
+
+        /// Evaluates `(ite cond thenArr elseArr)` lazily in O(1) time and 0 AIG nodes!
+        mutating func arrayIte(
+            _ cond: SATLiteral,
+            _ thenArr: ArrayState,
+            _ elseArr: ArrayState,
+            blaster: inout BitBlaster,
+            budget: inout Budget
+        ) throws(SATError) -> ArrayState {
+            guard thenArr.indexSort == elseArr.indexSort, thenArr.elementSort == elseArr.elementSort else {
+                throw .typeError("`ite` array sort mismatch")
+            }
+            if thenArr.nodeID == elseArr.nodeID || cond == blaster.aig.trueLit { return thenArr }
+            if cond == blaster.aig.falseLit { return elseArr }
+            let nid = arrayNodes.count
+            arrayNodes.append(.ite(cond: cond, thenNode: thenArr.nodeID, elseNode: elseArr.nodeID))
+            return ArrayState(nodeID: nid, indexSort: thenArr.indexSort, elementSort: thenArr.elementSort)
         }
 
         /// Evaluates `(= a b)` for two arrays via finite extensionality over all stored/read indices + witness.
@@ -152,15 +256,10 @@ extension SMTSolver {
             guard a.indexSort == b.indexSort, a.elementSort == b.elementSort else {
                 throw .typeError("array sort mismatch in equality")
             }
-            if a.baseID == b.baseID && a.stores.isEmpty && b.stores.isEmpty {
-                return blaster.aig.trueLit
-            }
+            if a.nodeID == b.nodeID { return blaster.aig.trueLit }
             var indices: [ScalarValue] = [try freshScalar(a.indexSort, blaster: &blaster, budget: &budget)]
-            for s in a.stores { indices.append(s.index) }
-            for s in b.stores { indices.append(s.index) }
-            for r in arrayReads[a.baseID] ?? [] { indices.append(r.index) }
-            for r in arrayReads[b.baseID] ?? [] { indices.append(r.index) }
-
+            collectArrayIndices(root: a.nodeID, into: &indices)
+            collectArrayIndices(root: b.nodeID, into: &indices)
             var eqLits: [SATLiteral] = []
             for idx in indices {
                 let va = try select(a, at: idx, blaster: &blaster, budget: &budget)
@@ -168,6 +267,26 @@ extension SMTSolver {
                 eqLits.append(try scalarEq(va, vb, blaster: &blaster, budget: &budget))
             }
             return try blaster.aig.andAll(eqLits, budget: &budget)
+        }
+
+        private func collectArrayIndices(root: Int, into indices: inout [ScalarValue]) {
+            var visited: Set<Int> = []
+            var stack: [Int] = [root]
+            while let nid = stack.popLast() {
+                guard visited.insert(nid).inserted else { continue }
+                switch arrayNodes[nid] {
+                    case .base(let baseID):
+                        for r in arrayReads[baseID] ?? [] { indices.append(r.index) }
+                    case .const:
+                        break
+                    case .store(let parent, let sIdx, _):
+                        indices.append(sIdx)
+                        stack.append(parent)
+                    case .ite(_, let t, let e):
+                        stack.append(t)
+                        stack.append(e)
+                }
+            }
         }
 
         /// Evaluates an uninterpreted function call `f(args...)` with exact functional congruence axioms.
@@ -197,27 +316,6 @@ extension SMTSolver {
             }
             ufApps[name, default: []].append((args, res))
             return res
-        }
-
-        /// Array `ite(cond, a, b)` implemented lazily as a fresh array constrained to match `a` or `b` at any read.
-        mutating func arrayIte(
-            _ cond: SATLiteral,
-            _ thenArr: ArrayState,
-            _ elseArr: ArrayState,
-            blaster: inout BitBlaster,
-            budget: inout Budget
-        ) throws(SATError) -> ArrayState {
-            guard thenArr.indexSort == elseArr.indexSort, thenArr.elementSort == elseArr.elementSort else {
-                throw .typeError("`ite` array sort mismatch")
-            }
-            if cond == blaster.aig.trueLit { return thenArr }
-            if cond == blaster.aig.falseLit { return elseArr }
-            let out = freshArray(index: thenArr.indexSort, element: thenArr.elementSort)
-            let eqThen = try arrayEq(out, thenArr, blaster: &blaster, budget: &budget)
-            let eqElse = try arrayEq(out, elseArr, blaster: &blaster, budget: &budget)
-            blaster.aig.assertTrue(try blaster.aig.implies(cond, eqThen, budget: &budget))
-            blaster.aig.assertTrue(try blaster.aig.implies(blaster.aig.not(cond), eqElse, budget: &budget))
-            return out
         }
     }
 }
