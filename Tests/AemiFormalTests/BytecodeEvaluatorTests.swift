@@ -150,4 +150,34 @@ struct BytecodeEvaluatorTests {
         #expect(vmTrue == 2000)
         #expect(vmElapsed < v1Elapsed)
     }
+
+    @Test("Bytecode compiler jumps cleanly past ELSE and remaining CASE arms across all branch combinations")
+    func bytecodeIfElseAndCaseJumpTargets() throws {
+        let spec = #"""
+            ---- MODULE IfCaseJumps ----
+            VARIABLES a, b, x, y
+            SumIf == (IF a THEN x ELSE 0) + (IF b THEN y ELSE 0)
+            PickCase == (CASE a -> 10 [] b -> 20 [] OTHER -> 30) + 1
+            ====
+            """#
+        var budget = Budget(maxSteps: 1_000_000)
+        let mod = try TLAParser.parse(spec, budget: &budget)
+        let sumBody = try #require(mod.definitions["SumIf"]?.body)
+        let caseBody = try #require(mod.definitions["PickCase"]?.body)
+        let sumProg = try TLABytecodeCompiler.compile(exprID: sumBody, in: mod, budget: &budget)
+        let caseProg = try TLABytecodeCompiler.compile(exprID: caseBody, in: mod, budget: &budget)
+
+        var v1 = TLAEvaluator(module: mod, budget: Budget(maxSteps: 1_000_000))
+        var vm = TLABytecodeVM(module: mod, budget: Budget(maxSteps: 1_000_000))
+
+        for a in [false, true] {
+            for b in [false, true] {
+                let st: [String: TLAValue] = ["a": .bool(a), "b": .bool(b), "x": .int(3), "y": .int(7)]
+                #expect(try vm.evaluate(sumProg, state: st) == (try v1.eval(sumBody, state: st)))
+                #expect(try vm.evaluate(sumProg, state: st) == .int((a ? 3 : 0) + (b ? 7 : 0)))
+                #expect(try vm.evaluate(caseProg, state: st) == (try v1.eval(caseBody, state: st)))
+                #expect(try vm.evaluate(caseProg, state: st) == .int((a ? 10 : (b ? 20 : 30)) + 1))
+            }
+        }
+    }
 }

@@ -8,7 +8,7 @@ public enum TLABytecodeCompiler {
         case expr(Int, locals: [String: Int], activeDefs: Set<String>)
         case emit(TLABytecodeOp)
         case patchJump(at: Int)
-        case patchJumpAndEmit(at: Int, op: TLABytecodeOp, thenPatchPlaceholder: Bool)
+        case emitElse(elseJumpIndex: Int, elseID: Int, locals: [String: Int], activeDefs: Set<String>)
         case emitIfThen(elseJumpIndex: Int, thenID: Int, elseID: Int, locals: [String: Int], activeDefs: Set<String>)
         case emitShortCircuit(
             isAnd: Bool,
@@ -29,6 +29,13 @@ public enum TLABytecodeCompiler {
         case finishCaseArm(
             condJumpIndex: Int,
             bodyID: Int,
+            rest: [TLAExpr.CaseArm],
+            endPatches: [Int],
+            locals: [String: Int],
+            activeDefs: Set<String>
+        )
+        case emitNextCaseArms(
+            condJumpIndex: Int,
             rest: [TLAExpr.CaseArm],
             endPatches: [Int],
             locals: [String: Int],

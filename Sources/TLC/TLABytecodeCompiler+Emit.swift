@@ -14,16 +14,14 @@ extension TLABytecodeCompiler {
                 _ = state.emit(op)
             case .patchJump(let idx):
                 state.patch(at: idx, target: state.code.count)
-            case .patchJumpAndEmit(let idx, let op, let thenPatchPlaceholder):
-                let jumpIdx = state.emit(op)
-                state.patch(at: idx, target: state.code.count)
-                if thenPatchPlaceholder {
-                    stack.append(.patchJump(at: jumpIdx))
-                }
+            case .emitElse(let jfIdx, let elseID, let locals, let activeDefs):
+                let endJumpIdx = state.emit(.jump(-1))
+                state.patch(at: jfIdx, target: state.code.count)
+                stack.append(.patchJump(at: endJumpIdx))
+                stack.append(.expr(elseID, locals: locals, activeDefs: activeDefs))
             case .emitIfThen(let elseJumpIdx, let thenID, let elseID, let locals, let activeDefs):
                 let jfIdx = elseJumpIdx >= 0 ? elseJumpIdx : state.emit(.jumpIfFalse(-1))
-                stack.append(.expr(elseID, locals: locals, activeDefs: activeDefs))
-                stack.append(.patchJumpAndEmit(at: jfIdx, op: .jump(-1), thenPatchPlaceholder: true))
+                stack.append(.emitElse(elseJumpIndex: jfIdx, elseID: elseID, locals: locals, activeDefs: activeDefs))
                 stack.append(.expr(thenID, locals: locals, activeDefs: activeDefs))
             case .emitShortCircuit(let isAnd, let rhsID, let locals, let activeDefs):
                 let jIdx = state.emit(isAnd ? .jumpIfFalseKeep(-1) : .jumpIfTrueKeep(-1))
@@ -55,9 +53,21 @@ extension TLABytecodeCompiler {
                 )
             case .finishCaseArm(let condJumpIdx, let bodyID, let rest, let endPatches, let locals, let activeDefs):
                 let jfIdx = condJumpIdx >= 0 ? condJumpIdx : state.emit(.jumpIfFalse(-1))
-                stack.append(.emitCaseArms(rest, endPatches: endPatches, locals: locals, activeDefs: activeDefs))
-                stack.append(.patchJumpAndEmit(at: jfIdx, op: .jump(-1), thenPatchPlaceholder: true))
+                stack.append(
+                    .emitNextCaseArms(
+                        condJumpIndex: jfIdx,
+                        rest: rest,
+                        endPatches: endPatches,
+                        locals: locals,
+                        activeDefs: activeDefs
+                    )
+                )
                 stack.append(.expr(bodyID, locals: locals, activeDefs: activeDefs))
+            case .emitNextCaseArms(let jfIdx, let rest, var endPatches, let locals, let activeDefs):
+                let endJumpIdx = state.emit(.jump(-1))
+                endPatches.append(endJumpIdx)
+                state.patch(at: jfIdx, target: state.code.count)
+                stack.append(.emitCaseArms(rest, endPatches: endPatches, locals: locals, activeDefs: activeDefs))
             case .patchMany(let indices):
                 let target = state.code.count
                 for idx in indices { state.patch(at: idx, target: target) }
