@@ -330,4 +330,58 @@ struct FormalSATTests {
         let results = try SMTSolver.run(source: script, budget: &budget)
         #expect(results == [.unsat])
     }
+
+    @Test(
+        "SSA definitional substitution + (not (=> A P)) narrowing proves chained 64-bit VCs fast & preserves SAT models"
+    )
+    func ssaDefinitionalSubstitutionAndImplicationNarrowing() throws {
+        // 1. UNSAT: 10-step chained 64-bit `bvadd` + `ite` switch merge inside `(not (=> A P))`!
+        let unsatScript = """
+            (set-logic QF_BV)
+            (declare-const p_pos (_ BitVec 64))
+            (declare-const p_out_len (_ BitVec 64))
+            (declare-const sel1 Bool)
+            (declare-const sel2 Bool)
+            (declare-const p1 (_ BitVec 64))
+            (declare-const p2 (_ BitVec 64))
+            (declare-const p3 (_ BitVec 64))
+            (declare-const p4 (_ BitVec 64))
+            (declare-const p5 (_ BitVec 64))
+            (declare-const pm (_ BitVec 64))
+            (declare-const pend (_ BitVec 64))
+            (assert (= p1 (bvadd p_pos (_ bv8 64))))
+            (assert (= p2 (bvadd p1 (_ bv7 64))))
+            (assert (= p3 (bvadd p2 (_ bv5 64))))
+            (assert (= p4 (bvadd p1 (_ bv9 64))))
+            (assert (= p5 (bvadd p4 (_ bv6 64))))
+            (assert (= pm (ite sel1 p3 (ite sel2 p5 p2))))
+            (assert (= pend (bvadd pm (_ bv2 64))))
+            (assert (not (=> (and (bvule p_pos (_ bv999900 64)) (bvule (bvadd p_pos (_ bv40 64)) p_out_len))
+                             (and (bvule pend (bvadd p_pos (_ bv40 64))) (bvule pend p_out_len)))))
+            (check-sat)
+            """
+        var budget = Budget(maxSteps: 5_000_000, maxNodes: 500_000)
+        let res = try SMTSolver.run(source: unsatScript, budget: &budget)
+        #expect(res == [.unsat])
+
+        // 2. SAT: definitional substitution MUST preserve exact `get-model` values for eliminated SSA symbols!
+        let satScript = """
+            (set-logic QF_BV)
+            (declare-const x (_ BitVec 8))
+            (declare-const y (_ BitVec 8))
+            (declare-const z (_ BitVec 8))
+            (assert (= y (bvadd x (_ bv5 8))))
+            (assert (= z (bvadd y (_ bv3 8))))
+            (assert (= z (_ bv18 8)))
+            (check-sat)
+            (get-model)
+            """
+        var mBudget = Budget(maxSteps: 500_000, maxNodes: 100_000)
+        let parsed = try SMTLibParser.parse(satScript, budget: &mBudget)
+        let checked = try SMTSolver.checkModel(script: parsed, budget: &mBudget)
+        #expect(checked.result == .sat)
+        #expect(checked.model["x"]?.smtLiteral == "#x0a")
+        #expect(checked.model["y"]?.smtLiteral == "#x0f")
+        #expect(checked.model["z"]?.smtLiteral == "#x12")
+    }
 }

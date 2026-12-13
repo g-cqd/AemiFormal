@@ -23,7 +23,7 @@ extension CDCLSolver {
     /// negations of prefix literals; if BCP derives a conflict or implies a later literal,
     /// the clause is strictly strengthened in place (called at decision level 0 on restarts).
     mutating func vivifyLearntClauses(maxClauses: Int = 64) {
-        guard !recordProof, decisionLevel == 0, ok else { return }
+        guard !recordProof, trailLim.isEmpty, ok else { return }
         if propagate() != -1 {
             ok = false
             return
@@ -42,7 +42,7 @@ extension CDCLSolver {
 
             for k in 0 ..< len {
                 let lit = clauseLits[start + k]
-                let v = literalValue(lit)
+                let v = Self.litValue(lit, in: values)
                 if v == 1 {
                     subsumed = true
                     break

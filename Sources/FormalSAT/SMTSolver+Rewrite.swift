@@ -182,6 +182,10 @@ extension SMTSolver {
         switch arena.terms[id] {
             case .boolLit(let b): return arena.intern(.boolLit(!b))
             case .apply("not", _, let inner) where inner.count == 1: return inner[0]
+            case .apply("=>", _, let inner) where inner.count == 2:
+                // `(not (=> A B))` is identically `(and A (not B))`, exposing all antecedent bounds!
+                let notB = simplifyNot(inner[1], arena: &arena)
+                return simplifyBoolAC(isAnd: true, args: [inner[0], notB], arena: &arena)
             default: return arena.intern(.apply(op: "not", indices: [], args: [id]))
         }
     }

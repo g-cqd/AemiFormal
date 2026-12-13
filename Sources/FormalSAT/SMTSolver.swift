@@ -195,7 +195,15 @@ public enum SMTSolver {
                 assertions: effectiveAssertions,
                 declared: active.declared
             )
-        for (name, sort) in sortedDecls {
+        let defPlan =
+            recordProof
+            ? DefinitionalPlan(orderedDefs: [], definedNames: [], remainingAssertions: effectiveAssertions)
+            : extractDefinitionalPlan(
+                terms: effectiveTerms,
+                assertions: effectiveAssertions,
+                declared: active.declared
+            )
+        for (name, sort) in sortedDecls where !defPlan.definedNames.contains(name) {
             switch sort {
                 case .bool:
                     evalCtx.env[name] = .bool(try evalCtx.blaster.aig.freshLiteral(budget: &evalCtx.budget))
@@ -211,7 +219,11 @@ public enum SMTSolver {
                     evalCtx.env[name] = .array(evalCtx.theory.freshArray(index: idx, element: elem))
             }
         }
-        for termID in effectiveAssertions {
+        // Bind acyclic definitional SSA equalities directly in `evalCtx.env` (zero fresh SAT vars & zero equality clauses!).
+        for (name, rhs) in defPlan.orderedDefs {
+            evalCtx.env[name] = try evalTerm(rhs, context: &evalCtx)
+        }
+        for termID in defPlan.remainingAssertions {
             let val = try evalTerm(termID, context: &evalCtx)
             guard case .bool(let lit) = val else {
                 throw .typeError("asserted term does not have Bool sort")

@@ -124,7 +124,7 @@ public struct CDCLSolver: Sendable {
         lits.reserveCapacity(rawLits.count)
         for lit in rawLits {
             ensureVariable(lit.variable)
-            let val = literalValue(lit)
+            let val = Self.litValue(lit, in: values)
             if val == 1 { return nil }
             if val == -1 { continue }
             lits.append(lit)
@@ -162,7 +162,7 @@ public struct CDCLSolver: Sendable {
             let conflictIdx = propagate()
             if conflictIdx != -1 {
                 conflicts += 1
-                if decisionLevel == 0 {
+                if trailLim.isEmpty {
                     ok = false
                     if recordProof { rupProof.append([]) }
                     return .unsat(rupProof: rupProof)
@@ -183,7 +183,7 @@ public struct CDCLSolver: Sendable {
                         return .unsat(rupProof: rupProof)
                     }
                     restartStep += 1
-                    nextRestart = conflicts + 100 * luby(restartStep)
+                    nextRestart = conflicts + 100 * Self.luby(restartStep)
                 }
             } else {
                 guard let decisionVar = pickBranchVariable() else {
@@ -200,21 +200,30 @@ public struct CDCLSolver: Sendable {
     @inline(__always)
     var decisionLevel: Int { trailLim.count }
 
+    /// Zero-copy static literal evaluation taking `borrowing values` so calling from `mutating`
+    /// methods never triggers `outlined init with copy of CDCLSolver` (18-array ARC retain/release).
     @inline(__always)
-    func literalValue(_ lit: SATLiteral) -> Int8 {
+    static func litValue(_ lit: SATLiteral, in values: borrowing [Int8]) -> Int8 {
         let v = values[lit.variable]
         return lit.isNegated ? -v : v
+    }
+
+    @inline(__always)
+    func literalValue(_ lit: SATLiteral) -> Int8 {
+        Self.litValue(lit, in: values)
     }
 
     @discardableResult
     @inline(__always)
     mutating func enqueue(_ lit: SATLiteral, fromClause: Int) -> Bool {
-        let val = literalValue(lit)
-        if val != 0 { return val == 1 }
         let v = lit.variable
+        let cur = values[v]
+        if cur != 0 {
+            return (lit.isNegated ? -cur : cur) == 1
+        }
         values[v] = lit.isNegated ? -1 : 1
         savedPhase[v] = !lit.isNegated
-        level[v] = decisionLevel
+        level[v] = trailLim.count
         reason[v] = fromClause
         trail.append(lit)
         return true

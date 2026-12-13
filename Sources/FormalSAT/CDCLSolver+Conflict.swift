@@ -26,7 +26,7 @@ extension CDCLSolver {
                     j += 1
                     continue
                 }
-                let bv = literalValue(w.blocker)
+                let bv = Self.litValue(w.blocker, in: values)
                 if bv == 1 {
                     ws[j] = w
                     j += 1
@@ -55,7 +55,7 @@ extension CDCLSolver {
                     clauseLits.swapAt(start, start + 1)
                 }
                 let first = clauseLits[start]
-                if first != w.blocker && literalValue(first) == 1 {
+                if first != w.blocker && Self.litValue(first, in: values) == 1 {
                     ws[j] = Watch(clauseIndex: cid, blocker: first, isBinary: false)
                     j += 1
                     continue
@@ -64,7 +64,7 @@ extension CDCLSolver {
                 var k = 2
                 while k < cLen {
                     let cand = clauseLits[start + k]
-                    if literalValue(cand) != -1 {
+                    if Self.litValue(cand, in: values) != -1 {
                         clauseLits.swapAt(start + 1, start + k)
                         watches[cand.negated.index]
                             .append(
@@ -79,7 +79,7 @@ extension CDCLSolver {
 
                 ws[j] = Watch(clauseIndex: cid, blocker: first, isBinary: false)
                 j += 1
-                if literalValue(first) == -1 {
+                if Self.litValue(first, in: values) == -1 {
                     conflict = cid
                     while i < count {
                         ws[j] = ws[i]
@@ -109,7 +109,7 @@ extension CDCLSolver {
     /// clause (asserting literal at index 0, second-highest-level literal at index 1) and backtrack level.
     mutating func analyzeConflict(_ initialConflict: Int) -> (clause: [SATLiteral], backtrackLevel: Int) {
         nextSeenEpoch()
-        let curLevel = decisionLevel
+        let curLevel = trailLim.count
         var learnt: [SATLiteral] = [SATLiteral(raw: 0)]
         var pathCount = 0
         var p: SATLiteral?
@@ -156,7 +156,20 @@ extension CDCLSolver {
             for i in 1 ..< learnt.count {
                 let lit = learnt[i]
                 let r = reason[lit.variable]
-                if r != -1 && isRedundant(reasonClause: r, skipVar: lit.variable) { continue }
+                if r != -1
+                    && Self.isRedundant(
+                        reasonClause: r,
+                        skipVar: lit.variable,
+                        clauseStart: clauseStart,
+                        clauseLen: clauseLen,
+                        clauseLits: clauseLits,
+                        level: level,
+                        seen: seen,
+                        seenEpoch: seenEpoch
+                    )
+                {
+                    continue
+                }
                 learnt[writeIdx] = lit
                 writeIdx += 1
             }
@@ -181,7 +194,17 @@ extension CDCLSolver {
         return (learnt, Self.clampedBackjumpLevel(candidate: maxLevel, decisionLevel: curLevel))
     }
 
-    private func isRedundant(reasonClause cid: Int, skipVar: Int) -> Bool {
+    // swiftlint:disable:next function_parameter_count
+    private static func isRedundant(
+        reasonClause cid: Int,
+        skipVar: Int,
+        clauseStart: borrowing [Int],
+        clauseLen: borrowing [Int32],
+        clauseLits: borrowing [SATLiteral],
+        level: borrowing [Int],
+        seen: borrowing [UInt32],
+        seenEpoch: UInt32
+    ) -> Bool {
         let base = clauseStart[cid]
         let end = base + Int(clauseLen[cid])
         var idx = base
@@ -195,7 +218,7 @@ extension CDCLSolver {
     }
 
     mutating func backtrack(to targetLevel: Int) {
-        guard decisionLevel > targetLevel else { return }
+        guard trailLim.count > targetLevel else { return }
         let stop = trailLim[targetLevel]
         for idx in stride(from: trail.count - 1, through: stop, by: -1) {
             let v = trail[idx].variable
@@ -215,7 +238,7 @@ extension CDCLSolver {
         return nil
     }
 
-    func luby(_ index: Int) -> Int {
+    static func luby(_ index: Int) -> Int {
         var i = index
         var size = 1
         while size < i + 1 { size = (size << 1) + 1 }
