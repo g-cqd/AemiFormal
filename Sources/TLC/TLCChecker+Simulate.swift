@@ -39,7 +39,12 @@ extension TLCChecker {
         }
         guard !initStates.isEmpty else {
             budget = eval.budget
-            return TLCResult(verdict: .ok, distinctStates: 0, transitionsChecked: 0, diameter: 0)
+            return TLCResult(
+                verdict: .boundedSafe(traces: max(1, traces), maxDepth: max(1, maxDepth)),
+                distinctStates: 0,
+                transitionsChecked: 0,
+                diameter: 0
+            )
         }
 
         var rng = SplitMix64(state: seed)
@@ -102,7 +107,7 @@ extension TLCChecker {
         }
         budget = eval.budget
         return TLCResult(
-            verdict: .ok,
+            verdict: .boundedSafe(traces: max(1, traces), maxDepth: max(1, maxDepth)),
             distinctStates: visited.count,
             transitionsChecked: transitions,
             diameter: maxReachedDepth

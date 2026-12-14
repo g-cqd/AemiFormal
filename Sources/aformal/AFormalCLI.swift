@@ -192,7 +192,11 @@ struct AFormalCLI {
                 }
             }
             emitTLCResult(finalResult, json: opts.jsonOutput)
-            exit(finalResult.verdict == .ok ? 0 : 1)
+            switch finalResult.verdict {
+                case .ok: exit(0)
+                case .boundedSafe: exit(2)
+                case .invariantViolated, .deadlock, .livenessViolated: exit(1)
+            }
         } catch {
             fail("\(error)", code: 1)
         }

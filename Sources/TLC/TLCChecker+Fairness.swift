@@ -108,12 +108,28 @@ extension TLCChecker {
         budget: inout Budget
     ) throws(TLAError) -> TLCResult {
         let n = graph.nodes.count
-        var active = (0 ..< n).map { !graph.propHolds[$0] }
+        var active = [Bool](repeating: false, count: n)
+        var q: [Int] = []
+        for idx in 0 ..< n where graph.nodes[idx].depth == 0 && !graph.propHolds[idx] {
+            active[idx] = true
+            q.append(idx)
+        }
+        var qHead = 0
+        while qHead < q.count {
+            let u = q[qHead]
+            qHead += 1
+            for v in graph.adjacency[u] where !graph.propHolds[v] && !active[v] {
+                active[v] = true
+                q.append(v)
+            }
+        }
         while true {
             do { try budget.consumeSteps(operation: "TLCChecker.fairnessPrune") } catch { throw .limit(error) }
             var subAdj = [[Int]](repeating: [], count: n)
             for u in 0 ..< n where active[u] {
-                subAdj[u] = graph.adjacency[u].filter { active[$0] }
+                var nexts = graph.adjacency[u].filter { active[$0] }
+                if graph.adjacency[u].isEmpty { nexts.append(u) }
+                subAdj[u] = nexts
             }
             let sccs: [[Int]]
             do { sccs = try TarjanSCC.components(adjacency: subAdj, budget: &budget) } catch { throw .limit(error) }

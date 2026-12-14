@@ -19,9 +19,10 @@ extension TLCChecker {
             for (idx, fp) in footprints.enumerated() where independentMask[idx] {
                 let succs = try evaluator.nextStates(from: state, action: fp.body)
                 if !succs.isEmpty {
-                    // C3 cycle condition: at least one successor must leave the visited set.
-                    let leavesVisited = succs.contains { !visited.contains($0.fingerprint128) }
-                    if leavesVisited {
+                    // C3 cycle proviso (F18): EVERY successor in the ample set must leave `visited`
+                    // (strictly no edge back into already-explored states, preventing cycle deferral).
+                    let allLeaveVisited = succs.allSatisfy { !visited.contains($0.fingerprint128) }
+                    if allLeaveVisited {
                         return (succs, true)
                     }
                 }
@@ -158,7 +159,9 @@ extension TLCChecker {
                     break
                 }
             }
-            if independent && (invReads.isDisjoint(with: fi.writes) || fi.writes.count == 1) {
+            // C2 visibility proviso (F18): an ample action must be invisible to ALL invariants
+            // (writes disjoint from invariant reads). Removing the unsound `writes.count == 1` bypass.
+            if independent && invReads.isDisjoint(with: fi.writes) {
                 mask[i] = true
             }
         }

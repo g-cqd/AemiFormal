@@ -2,6 +2,8 @@
 public struct TLCResult: Hashable, Sendable {
     public enum Verdict: Hashable, Sendable {
         case ok
+        /// Randomized/bounded simulation completed without finding an error, NOT an exhaustive proof (H6).
+        case boundedSafe(traces: Int, maxDepth: Int)
         case invariantViolated(name: String, trace: [TLAState])
         case deadlock(trace: [TLAState])
         /// Liveness property `<>P` violated: a reachable cycle exists where `P` never holds.
@@ -26,6 +28,10 @@ public struct TLCResult: Hashable, Sendable {
             case .ok:
                 return "Model checking completed. No error has been found.\n"
                     + "\(distinctStates) distinct states found, \(transitionsChecked) transitions checked, diameter \(diameter)."
+            case .boundedSafe(let traces, let maxDepth):
+                return
+                    "BOUNDED SIMULATION COMPLETE (\(traces) traces, max depth \(maxDepth)) — NOT an exhaustive proof.\n"
+                    + "\(distinctStates) distinct states sampled, \(transitionsChecked) transitions checked, max depth \(diameter)."
             case .invariantViolated(let name, let trace):
                 return formatTrace(header: "Invariant \(name) is violated.", states: trace)
             case .deadlock(let trace):
@@ -49,6 +55,8 @@ public struct TLCResult: Hashable, Sendable {
         switch verdict {
             case .ok:
                 return "{\"verdict\":\"ok\",\(stats)}"
+            case .boundedSafe(let traces, let maxDepth):
+                return "{\"verdict\":\"boundedSafe\",\"traces\":\(traces),\"maxDepth\":\(maxDepth),\(stats)}"
             case .invariantViolated(let name, let trace):
                 return
                     "{\"verdict\":\"invariantViolated\",\"invariant\":\"\(escapeJSON(name))\",\"trace\":\(renderTraceJSON(trace)),\(stats)}"

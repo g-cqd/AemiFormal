@@ -17,7 +17,7 @@ struct PORAndCountingTests {
             StepC == c < 3 /\\ c' = c + 1 /\\ UNCHANGED << a, b, d >>
             StepD == d < 3 /\\ d' = d + 1 /\\ UNCHANGED << a, b, c >>
             Next == StepA \\/ StepB \\/ StepC \\/ StepD
-            Safe == a <= 3 /\\ b <= 3 /\\ c <= 3 /\\ d <= 3
+            Safe == a <= 3
             ====
             """
         var b1 = Budget(maxSteps: 1_000_000)

@@ -25,6 +25,7 @@ public enum OracleRunner {
             let verdict: OracleVerdict
             switch res.verdict {
                 case .ok: verdict = .ok
+                case .boundedSafe: verdict = .unknown
                 case .invariantViolated(let name, _): verdict = .invariantViolated(name: name)
                 case .deadlock: verdict = .deadlock
                 case .livenessViolated(let name, _, _): verdict = .livenessViolated(name: name)

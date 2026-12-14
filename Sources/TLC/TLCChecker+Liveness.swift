@@ -38,9 +38,35 @@ extension TLCChecker {
             config: config,
             budget: &budget
         )
-        var badAdj = [[Int]](repeating: [], count: graph.nodes.count)
-        for u in 0 ..< graph.nodes.count where !graph.propHolds[u] {
-            badAdj[u] = graph.adjacency[u].filter { !graph.propHolds[$0] }
+        // F17: True `<>P` semantics with terminal-state stuttering:
+        // 1. Add implicit self-loop on every terminal (deadlock) state (stuttering behavior).
+        // 2. Restrict to states reachable from `Init` along paths where `P` has NEVER held yet
+        //    (states satisfying `P` absorb execution and cannot contribute to a `<>P` violation).
+        // 3. Any non-trivial SCC inside that `~P`-reachable subgraph is a genuine infinite
+        //    behavior along which `P` never holds!
+        let n = graph.nodes.count
+        var neverHitP = [Bool](repeating: false, count: n)
+        var q: [Int] = []
+        for idx in 0 ..< n where graph.nodes[idx].depth == 0 && !graph.propHolds[idx] {
+            neverHitP[idx] = true
+            q.append(idx)
+        }
+        var qHead = 0
+        while qHead < q.count {
+            let u = q[qHead]
+            qHead += 1
+            for v in graph.adjacency[u] where !graph.propHolds[v] && !neverHitP[v] {
+                neverHitP[v] = true
+                q.append(v)
+            }
+        }
+        var badAdj = [[Int]](repeating: [], count: n)
+        for u in 0 ..< n where neverHitP[u] {
+            var nexts = graph.adjacency[u].filter { neverHitP[$0] }
+            if graph.adjacency[u].isEmpty {
+                nexts.append(u)
+            }
+            badAdj[u] = nexts
         }
         let sccs: [[Int]]
         do { sccs = try TarjanSCC.components(adjacency: badAdj, budget: &budget) } catch { throw .limit(error) }
@@ -50,7 +76,7 @@ extension TLCChecker {
                 let cycle = scc.sorted().map { graph.nodes[$0].state }
                 return TLCResult(
                     verdict: .livenessViolated(name: propertyName, stem: stem, cycle: cycle),
-                    distinctStates: graph.nodes.count,
+                    distinctStates: n,
                     transitionsChecked: graph.transitions,
                     diameter: graph.diameter
                 )
@@ -58,7 +84,7 @@ extension TLCChecker {
         }
         return TLCResult(
             verdict: .ok,
-            distinctStates: graph.nodes.count,
+            distinctStates: n,
             transitionsChecked: graph.transitions,
             diameter: graph.diameter
         )

@@ -109,8 +109,12 @@ extension TLAEvaluator {
 
     mutating func applyBinary(_ op: TLAExpr.BinaryOp, _ lhs: TLAValue, _ rhs: TLAValue) throws(TLAError) -> TLAValue {
         switch op {
-            case .eq: return .bool(lhs == rhs)
-            case .neq: return .bool(lhs != rhs)
+            case .eq:
+                try ensureComparable(lhs, rhs)
+                return .bool(lhs == rhs)
+            case .neq:
+                try ensureComparable(lhs, rhs)
+                return .bool(lhs != rhs)
             case .iff:
                 guard case .bool(let a) = lhs, case .bool(let b) = rhs else { throw .evalError("`<=>` expects Bool") }
                 return .bool(a == b)
@@ -187,7 +191,9 @@ extension TLAEvaluator {
                 return .int(res)
             case .div:
                 guard b != 0, !(a == Int.min && b == -1) else { throw .evalError("integer division error") }
-                return .int(a / b)
+                let q = a / b
+                let r = a % b
+                return .int(r != 0 && ((a < 0) != (b < 0)) ? q - 1 : q)
             case .mod:
                 guard b > 0 else { throw .evalError("TLA+ modulo requires positive divisor") }
                 let r = a % b
@@ -202,6 +208,18 @@ extension TLAEvaluator {
                 return .set(elems)
             default:
                 throw .evalError("unexpected integer operator")
+        }
+    }
+
+    private func ensureComparable(_ lhs: TLAValue, _ rhs: TLAValue) throws(TLAError) {
+        switch (lhs, rhs) {
+            case (.bool, .bool), (.int, .int), (.string, .string),
+                (.set, .set), (.set, .funcSet), (.funcSet, .set), (.funcSet, .funcSet),
+                (.tuple, .tuple), (.record, .record), (.function, .function),
+                (.tuple, .function), (.function, .tuple), (.record, .function), (.function, .record):
+                return
+            default:
+                throw .evalError("cannot compare incompatible TLA+ value types `\(lhs)` and `\(rhs)`")
         }
     }
 }
