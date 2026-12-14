@@ -599,6 +599,19 @@ struct FormalSATSoundnessTests {
             """
         var b8 = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
         #expect(try SMTSolver.run(source: eqSmallDomain, budget: &b8) == [.unsat])
+
+        // 9. Report #6: positive equality between const-array + store and different const-array
+        let eqConstStoreDiff = """
+            (set-logic QF_ABV)
+            (declare-const v3 (_ BitVec 2))
+            (assert (= (store ((as const (Array (_ BitVec 3) (_ BitVec 2))) #b11) #b001 v3)
+                       ((as const (Array (_ BitVec 3) (_ BitVec 2))) #b00)))
+            (check-sat)
+            """
+        var b9 = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        #expect(try SMTSolver.run(source: eqConstStoreDiff, budget: &b9) == [.unsat])
+        var b9c = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        #expect(try SMTSolver.checkCertified(source: eqConstStoreDiff, budget: &b9c).result == .unsat)
     }
 
     @Test("H1: checkCertified and checkModel reject scripts without (check-sat) instead of defaulting to UNSAT")

@@ -51,12 +51,16 @@ extension SMTSolver.TheoryContext {
             blaster.aig.assertTrue(try blaster.aig.implies(vEq, entry.eqLit, budget: &budget))
         }
 
-        // 2. Collect ALL indices of each sort: store indices, read indices, and Skolem witnesses.
+        // 2. Collect ALL indices of each sort: store indices, read indices, Skolem witnesses,
+        //    AND min(domainSize(s), storeCount(s) + 1) distinct concrete constant indices so
+        //    pigeonhole guarantees at least one untouched index for positive equalities (F12).
         var indicesBySort: [SMTSort.ScalarSort: [SMTSolver.ScalarValue]] = witnessesBySort
+        var storeCountBySort: [SMTSort.ScalarSort: Int] = [:]
         for node in arrayNodes {
             if case .store(_, let idx, _) = node {
                 let s = scalarSort(idx)
                 indicesBySort[s, default: []].append(idx)
+                storeCountBySort[s, default: 0] += 1
             }
         }
         for reads in arrayReads.values {
@@ -64,6 +68,19 @@ extension SMTSolver.TheoryContext {
                 let s = scalarSort(idx)
                 indicesBySort[s, default: []].append(idx)
             }
+        }
+        var activeSorts: [SMTSort.ScalarSort] = []
+        for entry in arrayEqualities where !activeSorts.contains(entry.lhs.indexSort) {
+            activeSorts.append(entry.lhs.indexSort)
+        }
+        for sort in activeSorts {
+            try appendPigeonholeIndices(
+                sort: sort,
+                storeCount: storeCountBySort[sort] ?? 0,
+                into: &indicesBySort,
+                blaster: &blaster,
+                budget: &budget
+            )
         }
 
         // 3. Enforce forward congruence `eqLit => (select(lhs, i) == select(rhs, i))` across all
@@ -80,6 +97,37 @@ extension SMTSolver.TheoryContext {
                 let vEq = try scalarEq(lv, rv, blaster: &blaster, budget: &budget)
                 blaster.aig.assertTrue(try blaster.aig.implies(entry.eqLit, vEq, budget: &budget))
             }
+        }
+    }
+
+    private func appendPigeonholeIndices(
+        sort: SMTSort.ScalarSort,
+        storeCount: Int,
+        into indicesBySort: inout [SMTSort.ScalarSort: [SMTSolver.ScalarValue]],
+        blaster: inout BitBlaster,
+        budget: inout Budget
+    ) throws(SATError) {
+        let needed = storeCount + 1
+        switch sort {
+            case .bool:
+                indicesBySort[sort, default: []].append(.bool(blaster.aig.falseLit))
+                indicesBySort[sort, default: []].append(.bool(blaster.aig.trueLit))
+            case .bitVec(let w):
+                let cap = w >= 30 ? needed : min(needed, 1 << w)
+                for k in 0 ..< cap {
+                    do { try budget.consumeSteps(operation: "TheoryContext.extPigeonhole") } catch {
+                        throw .limit(error)
+                    }
+                    var bits = [Bool](repeating: false, count: w)
+                    var v = k
+                    var bitIdx = 0
+                    while v > 0 && bitIdx < w {
+                        bits[bitIdx] = (v & 1) != 0
+                        v >>= 1
+                        bitIdx += 1
+                    }
+                    indicesBySort[sort, default: []].append(.bv(blaster.constantBits(bits)))
+                }
         }
     }
 
