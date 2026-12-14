@@ -1,7 +1,43 @@
 public import FormalSupport
 
 extension LeanChecker {
+    /// Builds the declaration-order index map for F04 admission-order enforcement.
+    static func buildOrderMap(order: [String]) -> [String: Int] {
+        var map: [String: Int] = [:]
+        map.reserveCapacity(order.count)
+        for (i, n) in order.enumerated() { map[n] = i }
+        return map
+    }
+
+    /// Computes same-block mutual visibility (only inductive types & their constructors/recursors
+    /// may refer to each other within the same inductive declaration block).
+    func sameBlockVisibility(for decl: LeanDeclaration) -> Set<String> {
+        switch decl {
+            case .inductive(let info):
+                var set: Set<String> = [info.name]
+                set.formUnion(info.constructors)
+                return set
+            case .constructor(let info):
+                if case .inductive(let indInfo) = env.declarations[info.inductiveName] {
+                    var set: Set<String> = [indInfo.name]
+                    set.formUnion(indInfo.constructors)
+                    return set
+                }
+                return [info.inductiveName, info.name]
+            case .recursor(let info):
+                if case .inductive(let indInfo) = env.declarations[info.inductiveName] {
+                    var set: Set<String> = [indInfo.name, info.name]
+                    set.formUnion(indInfo.constructors)
+                    return set
+                }
+                return [info.inductiveName, info.name]
+            default:
+                return []
+        }
+    }
+
     /// Verifies a slice of declarations from `env.declarationOrder` (used by both serial and parallel paths).
+    // swiftlint:disable:next cyclomatic_complexity function_body_length
     mutating func checkRange(
         _ range: Range<Int>,
         allowedAxioms: Set<String>,
@@ -9,6 +45,7 @@ extension LeanChecker {
     ) throws(LeanError) -> [String: [String]] {
         let effectiveAllowed = allowedAxioms.subtracting(["sorryAx"])
         let hasAnyAxioms = env.axiomCount > 0
+        let orderMap = Self.buildOrderMap(order: env.declarationOrder)
         var axiomsMap: [String: [String]] = [:]
         if collectAxiomReport { axiomsMap.reserveCapacity(range.count) }
         var axiomScratch = LeanEnvironment.AxiomScratch()
@@ -24,6 +61,14 @@ extension LeanChecker {
             currentDeclName = name
             let checkpoint = env.scratchCheckpoint()
             let declType = decl.type
+            let allowBlock = sameBlockVisibility(for: decl)
+            try checkVisibilityAndSafety(
+                rootExprID: declType,
+                declName: name,
+                declIndex: idx,
+                orderMap: orderMap,
+                allowSameBlock: allowBlock
+            )
             if !verifiedSortTypes.contains(declType) {
                 let typeOfType = try inferType(declType)
                 let whnfSort = try whnf(typeOfType)
@@ -36,12 +81,26 @@ extension LeanChecker {
                     verifiedSortTypes.insert(declType)
                 }
             }
-            if case .inductive(let indInfo) = decl {
-                try validateInductive(indInfo)
-            } else if case .recursor(let recInfo) = decl {
-                try validateRecursor(recInfo)
+            switch decl {
+                case .axiom(let axName, let axParams, let axType):
+                    try validateStandardAxiom(name: axName, levelParams: axParams, type: axType)
+                case .quotient(let qName, let qParams, let qType):
+                    try validateQuotient(name: qName, levelParams: qParams, type: qType)
+                case .inductive(let indInfo):
+                    try validateInductive(indInfo)
+                case .recursor(let recInfo):
+                    try validateRecursor(recInfo)
+                default:
+                    break
             }
             if let value = decl.value {
+                try checkVisibilityAndSafety(
+                    rootExprID: value,
+                    declName: name,
+                    declIndex: idx,
+                    orderMap: orderMap,
+                    allowSameBlock: allowBlock
+                )
                 let inferred = try inferType(value)
                 guard try isDefEq(inferred, declType) else {
                     throw .typeMismatch(declaration: name, detail: "inferred value type does not match declared type")

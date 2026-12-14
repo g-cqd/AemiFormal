@@ -65,8 +65,9 @@ extension LeanChecker {
         }
     }
 
-    /// Iteratively checks that `targetInductive` never occurs in a negative position (to the left of
-    /// an arrow inside a constructor argument type).
+    /// Iteratively checks that `targetInductive` occurs strictly positively inside `fieldType`:
+    /// never in the domain of any arrow, and never inside any argument of a non-inductive application
+    /// or inside a nested type argument where `targetInductive` appears negatively (L1).
     private mutating func checkStrictPositivity(
         _ fieldType: Int,
         targetInductive: String,
@@ -76,17 +77,85 @@ extension LeanChecker {
         while true {
             do { try budget.consumeSteps(operation: "LeanChecker.checkStrictPositivity") } catch { throw .limit(error) }
             let reduced = try whnf(cur)
-            guard case .forallE(let name, let domain, let body, _) = try env.expr(reduced) else {
-                return
+            if case .forallE(let name, let domain, let body, _) = try env.expr(reduced) {
+                if try containsConst(domain, name: targetInductive) {
+                    throw .typeMismatch(
+                        declaration: ctorName,
+                        detail: "negative occurrence of inductive `\(targetInductive)` in constructor `\(ctorName)`"
+                    )
+                }
+                let fvar = try env.freshFVar(name: name, type: domain, budget: &budget)
+                cur = try env.instantiate(body, with: fvar, budget: &budget)
+                continue
             }
-            if try containsConst(domain, name: targetInductive) {
+            if try containsConst(reduced, name: targetInductive) {
+                let (head, args) = try collectAppSpine(reduced)
+                if case .const(let headName, _) = try env.expr(head), headName == targetInductive {
+                    for arg in args where try containsConst(arg, name: targetInductive) {
+                        throw .typeMismatch(
+                            declaration: ctorName,
+                            detail: "non-strictly-positive index occurrence of `\(targetInductive)` in `\(ctorName)`"
+                        )
+                    }
+                    return
+                }
+                // Nested occurrence inside another type constructor (e.g. `List Bad` vs `Wrapper (Bad -> False)`):
+                // recursively require every argument containing `targetInductive` to itself have no arrow/negative use.
+                guard case .const(let outerName, _) = try env.expr(head),
+                    case .inductive = env.declarations[outerName]
+                else {
+                    throw .typeMismatch(
+                        declaration: ctorName,
+                        detail: "non-strictly-positive occurrence of `\(targetInductive)` in `\(ctorName)`"
+                    )
+                }
+                for arg in args where try containsConst(arg, name: targetInductive) {
+                    try checkNestedPositiveArg(arg, targetInductive: targetInductive, ctorName: ctorName)
+                }
+            }
+            return
+        }
+    }
+
+    private mutating func checkNestedPositiveArg(
+        _ argExpr: Int,
+        targetInductive: String,
+        ctorName: String
+    ) throws(LeanError) {
+        var stack: [Int] = [argExpr]
+        var visited: Set<Int> = []
+        while let cur = stack.popLast() {
+            if !visited.insert(cur).inserted { continue }
+            do { try budget.consumeSteps(operation: "LeanChecker.checkNestedPositive") } catch { throw .limit(error) }
+            let reduced = try whnf(cur)
+            if case .forallE = try env.expr(reduced) {
                 throw .typeMismatch(
                     declaration: ctorName,
-                    detail: "negative occurrence of inductive `\(targetInductive)` in constructor `\(ctorName)`"
+                    detail: "nested arrow occurrence of `\(targetInductive)` in constructor `\(ctorName)`"
                 )
             }
-            let fvar = try env.freshFVar(name: name, type: domain, budget: &budget)
-            cur = try env.instantiate(body, with: fvar, budget: &budget)
+            let (head, args) = try collectAppSpine(reduced)
+            if case .const(let name, _) = try env.expr(head) {
+                if name == targetInductive {
+                    for sub in args where try containsConst(sub, name: targetInductive) {
+                        throw .typeMismatch(
+                            declaration: ctorName,
+                            detail: "nested index occurrence of `\(targetInductive)` in `\(ctorName)`"
+                        )
+                    }
+                    continue
+                }
+                if case .inductive = env.declarations[name] {
+                    for sub in args where try containsConst(sub, name: targetInductive) {
+                        stack.append(sub)
+                    }
+                    continue
+                }
+            }
+            throw .typeMismatch(
+                declaration: ctorName,
+                detail: "unsupported nested occurrence of `\(targetInductive)` in constructor `\(ctorName)`"
+            )
         }
     }
 

@@ -155,10 +155,20 @@ extension LeanChecker {
     ) throws(LeanError) {
         if env.unsafeDeclarations.contains(name) { return }
         guard let decl = env.declarations[name] else { throw .unknownConstant(name) }
+        let declIndex = env.declarationOrder.count - 1
+        let orderMap = Self.buildOrderMap(order: env.declarationOrder)
+        let allowBlock = sameBlockVisibility(for: decl)
         currentDeclName = name
         let checkpoint = env.scratchCheckpoint()
         let declType = decl.type
         let baseExprCount = env.exprs.count
+        try checkVisibilityAndSafety(
+            rootExprID: declType,
+            declName: name,
+            declIndex: declIndex,
+            orderMap: orderMap,
+            allowSameBlock: allowBlock
+        )
         if !verifiedSortTypes.contains(declType) {
             let typeOfType = try inferType(declType)
             let whnfSort = try whnf(typeOfType)
@@ -171,12 +181,26 @@ extension LeanChecker {
                 verifiedSortTypes.insert(declType)
             }
         }
-        if case .inductive(let indInfo) = decl {
-            try validateInductive(indInfo)
-        } else if case .recursor(let recInfo) = decl {
-            try validateRecursor(recInfo)
+        switch decl {
+            case .axiom(let axName, let axParams, let axType):
+                try validateStandardAxiom(name: axName, levelParams: axParams, type: axType)
+            case .quotient(let qName, let qParams, let qType):
+                try validateQuotient(name: qName, levelParams: qParams, type: qType)
+            case .inductive(let indInfo):
+                try validateInductive(indInfo)
+            case .recursor(let recInfo):
+                try validateRecursor(recInfo)
+            default:
+                break
         }
         if let value = decl.value, value >= 0 {
+            try checkVisibilityAndSafety(
+                rootExprID: value,
+                declName: name,
+                declIndex: declIndex,
+                orderMap: orderMap,
+                allowSameBlock: allowBlock
+            )
             let inferred = try inferType(value)
             guard try isDefEq(inferred, declType) else {
                 throw .typeMismatch(declaration: name, detail: "inferred value type does not match declared type")

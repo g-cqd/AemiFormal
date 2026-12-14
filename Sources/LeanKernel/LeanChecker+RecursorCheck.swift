@@ -3,8 +3,28 @@ internal import FormalSupport
 extension LeanChecker {
     /// Validates a recursor's binder shape, reduction rules, constructor coverage, and Prop large-elimination soundness.
     mutating func validateRecursor(_ info: LeanDeclaration.RecursorInfo) throws(LeanError) {
+        guard case .inductive(let indInfo) = env.declarations[info.inductiveName] else {
+            throw .unknownConstant(info.inductiveName)
+        }
+        guard
+            info.name == "\(info.inductiveName).rec" || info.name == "\(info.inductiveName).recOn"
+                || info.name == "\(info.inductiveName).casesOn" || info.name == "\(info.inductiveName).brecOn"
+        else {
+            throw .typeMismatch(
+                declaration: info.name,
+                detail: "recursor `\(info.name)` does not match canonical recursor name for `\(info.inductiveName)`"
+            )
+        }
         let isPrimaryRec = info.name == "\(info.inductiveName).rec"
-        if isPrimaryRec, case .inductive(let indInfo) = env.declarations[info.inductiveName] {
+        if isPrimaryRec {
+            guard info.numParams == indInfo.numParams, info.numIndices == indInfo.numIndices,
+                info.numMotives >= 1, info.numMinors == indInfo.constructors.count
+            else {
+                throw .typeMismatch(
+                    declaration: info.name,
+                    detail: "recursor `\(info.name)` arity metadata does not match inductive `\(info.inductiveName)`"
+                )
+            }
             guard info.rules.count == indInfo.constructors.count else {
                 throw .typeMismatch(
                     declaration: info.name,
@@ -19,7 +39,7 @@ extension LeanChecker {
             guard case .constructor(let ctorInfo) = env.declarations[ctorName] else {
                 throw .unknownConstant(ctorName)
             }
-            if isPrimaryRec && ctorInfo.inductiveName != info.inductiveName {
+            guard ctorInfo.inductiveName == info.inductiveName else {
                 throw .typeMismatch(
                     declaration: info.name,
                     detail: "recursor rule constructor `\(ctorName)` does not belong to `\(info.inductiveName)`"
@@ -35,6 +55,7 @@ extension LeanChecker {
     ) throws(LeanError) {
         let majorIdx = rec.numParams + rec.numMotives + rec.numMinors + rec.numIndices
         var cur = rec.type
+        var motiveFVars: Set<Int> = []
         for idx in 0 ..< majorIdx {
             guard case .forallE(let name, let dom, let body, _) = try whnfExpr(cur) else {
                 throw .typeMismatch(
@@ -43,9 +64,12 @@ extension LeanChecker {
                 )
             }
             let fvar = try env.freshFVar(name: name, type: dom, budget: &budget)
+            if idx >= rec.numParams && idx < rec.numParams + rec.numMotives {
+                motiveFVars.insert(fvar)
+            }
             cur = try env.instantiate(body, with: fvar, budget: &budget)
         }
-        guard case .forallE(_, let majorDom, _, _) = try whnfExpr(cur) else {
+        guard case .forallE(_, let majorDom, let retBody, _) = try whnfExpr(cur) else {
             throw .typeMismatch(declaration: rec.name, detail: "recursor `\(rec.name)` missing major premise binder")
         }
         let reducedMajorDom = try whnf(majorDom)
@@ -54,6 +78,15 @@ extension LeanChecker {
             throw .typeMismatch(
                 declaration: rec.name,
                 detail: "recursor `\(rec.name)` major premise does not inhabit `\(inductive.name)`"
+            )
+        }
+        let majorFVar = try env.freshFVar(name: "t", type: majorDom, budget: &budget)
+        let retType = try whnf(try env.instantiate(retBody, with: majorFVar, budget: &budget))
+        let (retHead, _) = try collectAppSpine(retType)
+        guard motiveFVars.contains(retHead) else {
+            throw .typeMismatch(
+                declaration: rec.name,
+                detail: "recursor `\(rec.name)` return type must be headed by its motive"
             )
         }
     }

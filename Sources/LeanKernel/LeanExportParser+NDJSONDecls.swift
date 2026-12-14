@@ -53,6 +53,7 @@ extension LeanExportParser {
             var valueIdx = -1
             var paramsNode: JSON?
             var hintsNode: JSON?
+            var isUnsafeOrPartial = false
             obj.forEachMemberUTF8 { k, v in
                 if keyEquals(k, "name") {
                     nameIdx = v.int ?? -1
@@ -64,6 +65,10 @@ extension LeanExportParser {
                     paramsNode = v
                 } else if keyEquals(k, "hints") {
                     hintsNode = v
+                } else if keyEquals(k, "safety") {
+                    if !v.utf8Equals("safe") { isUnsafeOrPartial = true }
+                } else if keyEquals(k, "isUnsafe") {
+                    if v.bool == true { isUnsafeOrPartial = true }
                 }
             }
             guard let name = state.name(nameIdx), let type = state.expr(typeIdx), let value = state.expr(valueIdx)
@@ -77,6 +82,7 @@ extension LeanExportParser {
                 case .opaque: try state.env.add(.opaque(name: name, levelParams: params, type: type, value: value))
                 case .thm: try state.env.add(.theorem(name: name, levelParams: params, type: type, value: value))
             }
+            if isUnsafeOrPartial { state.env.unsafeDeclarations.insert(name) }
         }
     }
 
