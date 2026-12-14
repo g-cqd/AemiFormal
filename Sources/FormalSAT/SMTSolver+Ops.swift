@@ -12,15 +12,8 @@ extension SMTSolver {
         switch op {
             case "not", "and", "or", "=>", "xor", "=", "distinct", "ite":
                 return try evalCoreOp(op, args: args, blaster: &blaster, theory: &theory, budget: &budget)
-            case "select", "store", "const_array":
-                return try evalArrayOp(
-                    op,
-                    indices: indices,
-                    args: args,
-                    blaster: &blaster,
-                    theory: &theory,
-                    budget: &budget
-                )
+            case "select", "store":
+                return try evalArrayOp(op, args: args, blaster: &blaster, theory: &theory, budget: &budget)
             case "extract", "zero_extend", "sign_extend", "concat", "bvnot", "bvneg":
                 return try evalBVStructural(op, indices: indices, args: args, blaster: &blaster, budget: &budget)
             case "bvand", "bvor", "bvxor", "bvadd", "bvmul":
@@ -45,30 +38,24 @@ extension SMTSolver {
 
     private static func evalArrayOp(
         _ op: String,
-        indices: [Int],
         args: [BitValue],
         blaster: inout BitBlaster,
         theory: inout TheoryContext,
         budget: inout Budget
     ) throws(SATError) -> BitValue {
-        if op == "const_array" {
-            guard indices.count == 2, args.count == 1, let defVal = args[0].asScalar else {
-                throw .typeError("`as const` requires a scalar default value")
-            }
-            let idxSort: SMTSort.ScalarSort = indices[0] == 0 ? .bool : .bitVec(indices[0])
-            let elemSort: SMTSort.ScalarSort = indices[1] == 0 ? .bool : .bitVec(indices[1])
-            return .array(theory.constArray(index: idxSort, element: elemSort, defaultValue: defVal))
-        }
         if op == "select" {
-            guard args.count == 2, case .array(let arr) = args[0], let idx = args[1].asScalar else {
-                throw .typeError("`select` requires (Array, Scalar)")
+            guard args.count == 2, case .array(let arr) = args[0],
+                args[1].matches(arr.indexSort.asSort), let idx = args[1].asScalar
+            else {
+                throw .typeError("`select` sort mismatch")
             }
             return try theory.select(arr, at: idx, blaster: &blaster, budget: &budget).asBitValue
         }
         guard args.count == 3, case .array(let arr) = args[0],
-            let idx = args[1].asScalar, let val = args[2].asScalar
+            args[1].matches(arr.indexSort.asSort), let idx = args[1].asScalar,
+            args[2].matches(arr.elementSort.asSort), let val = args[2].asScalar
         else {
-            throw .typeError("`store` requires (Array, Scalar, Scalar)")
+            throw .typeError("`store` sort mismatch")
         }
         return .array(theory.store(arr, at: idx, value: val))
     }

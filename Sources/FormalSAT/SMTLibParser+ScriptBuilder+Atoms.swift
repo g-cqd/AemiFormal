@@ -51,10 +51,6 @@ extension SMTLibParser.ScriptBuilder {
                 guard indices.count == 1, argCount == 1 else {
                     throw .parseError("`\(op)` requires 1 index and 1 argument")
                 }
-            case "const_array":
-                guard indices.count == 2, argCount == 1 else {
-                    throw .parseError("`as const` requires 1 default value argument")
-                }
             case "bvsub", "bvshl", "bvlshr", "bvashr", "bvudiv", "bvurem", "bvsdiv", "bvsrem",
                 "bvult", "bvule", "bvugt", "bvuge", "bvslt", "bvsle", "bvsgt", "bvsge", "select":
                 guard indices.isEmpty, argCount == 2 else {
@@ -79,16 +75,22 @@ extension SMTLibParser.ScriptBuilder {
         }
     }
 
+    mutating func parseAsConstHead(
+        _ head: SMTLibParser.SExpr
+    ) throws(SATError) -> (SMTSort.ScalarSort, SMTSort.ScalarSort)? {
+        guard case .list(let parts) = head, parts.count == 3,
+            case .atom("as") = parts[0], case .atom("const") = parts[1]
+        else { return nil }
+        guard case .array(let idxSort, let elemSort) = try parseSort(parts[2]) else {
+            throw .parseError("`as const` requires an (Array Index Element) sort")
+        }
+        return (idxSort, elemSort)
+    }
+
     mutating func parseOperatorHead(_ head: SMTLibParser.SExpr) throws(SATError) -> (String, [Int]) {
         switch head {
             case .atom(let op), .quotedSymbol(let op): return (op, [])
             case .list(let parts) where parts.count >= 3:
-                if parts.count == 3, case .atom("as") = parts[0], case .atom("const") = parts[1] {
-                    guard case .array(let idxSort, let elemSort) = try parseSort(parts[2]) else {
-                        throw .parseError("`as const` requires an (Array Index Element) sort")
-                    }
-                    return ("const_array", [encodeScalarSortCode(idxSort), encodeScalarSortCode(elemSort)])
-                }
                 guard case .atom("_") = parts[0], case .atom(let op) = parts[1] else {
                     throw .parseError("invalid indexed operator")
                 }
@@ -100,11 +102,6 @@ extension SMTLibParser.ScriptBuilder {
             default:
                 throw .parseError("invalid term operator head")
         }
-    }
-
-    private func encodeScalarSortCode(_ sort: SMTSort.ScalarSort) -> Int {
-        if case .bitVec(let w) = sort { return w }
-        return 0
     }
 
     mutating func parseAtomTerm(_ s: String) throws(SATError) -> Int {

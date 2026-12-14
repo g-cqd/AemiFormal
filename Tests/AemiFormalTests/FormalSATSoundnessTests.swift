@@ -115,14 +115,22 @@ struct FormalSATSoundnessTests {
         var b2 = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
         #expect(try SMTSolver.checkCertified(source: hexSym, budget: &b2).result == .sat)
 
-        let boolSym = """
+        let binSym = """
             (set-logic QF_BV)
-            (declare-const |true| Bool)
-            (assert (not |true|))
+            (declare-const |#b0| (_ BitVec 1))
+            (assert (= |#b0| #b1))
             (check-sat)
             """
         var b3 = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
-        #expect(try SMTSolver.run(source: boolSym, budget: &b3) == [.sat])
+        #expect(try SMTSolver.run(source: binSym, budget: &b3) == [.sat])
+
+        let letTrue = "(set-logic QF_BV) (assert (let ((|true| false)) (not |true|))) (check-sat)"
+        var b4 = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        #expect(try SMTSolver.run(source: letTrue, budget: &b4) == [.sat])
+
+        let redeclTrue = "(set-logic QF_BV) (declare-const |true| Bool) (assert (not |true|)) (check-sat)"
+        var b5 = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        #expect(throws: SATError.self) { _ = try SMTSolver.run(source: redeclTrue, budget: &b5) }
     }
 
     @Test("RT-5: (exit) terminates script parsing/execution and ignores trailing commands")
@@ -297,5 +305,193 @@ struct FormalSATSoundnessTests {
                 _ = try SMTSolver.run(source: bad, budget: &b)
             }
         }
+    }
+
+    @Test("F03: define-fun bodies are lexically scoped across both parameterized and 0-arg calls")
+    func f03DefineFunLexicalScoping() throws {
+        // capture-let-unsat: z3=sat
+        let captureLetUnsat = """
+            (set-logic QF_BV)
+            (declare-const x (_ BitVec 4))
+            (define-fun g ((p (_ BitVec 4))) (_ BitVec 4) x)
+            (assert (let ((x (bvadd x #x1))) (distinct (g #x0) x)))
+            (check-sat)
+            """
+        var b1 = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        #expect(try SMTSolver.run(source: captureLetUnsat, budget: &b1) == [.sat])
+        var b1c = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        #expect(try SMTSolver.checkCertified(source: captureLetUnsat, budget: &b1c).result == .sat)
+
+        // capture-param-unsat: z3=sat
+        let captureParamUnsat = """
+            (set-logic QF_BV)
+            (declare-const x (_ BitVec 4))
+            (define-fun g ((p (_ BitVec 4))) (_ BitVec 4) x)
+            (define-fun f ((x (_ BitVec 4))) Bool (distinct (g #x0) x))
+            (assert (f (bvadd x #x1)))
+            (check-sat)
+            """
+        var b2 = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        #expect(try SMTSolver.run(source: captureParamUnsat, budget: &b2) == [.sat])
+
+        // capture-let-sat: z3=unsat
+        let captureLetSat = """
+            (set-logic QF_BV)
+            (declare-const x (_ BitVec 4))
+            (define-fun g ((p (_ BitVec 4))) (_ BitVec 4) x)
+            (assert (let ((x (bvadd x #x1))) (= (g #x0) x)))
+            (check-sat)
+            """
+        var b3 = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        #expect(try SMTSolver.run(source: captureLetSat, budget: &b3) == [.unsat])
+
+        // 0-arg define-fun called inside shadowing let (Report #1 warning!)
+        let zeroArgCapture = """
+            (set-logic QF_BV)
+            (declare-const x (_ BitVec 4))
+            (define-fun g () (_ BitVec 4) x)
+            (assert (let ((x (bvadd x #x1))) (distinct g x)))
+            (check-sat)
+            """
+        var b4 = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        #expect(try SMTSolver.run(source: zeroArgCapture, budget: &b4) == [.sat])
+
+        // Parallel let bindings (let-parallel -> unsat, let-seq-unsat -> sat)
+        let letParallel = """
+            (set-logic QF_BV)
+            (declare-const x (_ BitVec 4))
+            (declare-const y (_ BitVec 4))
+            (assert (distinct x y))
+            (assert (let ((x y) (y x)) (= x y)))
+            (check-sat)
+            """
+        var b5 = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        #expect(try SMTSolver.run(source: letParallel, budget: &b5) == [.unsat])
+    }
+
+    @Test("H3, RT-1, RT-2, RT-8: sort checking, duplicate decls, subst with define-fun, and array sorts")
+    func h3AndRedTeamSortAndSubstSoundness() throws {
+        // Valid acyclic and cyclic define-fun equations that RT-2 broke via extractDefinitionalPlan
+        let substDefAcyclic = """
+            (set-logic QF_BV)
+            (declare-const z (_ BitVec 8))
+            (declare-const a (_ BitVec 8))
+            (define-fun f ((p (_ BitVec 8))) (_ BitVec 8) z)
+            (assert (= a (f #x00)))
+            (assert (= z #x05))
+            (assert (not (= a #x05)))
+            (check-sat)
+            """
+        var ba = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        #expect(try SMTSolver.run(source: substDefAcyclic, budget: &ba) == [.unsat])
+
+        let substDefCycle = """
+            (set-logic QF_BV)
+            (declare-const x (_ BitVec 8))
+            (define-fun f ((p (_ BitVec 8))) (_ BitVec 8) x)
+            (assert (= x (bvadd (f #x00) #x01)))
+            (check-sat)
+            """
+        var bc = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        #expect(try SMTSolver.run(source: substDefCycle, budget: &bc) == [.unsat])
+
+        // Valid push/pop redeclaration
+        let popDecl = """
+            (set-logic QF_BV)
+            (push 1)
+            (declare-const x (_ BitVec 4))
+            (assert (= x #x1))
+            (pop 1)
+            (declare-const x (_ BitVec 4))
+            (assert (= x #x2))
+            (check-sat)
+            """
+        var bp = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        #expect(try SMTSolver.run(source: popDecl, budget: &bp) == [.sat])
+
+        // All of these MUST be rejected (H3, RT-1, RT-2, RT-8)
+        let mustReject: [(String, String)] = [
+            (
+                "H3 def-sort-lie",
+                "(set-logic QF_BV) (define-fun f () (_ BitVec 4) true) (assert (= #x0 #x0)) (check-sat)"
+            ),
+            (
+                "H3 def-param-sort-lie",
+                "(set-logic QF_BV) (define-fun f ((a (_ BitVec 8))) (_ BitVec 8) a) (assert (= (f #x1) #x1)) (check-sat)"
+            ),
+            (
+                "H3 duplicate const",
+                "(set-logic QF_BV) (declare-const x (_ BitVec 4)) (declare-const x (_ BitVec 4)) (check-sat)"
+            ),
+            (
+                "H3 duplicate define-fun",
+                "(set-logic QF_BV) (define-fun f () Bool true) (define-fun f () Bool false) (assert f) (check-sat)"
+            ),
+            (
+                "H3 recursive define-fun",
+                "(set-logic QF_BV) (define-fun f ((a Bool)) Bool (not (f a))) (assert (f true)) (check-sat)"
+            ),
+            ("RT-1 eq width mismatch", "(set-logic QF_BV) (assert (= #x00 #b0)) (check-sat)"),
+            ("RT-1 distinct width mismatch", "(set-logic QF_BV) (assert (distinct #x00 #b0)) (check-sat)"),
+            (
+                "RT-1 bvmul width mismatch",
+                "(set-logic QF_BV) (declare-const a (_ BitVec 16)) (assert (not (= (bvmul a #x00) #x00))) (check-sat)"
+            ),
+            ("RT-1 undeclared reflexive eq", "(set-logic QF_BV) (assert (not (= ghost ghost))) (check-sat)"),
+            (
+                "RT-2 subst sort mismatch",
+                "(set-logic QF_BV) (declare-const a (_ BitVec 8)) (assert (= a true)) (check-sat)"
+            ),
+            (
+                "RT-2 subst array mismatch",
+                "(set-logic QF_ABV) (declare-const a (Array (_ BitVec 4) (_ BitVec 4))) (declare-const b (_ BitVec 8)) (assert (= a b)) (check-sat)"
+            ),
+            (
+                "RT-8 const array bad default sort",
+                "(set-logic QF_ABV) (declare-const a (Array (_ BitVec 4) (_ BitVec 8))) (assert (= a ((as const (Array (_ BitVec 4) (_ BitVec 8))) true))) (check-sat)"
+            ),
+            (
+                "RT-8 select bad index sort",
+                "(set-logic QF_ABV) (declare-const a (Array (_ BitVec 4) (_ BitVec 8))) (assert (= (select a #x00) #x00)) (check-sat)"
+            ),
+            ("Report #4 nary bvadd width mix", "(set-logic QF_BV) (assert (= (bvadd #x01 #x02 #b1) #x00)) (check-sat)"),
+            ("RT-1 dead branch and ill-typed", "(set-logic QF_BV) (assert (and false #x01)) (check-sat)"),
+            ("RT-1 dead branch or ill-typed", "(set-logic QF_BV) (assert (or true #x01)) (check-sat)")
+        ]
+        for (label, script) in mustReject {
+            var b = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+            #expect(throws: SATError.self, "Expected rejection for \(label)") {
+                _ = try SMTSolver.run(source: script, budget: &b)
+            }
+        }
+
+        // Report #4: user function named `const_array` must NOT collide with `(as const ...)`
+        let userConstArray = """
+            (set-logic QF_UF)
+            (declare-fun const_array (Bool) Bool)
+            (assert (const_array true))
+            (check-sat)
+            """
+        var bca = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        #expect(try SMTSolver.run(source: userConstArray, budget: &bca) == [.sat])
+
+        // RT-3: deep balanced bvadd tree must stay linear and obey Budget
+        func buildTree(_ depth: Int, _ idx: inout Int) -> String {
+            if depth == 0 {
+                let s = "v\(idx)"
+                idx += 1
+                return s
+            }
+            return "(bvadd \(buildTree(depth - 1, &idx)) \(buildTree(depth - 1, &idx)))"
+        }
+        var leafIdx = 0
+        let treeExpr = buildTree(10, &leafIdx)
+        var treeScript = "(set-logic QF_BV)\n"
+        for i in 0 ..< leafIdx { treeScript += "(declare-const v\(i) (_ BitVec 4))\n" }
+        treeScript += "(assert (= \(treeExpr) #x0))\n(check-sat)\n"
+        var bTight = Budget(maxSteps: 2000, maxNodes: 100_000)
+        #expect(throws: SATError.self) { _ = try SMTSolver.run(source: treeScript, budget: &bTight) }
+        var bOk = Budget(maxSteps: 2_000_000, maxNodes: 200_000)
+        #expect(try SMTSolver.run(source: treeScript, budget: &bOk) == [.sat])
     }
 }

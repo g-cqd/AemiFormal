@@ -1,3 +1,5 @@
+internal import FormalSupport
+
 extension SMTSolver {
     /// Result of extracting acyclic top-level SSA definitional equalities `(assert (= sym rhs))`
     /// so `checkStateModel` can bind `env[sym] = evalTerm(rhs)` directly without allocating
@@ -14,13 +16,15 @@ extension SMTSolver {
     static func extractDefinitionalPlan(
         terms: [SMTTerm],
         assertions: [Int],
-        declared: [String: SMTSort]
-    ) -> DefinitionalPlan {
+        declared: [String: SMTSort],
+        budget: inout Budget
+    ) throws(SATError) -> DefinitionalPlan {
         // Flatten top-level `(and ...)` so `(not (=> A P))` -> `(and A (not P))` conjuncts are visible.
         var flat: [Int] = []
         flat.reserveCapacity(assertions.count)
         var stack = Array(assertions.reversed())
         while let id = stack.popLast() {
+            do { try budget.consumeSteps(operation: "SMTSolver.substFlatten") } catch { throw .limit(error) }
             if id >= 0, id < terms.count, case .apply("and", _, let args) = terms[id] {
                 for a in args.reversed() { stack.append(a) }
             } else {
@@ -33,6 +37,7 @@ extension SMTSolver {
         var candidateBySym: [String: (flatIdx: Int, rhs: Int)] = [:]
         var defCount: [String: Int] = [:]
         for (idx, aid) in flat.enumerated() {
+            do { try budget.consumeSteps(operation: "SMTSolver.substScan") } catch { throw .limit(error) }
             guard let (sym, rhs) = extractTopLevelDef(aid, terms: terms, declared: declared) else { continue }
             defCount[sym, default: 0] += 1
             if defCount[sym] == 1 {
@@ -46,9 +51,10 @@ extension SMTSolver {
         }
 
         // Collect free variables of each candidate RHS (strictly iterative, ADR-0003).
-        let (ordered, eliminatedIndices, definedNames) = topoOrderDefinitions(
+        let (ordered, eliminatedIndices, definedNames) = try topoOrderDefinitions(
             candidates: candidateBySym,
-            terms: terms
+            terms: terms,
+            budget: &budget
         )
         var remaining: [Int] = []
         remaining.reserveCapacity(flat.count - eliminatedIndices.count)
@@ -64,12 +70,15 @@ extension SMTSolver {
 
     private static func topoOrderDefinitions(
         candidates: [String: (flatIdx: Int, rhs: Int)],
-        terms: [SMTTerm]
-    ) -> (ordered: [(name: String, rhs: Int)], eliminatedIndices: Set<Int>, definedNames: Set<String>) {
+        terms: [SMTTerm],
+        budget: inout Budget
+    ) throws(SATError) -> (
+        ordered: [(name: String, rhs: Int)], eliminatedIndices: Set<Int>, definedNames: Set<String>
+    ) {
         var inDegree: [String: Int] = [:]
         var revEdges: [String: [String]] = [:]
         for (sym, entry) in candidates {
-            let fv = collectSymbols(in: entry.rhs, terms: terms)
+            let fv = try collectSymbols(in: entry.rhs, terms: terms, budget: &budget)
             if fv.contains(sym) { continue }
             let defDeps = fv.filter { candidates[$0] != nil }.sorted()
             inDegree[sym] = defDeps.count
@@ -83,6 +92,7 @@ extension SMTSolver {
         var eliminatedIndices: Set<Int> = []
         var definedNames: Set<String> = []
         while qHead < queue.count {
+            do { try budget.consumeSteps(operation: "SMTSolver.substTopo") } catch { throw .limit(error) }
             let sym = queue[qHead]
             qHead += 1
             guard let entry = candidates[sym] else { continue }
@@ -124,22 +134,29 @@ extension SMTSolver {
         declared: [String: SMTSort]
     ) -> String? {
         guard id >= 0, id < terms.count, case .symbol(let name) = terms[id],
-            declared[name] != nil
+            let sort = declared[name], sort.asScalar != nil
         else { return nil }
         return name
     }
 
-    private static func collectSymbols(in rootID: Int, terms: [SMTTerm]) -> Set<String> {
+    private static func collectSymbols(
+        in rootID: Int,
+        terms: [SMTTerm],
+        budget: inout Budget
+    ) throws(SATError) -> Set<String> {
         var found: Set<String> = []
         var visited: Set<Int> = []
         var stack: [Int] = [rootID]
         while let id = stack.popLast() {
+            do { try budget.consumeSteps(operation: "SMTSolver.substCollect") } catch { throw .limit(error) }
             guard id >= 0, id < terms.count, visited.insert(id).inserted else { continue }
             switch terms[id] {
                 case .symbol(let name):
                     found.insert(name)
                 case .apply(_, _, let args):
                     stack.append(contentsOf: args)
+                case .constArray(_, _, let valID):
+                    stack.append(valID)
                 case .letExpr(let bindings, let body):
                     stack.append(body)
                     for (_, rhs) in bindings { stack.append(rhs) }

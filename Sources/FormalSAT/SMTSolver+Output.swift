@@ -1,3 +1,5 @@
+internal import FormalSupport
+
 extension SMTSolver {
     enum BitValue {
         case bool(SATLiteral)
@@ -9,6 +11,16 @@ extension SMTSolver {
                 case .bool(let l): return .bool(l)
                 case .bv(let b): return .bv(b)
                 case .array: return nil
+            }
+        }
+
+        func matches(_ sort: SMTSort) -> Bool {
+            switch (self, sort) {
+                case (.bool, .bool): return true
+                case (.bv(let bits), .bitVec(let w)): return bits.count == w
+                case (.array(let arr), .array(let idx, let elem)):
+                    return arr.indexSort == idx && arr.elementSort == elem
+                default: return false
             }
         }
     }
@@ -98,5 +110,31 @@ extension SMTSolver {
         }
         lines.append(")")
         return lines.joined(separator: "\n")
+    }
+
+    static func registerDefineFun(
+        name: String,
+        def: FuncDef,
+        terms: [SMTTerm],
+        state: inout ActiveState,
+        budget: inout Budget
+    ) throws(SATError) {
+        try ensureFreshDeclaration(name, in: state)
+        var paramLocals: [String: SMTSort] = [:]
+        for p in def.params {
+            guard paramLocals[p.name] == nil else {
+                throw .parseError("duplicate define-fun parameter `\(p.name)`")
+            }
+            paramLocals[p.name] = p.sort
+        }
+        let bodySort = try inferSort(
+            term: def.body,
+            terms: terms,
+            state: state,
+            initialLocals: paramLocals,
+            budget: &budget
+        )
+        guard bodySort == def.result else { throw .typeError("define-fun `\(name)` body sort mismatch") }
+        state.ufDefs[name] = def
     }
 }

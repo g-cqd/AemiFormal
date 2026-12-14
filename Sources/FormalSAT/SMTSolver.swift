@@ -103,15 +103,20 @@ public enum SMTSolver {
                         throw .unsupportedOperator("logic `\(logic)` (supported: QF_BV, QF_ABV, QF_UF, QF_AUFBV)")
                     }
                 case .declareConst(let name, let sort):
+                    try ensureFreshDeclaration(name, in: state)
                     state.declared[name] = sort
                     scopes[scopes.count - 1].constNames.append(name)
                 case .declareFun(let name, let params, let result):
+                    try ensureFreshDeclaration(name, in: state)
                     state.ufDecls[name] = FuncDecl(params: params, result: result)
                     scopes[scopes.count - 1].funNames.append(name)
                 case .defineFun(let name, let params, let result, let body):
-                    state.ufDefs[name] = FuncDef(params: params, result: result, body: body)
+                    let def = FuncDef(params: params, result: result, body: body)
+                    try registerDefineFun(name: name, def: def, terms: script.terms, state: &state, budget: &budget)
                     scopes[scopes.count - 1].defNames.append(name)
                 case .assert(let termID):
+                    let termSort = try inferSort(term: termID, terms: script.terms, state: state, budget: &budget)
+                    guard termSort == .bool else { throw .typeError("asserted term does not have Bool sort") }
                     scopes[scopes.count - 1].assertions.append(termID)
                 case .push(let count):
                     for _ in 0 ..< count { scopes.append(ScopeFrame()) }
@@ -188,12 +193,13 @@ public enum SMTSolver {
             budget: budget
         )
         let defPlan =
-            recordProof
+            (recordProof || !active.ufDefs.isEmpty)
             ? DefinitionalPlan(orderedDefs: [], definedNames: [], remainingAssertions: effectiveAssertions)
-            : extractDefinitionalPlan(
+            : try extractDefinitionalPlan(
                 terms: effectiveTerms,
                 assertions: effectiveAssertions,
-                declared: active.declared
+                declared: active.declared,
+                budget: &evalCtx.budget
             )
         for (name, sort) in sortedDecls where !defPlan.definedNames.contains(name) {
             switch sort {
@@ -207,7 +213,11 @@ public enum SMTSolver {
         }
         // Bind acyclic definitional SSA equalities directly in `evalCtx.env` (zero fresh SAT vars & zero equality clauses!).
         for (name, rhs) in defPlan.orderedDefs {
-            evalCtx.env[name] = try evalTerm(rhs, context: &evalCtx)
+            let val = try evalTerm(rhs, context: &evalCtx)
+            if let expectedSort = active.declared[name], !val.matches(expectedSort) {
+                throw .typeError("definitional equality sort mismatch for `\(name)`")
+            }
+            evalCtx.env[name] = val
         }
         for termID in defPlan.remainingAssertions {
             let val = try evalTerm(termID, context: &evalCtx)

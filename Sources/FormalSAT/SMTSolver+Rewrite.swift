@@ -17,6 +17,7 @@ extension SMTSolver {
     private enum RewriteFrame {
         case visit(Int)
         case finishApply(origID: Int, op: String, indices: [Int], args: [Int])
+        case finishConstArray(origID: Int, index: SMTSort.ScalarSort, element: SMTSort.ScalarSort, value: Int)
         case finishLet(origID: Int, bindings: [(String, Int)], body: Int)
     }
 
@@ -84,6 +85,9 @@ extension SMTSolver {
                             for a in args.reversed() where memo[a] < 0 {
                                 stack.append(.visit(a))
                             }
+                        case .constArray(let idx, let elem, let val):
+                            stack.append(.finishConstArray(origID: id, index: idx, element: elem, value: val))
+                            if memo[val] < 0 { stack.append(.visit(val)) }
                         case .letExpr(let bindings, let body):
                             stack.append(.finishLet(origID: id, bindings: bindings, body: body))
                             if memo[body] < 0 { stack.append(.visit(body)) }
@@ -91,11 +95,19 @@ extension SMTSolver {
                                 stack.append(.visit(rhs))
                             }
                     }
+                case .finishConstArray(let origID, let idx, let elem, let origVal):
+                    memo[origID] = arena.intern(.constArray(index: idx, element: elem, value: memo[origVal]))
                 case .finishApply(let origID, let op, let indices, let origArgs):
                     var newArgs: [Int] = []
                     newArgs.reserveCapacity(origArgs.count)
                     for a in origArgs { newArgs.append(memo[a]) }
-                    memo[origID] = simplifyApply(op: op, indices: indices, args: newArgs, arena: &arena)
+                    memo[origID] = try simplifyApply(
+                        op: op,
+                        indices: indices,
+                        args: newArgs,
+                        arena: &arena,
+                        budget: &budget
+                    )
                 case .finishLet(let origID, let origBindings, let origBody):
                     var newBindings: [(String, Int)] = []
                     newBindings.reserveCapacity(origBindings.count)
@@ -111,22 +123,29 @@ extension SMTSolver {
         op: String,
         indices: [Int],
         args: [Int],
-        arena: inout RewriteArena
-    ) -> Int {
+        arena: inout RewriteArena,
+        budget: inout Budget
+    ) throws(SATError) -> Int {
         switch op {
             case "not":
-                if args.count == 1 { return simplifyNot(args[0], arena: &arena) }
+                if args.count == 1 { return try simplifyNot(args[0], arena: &arena, budget: &budget) }
             case "and":
-                if args.count >= 2 { return simplifyBoolAC(isAnd: true, args: args, arena: &arena) }
+                if args.count >= 2 {
+                    return try simplifyBoolAC(isAnd: true, args: args, arena: &arena, budget: &budget)
+                }
             case "or":
-                if args.count >= 2 { return simplifyBoolAC(isAnd: false, args: args, arena: &arena) }
+                if args.count >= 2 {
+                    return try simplifyBoolAC(isAnd: false, args: args, arena: &arena, budget: &budget)
+                }
             case "=>":
                 if args.count == 2 {
                     if args[0] == args[1] { return arena.intern(.boolLit(true)) }
                     if case .boolLit(false) = arena.terms[args[0]] { return arena.intern(.boolLit(true)) }
                     if case .boolLit(true) = arena.terms[args[0]] { return args[1] }
                     if case .boolLit(true) = arena.terms[args[1]] { return arena.intern(.boolLit(true)) }
-                    if case .boolLit(false) = arena.terms[args[1]] { return simplifyNot(args[0], arena: &arena) }
+                    if case .boolLit(false) = arena.terms[args[1]] {
+                        return try simplifyNot(args[0], arena: &arena, budget: &budget)
+                    }
                 }
             case "xor":
                 if args.count == 2 {
@@ -143,7 +162,7 @@ extension SMTSolver {
                         return args[0]
                     }
                     if case .boolLit(false) = arena.terms[args[1]], case .boolLit(true) = arena.terms[args[2]] {
-                        return simplifyNot(args[0], arena: &arena)
+                        return try simplifyNot(args[0], arena: &arena, budget: &budget)
                     }
                 }
             case "=":
@@ -165,81 +184,16 @@ extension SMTSolver {
                 }
             case "select":
                 if args.count == 2 {
-                    return simplifySelect(arrayID: args[0], indexID: args[1], arena: &arena)
+                    return try simplifySelect(arrayID: args[0], indexID: args[1], arena: &arena, budget: &budget)
                 }
             case "bvadd", "bvmul", "bvsub", "bvneg", "bvnot", "bvand", "bvor", "bvxor",
                 "bvult", "bvule", "bvugt", "bvuge", "bvslt", "bvsle", "bvsgt", "bvsge":
-                if let rewritten = simplifyBVApply(op: op, args: args, arena: &arena) {
+                if let rewritten = try simplifyBVApply(op: op, args: args, arena: &arena, budget: &budget) {
                     return rewritten
                 }
             default:
                 break
         }
         return arena.intern(.apply(op: op, indices: indices, args: args))
-    }
-
-    /// Iterative negation simplifier (ADR-0003: zero recursion), flattening `(not (=> A B))` into `(and A (not B))`.
-    private static func simplifyNot(_ id: Int, arena: inout RewriteArena) -> Int {
-        var antecedents: [Int] = []
-        var cur = id
-        while case .apply("=>", _, let inner) = arena.terms[cur], inner.count == 2 {
-            antecedents.append(inner[0])
-            cur = inner[1]
-        }
-        let negated: Int =
-            switch arena.terms[cur] {
-                case .boolLit(let b): arena.intern(.boolLit(!b))
-                case .apply("not", _, let inner) where inner.count == 1: inner[0]
-                default: arena.intern(.apply(op: "not", indices: [], args: [cur]))
-            }
-        guard !antecedents.isEmpty else { return negated }
-        antecedents.append(negated)
-        return simplifyBoolAC(isAnd: true, args: antecedents, arena: &arena)
-    }
-
-    /// Iterative McCarthy array read-over-write simplification (ADR-0003: zero recursion).
-    private static func simplifySelect(arrayID: Int, indexID: Int, arena: inout RewriteArena) -> Int {
-        var curArray = arrayID
-        while case .apply("store", _, let sArgs) = arena.terms[curArray], sArgs.count == 3 {
-            if sArgs[1] == indexID { return sArgs[2] }
-            if let eq = arena.terms[sArgs[1]].equalLiteral(arena.terms[indexID]), !eq {
-                curArray = sArgs[0]
-                continue
-            }
-            break
-        }
-        return arena.intern(.apply(op: "select", indices: [], args: [curArray, indexID]))
-    }
-
-    private static func simplifyBoolAC(isAnd: Bool, args: [Int], arena: inout RewriteArena) -> Int {
-        let op = isAnd ? "and" : "or"
-        let identity = isAnd
-        let absorbing = !isAnd
-        var flat: [Int] = []
-        var stack: [Int] = Array(args.reversed())
-        while let cur = stack.popLast() {
-            if case .boolLit(let b) = arena.terms[cur] {
-                if b == absorbing { return arena.intern(.boolLit(absorbing)) }
-                continue
-            }
-            if case .apply(op, _, let sub) = arena.terms[cur] {
-                for s in sub.reversed() { stack.append(s) }
-            } else {
-                flat.append(cur)
-            }
-        }
-        if flat.isEmpty { return arena.intern(.boolLit(identity)) }
-        flat.sort()
-        var unique: [Int] = []
-        unique.reserveCapacity(flat.count)
-        for id in flat where unique.last != id { unique.append(id) }
-        if unique.count == 1 { return unique[0] }
-        let idSet = Set(unique)
-        for id in unique {
-            if case .apply("not", _, let inner) = arena.terms[id], inner.count == 1, idSet.contains(inner[0]) {
-                return arena.intern(.boolLit(absorbing))
-            }
-        }
-        return arena.intern(.apply(op: op, indices: [], args: unique))
     }
 }

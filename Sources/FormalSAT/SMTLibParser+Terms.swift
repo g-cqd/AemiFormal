@@ -123,6 +123,7 @@ extension SMTLibParser {
         private enum TermFrame {
             case visit(SExpr)
             case buildApply(op: String, indices: [Int], argCount: Int)
+            case buildConstArray(index: SMTSort.ScalarSort, element: SMTSort.ScalarSort)
             case buildLet(names: [String])
         }
 
@@ -141,6 +142,9 @@ extension SMTLibParser {
                         let args = Array(results[(results.count - argCount)...])
                         results.removeLast(argCount)
                         results.append(try intern(.apply(op: op, indices: indices, args: args)))
+                    case .buildConstArray(let idxSort, let elemSort):
+                        guard let valID = results.popLast() else { throw .parseError("term stack underflow") }
+                        results.append(try intern(.constArray(index: idxSort, element: elemSort, value: valID)))
                     case .buildLet(let names):
                         let needed = names.count + 1
                         guard needed <= results.count else { throw .parseError("let stack underflow") }
@@ -174,6 +178,14 @@ extension SMTLibParser {
                     }
                     if case .atom("let") = head {
                         try pushLet(items, stack: &stack)
+                        return
+                    }
+                    if let (idxSort, elemSort) = try parseAsConstHead(head) {
+                        guard items.count == 2 else {
+                            throw .parseError("`as const` requires 1 default value argument")
+                        }
+                        stack.append(.buildConstArray(index: idxSort, element: elemSort))
+                        stack.append(.visit(items[1]))
                         return
                     }
                     let (op, indices) = try parseOperatorHead(head)

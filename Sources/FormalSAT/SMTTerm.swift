@@ -7,6 +7,8 @@ public enum SMTTerm: Hashable, Sendable {
     /// Operator application (`op` plus optional integer indices for `(_ op i0 i1)`).
     case apply(op: String, indices: [Int], args: [Int])
     case letExpr(bindings: [(String, Int)], body: Int)
+    /// Constant array `((as const (Array Index Element)) value)`.
+    case constArray(index: SMTSort.ScalarSort, element: SMTSort.ScalarSort, value: Int)
 
     public static func == (lhs: SMTTerm, rhs: SMTTerm) -> Bool {
         switch (lhs, rhs) {
@@ -19,6 +21,8 @@ public enum SMTTerm: Hashable, Sendable {
                 guard body1 == body2, b1.count == b2.count else { return false }
                 for (p1, p2) in zip(b1, b2) where p1.0 != p2.0 || p1.1 != p2.1 { return false }
                 return true
+            case (.constArray(let i1, let e1, let v1), .constArray(let i2, let e2, let v2)):
+                return i1 == i2 && e1 == e2 && v1 == v2
             default: return false
         }
     }
@@ -46,12 +50,18 @@ public enum SMTTerm: Hashable, Sendable {
                     hasher.combine(id)
                 }
                 hasher.combine(body)
+            case .constArray(let idx, let elem, let val):
+                hasher.combine(5)
+                hasher.combine(idx)
+                hasher.combine(elem)
+                hasher.combine(val)
         }
     }
 
     func equalLiteral(_ other: SMTTerm) -> Bool? {
         switch (self, other) {
-            case (.boolLit, .boolLit), (.bvLit, .bvLit): self == other
+            case (.boolLit, .boolLit): self == other
+            case (.bvLit(let a), .bvLit(let b)): a.count == b.count ? a == b : nil
             default: nil
         }
     }

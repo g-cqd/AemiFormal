@@ -1,6 +1,13 @@
+internal import FormalSupport
+
 extension SMTSolver {
     // swiftlint:disable:next cyclomatic_complexity
-    static func simplifyBVApply(op: String, args: [Int], arena: inout RewriteArena) -> Int? {
+    static func simplifyBVApply(
+        op: String,
+        args: [Int],
+        arena: inout RewriteArena,
+        budget: inout Budget
+    ) throws(SATError) -> Int? {
         switch op {
             case "bvnot":
                 guard args.count == 1 else { return nil }
@@ -35,11 +42,11 @@ extension SMTSolver {
                 }
                 return nil
             case "bvadd":
-                return simplifyBVAdd(args: args, arena: &arena)
+                return try simplifyBVAdd(args: args, arena: &arena, budget: &budget)
             case "bvmul":
-                return simplifyBVMul(args: args, arena: &arena)
+                return try simplifyBVMul(args: args, arena: &arena, budget: &budget)
             case "bvand", "bvor", "bvxor":
-                return simplifyBVBitwiseAC(op: op, args: args, arena: &arena)
+                return try simplifyBVBitwiseAC(op: op, args: args, arena: &arena, budget: &budget)
             case "bvult", "bvule", "bvugt", "bvuge", "bvslt", "bvsle", "bvsgt", "bvsge":
                 return simplifyBVCompare(op: op, args: args, arena: &arena)
             default:
@@ -47,7 +54,11 @@ extension SMTSolver {
         }
     }
 
-    private static func simplifyBVAdd(args: [Int], arena: inout RewriteArena) -> Int? {
+    private static func simplifyBVAdd(
+        args: [Int],
+        arena: inout RewriteArena,
+        budget: inout Budget
+    ) throws(SATError) -> Int? {
         guard args.count >= 2 else { return nil }
         var flat: [Int] = []
         var stack: [Int] = Array(args.reversed())
@@ -55,9 +66,13 @@ extension SMTSolver {
         var width: Int?
         var hasConst = false
         while let cur = stack.popLast() {
-            if case .apply("bvadd", _, let sub) = arena.terms[cur], sub.count >= 2 {
+            do { try budget.consumeSteps(operation: "SMTSolver.simplifyBVAdd") } catch { throw .limit(error) }
+            if case .apply("bvadd", _, let sub) = arena.terms[cur], sub.count >= 2,
+                flat.count + stack.count + sub.count <= maxACFlatTerms
+            {
                 for s in sub.reversed() { stack.append(s) }
             } else if case .bvLit(let bits) = arena.terms[cur], bits.count <= 64 {
+                if let prevW = width, prevW != bits.count { return nil }
                 width = bits.count
                 constSum &+= bvToUInt64(bits)
                 hasConst = true
@@ -76,7 +91,11 @@ extension SMTSolver {
         return rebuildLeftAssoc(op: "bvadd", items: flat, arena: &arena)
     }
 
-    private static func simplifyBVMul(args: [Int], arena: inout RewriteArena) -> Int? {
+    private static func simplifyBVMul(
+        args: [Int],
+        arena: inout RewriteArena,
+        budget: inout Budget
+    ) throws(SATError) -> Int? {
         guard args.count >= 2 else { return nil }
         var flat: [Int] = []
         var stack: [Int] = Array(args.reversed())
@@ -84,9 +103,13 @@ extension SMTSolver {
         var width: Int?
         var hasConst = false
         while let cur = stack.popLast() {
-            if case .apply("bvmul", _, let sub) = arena.terms[cur], sub.count >= 2 {
+            do { try budget.consumeSteps(operation: "SMTSolver.simplifyBVMul") } catch { throw .limit(error) }
+            if case .apply("bvmul", _, let sub) = arena.terms[cur], sub.count >= 2,
+                flat.count + stack.count + sub.count <= maxACFlatTerms
+            {
                 for s in sub.reversed() { stack.append(s) }
             } else if case .bvLit(let bits) = arena.terms[cur], bits.count <= 64 {
+                if let prevW = width, prevW != bits.count { return nil }
                 width = bits.count
                 constProd &*= bvToUInt64(bits)
                 hasConst = true
@@ -111,26 +134,29 @@ extension SMTSolver {
     }
 
     // swiftlint:disable:next cyclomatic_complexity
-    private static func simplifyBVBitwiseAC(op: String, args: [Int], arena: inout RewriteArena) -> Int? {
+    private static func simplifyBVBitwiseAC(
+        op: String,
+        args: [Int],
+        arena: inout RewriteArena,
+        budget: inout Budget
+    ) throws(SATError) -> Int? {
         guard args.count >= 2 else { return nil }
         var flat: [Int] = []
         var stack: [Int] = Array(args.reversed())
         var width: Int?
         var constAcc: UInt64?
         while let cur = stack.popLast() {
-            if case .apply(op, _, let sub) = arena.terms[cur], sub.count >= 2 {
+            do { try budget.consumeSteps(operation: "SMTSolver.simplifyBVBitwise") } catch { throw .limit(error) }
+            if case .apply(op, _, let sub) = arena.terms[cur], sub.count >= 2,
+                flat.count + stack.count + sub.count <= maxACFlatTerms
+            {
                 for s in sub.reversed() { stack.append(s) }
             } else if case .bvLit(let bits) = arena.terms[cur], bits.count <= 64 {
+                if let prevW = width, prevW != bits.count { return nil }
                 width = bits.count
                 let v = bvToUInt64(bits)
                 if let prev = constAcc {
-                    if op == "bvand" {
-                        constAcc = prev & v
-                    } else if op == "bvor" {
-                        constAcc = prev | v
-                    } else {
-                        constAcc = prev ^ v
-                    }
+                    constAcc = op == "bvand" ? (prev & v) : (op == "bvor" ? (prev | v) : (prev ^ v))
                 } else {
                     constAcc = v
                 }
@@ -176,8 +202,7 @@ extension SMTSolver {
     private static func simplifyBVCompare(op: String, args: [Int], arena: inout RewriteArena) -> Int? {
         guard args.count == 2 else { return nil }
         if args[0] == args[1] {
-            let reflexive = (op == "bvule" || op == "bvuge" || op == "bvsle" || op == "bvsge")
-            return arena.intern(.boolLit(reflexive))
+            return arena.intern(.boolLit(op == "bvule" || op == "bvuge" || op == "bvsle" || op == "bvsge"))
         }
         guard case .bvLit(let a) = arena.terms[args[0]], case .bvLit(let b) = arena.terms[args[1]],
             a.count == b.count, a.count <= 64
@@ -186,57 +211,29 @@ extension SMTSolver {
         let ub = bvToUInt64(b)
         let sa = signExtend64(ua, width: a.count)
         let sb = signExtend64(ub, width: b.count)
-        let res: Bool
-        switch op {
-            case "bvult": res = ua < ub
-            case "bvule": res = ua <= ub
-            case "bvugt": res = ua > ub
-            case "bvuge": res = ua >= ub
-            case "bvslt": res = sa < sb
-            case "bvsle": res = sa <= sb
-            case "bvsgt": res = sa > sb
-            case "bvsge": res = sa >= sb
-            default: return nil
-        }
+        let res: Bool =
+            switch op {
+                case "bvult": ua < ub
+                case "bvule": ua <= ub
+                case "bvugt": ua > ub
+                case "bvuge": ua >= ub
+                case "bvslt": sa < sb
+                case "bvsle": sa <= sb
+                case "bvsgt": sa > sb
+                case "bvsge": sa >= sb
+                default: false
+            }
         return arena.intern(.boolLit(res))
     }
 
     private static func rebuildLeftAssoc(op: String, items: [Int], arena: inout RewriteArena) -> Int? {
         guard var acc = items.first else { return nil }
-        for i in 1 ..< items.count {
-            acc = arena.intern(.apply(op: op, indices: [], args: [acc, items[i]]))
-        }
+        for i in 1 ..< items.count { acc = arena.intern(.apply(op: op, indices: [], args: [acc, items[i]])) }
         return acc
     }
 
     private static func knownBVWidth(_ id: Int, arena: RewriteArena) -> Int? {
         if case .bvLit(let bits) = arena.terms[id] { return bits.count }
         return nil
-    }
-
-    @inline(__always)
-    private static func maskForWidth(_ width: Int) -> UInt64 {
-        width >= 64 ? UInt64.max : ((UInt64(1) << width) &- 1)
-    }
-
-    @inline(__always)
-    private static func bvToUInt64(_ bits: [Bool]) -> UInt64 {
-        var v: UInt64 = 0
-        for i in 0 ..< min(64, bits.count) where bits[i] { v |= (UInt64(1) << i) }
-        return v
-    }
-
-    @inline(__always)
-    private static func uint64ToBV(_ v: UInt64, width: Int) -> [Bool] {
-        var out = [Bool](repeating: false, count: width)
-        for i in 0 ..< min(64, width) where (v & (UInt64(1) << i)) != 0 { out[i] = true }
-        return out
-    }
-
-    @inline(__always)
-    private static func signExtend64(_ v: UInt64, width: Int) -> Int64 {
-        guard width > 0, width < 64 else { return Int64(bitPattern: v) }
-        let shift = 64 - width
-        return Int64(bitPattern: v << shift) >> shift
     }
 }
