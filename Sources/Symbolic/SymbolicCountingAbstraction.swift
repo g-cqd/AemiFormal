@@ -42,7 +42,7 @@ public enum SymbolicCountingAbstraction {
 
         let nonNeg = counterVars.map { "\($0) >= 0" }.joined(separator: " /\\ ")
         let sumExpr = counterVars.joined(separator: " + ")
-        let fullInv = "N >= 1 /\\ \(nonNeg) /\\ (\(sumExpr) = N) /\\ (\(proto.invariantExpr))"
+        let fullInv = "N >= 1 /\\ N <= \(maxN) /\\ \(nonNeg) /\\ (\(sumExpr) = N) /\\ (\(proto.invariantExpr))"
 
         return """
             ---- MODULE \(proto.name) ----

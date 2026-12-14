@@ -33,6 +33,7 @@ public enum SymbolicEncoder {
     struct EncodedValue {
         let termID: Int
         let sort: SymbolicSort
+        let overflow: Int?
     }
 
     enum Frame {
@@ -55,11 +56,27 @@ public enum SymbolicEncoder {
         var stack: [EncodedValue] = []
     }
 
+    public struct EncodeResult: Sendable {
+        public let formula: Int
+        /// Overflow/range-violation guards (`true` iff an evaluated arithmetic operation exceeds
+        /// the signed `bitWidth` mathematical range). Any satisfiable overflow guard refutes
+        /// mathematical-integer validity (F15).
+        public let overflowChecks: [Int]
+    }
+
     public static func encode(
         _ request: Request,
         builder: inout SymbolicTermBuilder,
         budget: inout Budget
     ) throws(SymbolicError) -> Int {
+        try encodeChecked(request, builder: &builder, budget: &budget).formula
+    }
+
+    public static func encodeChecked(
+        _ request: Request,
+        builder: inout SymbolicTermBuilder,
+        budget: inout Budget
+    ) throws(SymbolicError) -> EncodeResult {
         var ctx = EncodeContext(
             request: request,
             varSet: Set(request.module.variables),
@@ -74,7 +91,19 @@ public enum SymbolicEncoder {
         guard let top = ctx.stack.last, top.sort == .bool else {
             throw .typeMismatch("encoded TLA+ formula does not have Bool sort")
         }
-        return top.termID
+        return EncodeResult(formula: top.termID, overflowChecks: top.overflow.map { [$0] } ?? [])
+    }
+
+    static func combineOverflow(_ a: Int?, _ b: Int?, builder: inout SymbolicTermBuilder) -> Int? {
+        switch (a, b) {
+            case (nil, nil): nil
+            case (let x?, nil), (nil, let x?): x
+            case (let x?, let y?): builder.or([x, y])
+        }
+    }
+
+    static func guardOverflow(_ cond: Int, _ ov: Int?, builder: inout SymbolicTermBuilder) -> Int? {
+        ov.map { builder.and([cond, $0]) }
     }
 
     private static func processFrame(
@@ -122,9 +151,17 @@ public enum SymbolicEncoder {
                 try finishMemRange(ctx: &ctx, builder: &builder)
             case .finishQuant(let isForall, let count):
                 let start = ctx.stack.count - count
-                let terms = ctx.stack[start...].map(\.termID)
+                let items = Array(ctx.stack[start...])
                 ctx.stack.removeLast(count)
-                ctx.stack.append(EncodedValue(termID: isForall ? builder.and(terms) : builder.or(terms), sort: .bool))
+                let ovs = items.compactMap(\.overflow)
+                let ov = ovs.isEmpty ? nil : builder.or(ovs)
+                ctx.stack.append(
+                    EncodedValue(
+                        termID: isForall ? builder.and(items.map(\.termID)) : builder.or(items.map(\.termID)),
+                        sort: .bool,
+                        overflow: ov
+                    )
+                )
         }
     }
 
@@ -137,8 +174,19 @@ public enum SymbolicEncoder {
         let condVal = ctx.stack.removeLast()
         guard condVal.sort == .bool else { throw .typeMismatch("IF condition must be Bool") }
         guard thenVal.sort == elseVal.sort else { throw .typeMismatch("IF branches must share a sort") }
+        let thenOv = guardOverflow(condVal.termID, thenVal.overflow, builder: &builder)
+        let elseOv = guardOverflow(builder.not(condVal.termID), elseVal.overflow, builder: &builder)
+        let ov = combineOverflow(
+            condVal.overflow,
+            combineOverflow(thenOv, elseOv, builder: &builder),
+            builder: &builder
+        )
         ctx.stack.append(
-            EncodedValue(termID: builder.ite(condVal.termID, thenVal.termID, elseVal.termID), sort: thenVal.sort)
+            EncodedValue(
+                termID: builder.ite(condVal.termID, thenVal.termID, elseVal.termID),
+                sort: thenVal.sort,
+                overflow: ov
+            )
         )
     }
 
@@ -153,11 +201,13 @@ public enum SymbolicEncoder {
         let target = ctx.stack.removeLast()
         var disj: [Int] = []
         disj.reserveCapacity(elems.count)
+        var ov = target.overflow
         for e in elems {
             guard e.sort == target.sort else { throw .typeMismatch("set membership element sort mismatch") }
             disj.append(builder.eq(target.termID, e.termID))
+            ov = combineOverflow(ov, e.overflow, builder: &builder)
         }
-        ctx.stack.append(EncodedValue(termID: builder.or(disj), sort: .bool))
+        ctx.stack.append(EncodedValue(termID: builder.or(disj), sort: .bool, overflow: ov))
     }
 
     private static func finishMemRange(
@@ -172,6 +222,11 @@ public enum SymbolicEncoder {
         }
         let ge = builder.apply("bvsge", [target.termID, lo.termID])
         let le = builder.apply("bvsle", [target.termID, hi.termID])
-        ctx.stack.append(EncodedValue(termID: builder.and([ge, le]), sort: .bool))
+        let ov = combineOverflow(
+            target.overflow,
+            combineOverflow(lo.overflow, hi.overflow, builder: &builder),
+            builder: &builder
+        )
+        ctx.stack.append(EncodedValue(termID: builder.and([ge, le]), sort: .bool, overflow: ov))
     }
 }

@@ -11,16 +11,22 @@ extension SymbolicEncoder {
         let req = ctx.request
         switch expr {
             case .bool(let b):
-                ctx.stack.append(EncodedValue(termID: builder.boolLit(b), sort: .bool))
+                ctx.stack.append(EncodedValue(termID: builder.boolLit(b), sort: .bool, overflow: nil))
             case .int(let n):
-                let term = builder.bvSigned(Int64(n), width: req.config.bitWidth)
-                ctx.stack.append(EncodedValue(termID: term, sort: .signedBV(req.config.bitWidth)))
+                let w = req.config.bitWidth
+                guard fitsSignedBitWidth(Int64(n), width: w) else {
+                    throw .unsupportedExpression("integer literal \(n) exceeds signed \(w)-bit range")
+                }
+                let term = builder.bvSigned(Int64(n), width: w)
+                ctx.stack.append(EncodedValue(termID: term, sort: .signedBV(w), overflow: nil))
             case .ident(let name):
                 try evalIdent(name, env: env, depth: depth, ctx: &ctx, builder: &builder)
             case .primed(let name):
                 guard ctx.varSet.contains(name) else { throw .missingDefinition("\(name)'") }
                 let s = req.sorts[name] ?? .signedBV(req.config.bitWidth)
-                ctx.stack.append(EncodedValue(termID: builder.stateVar(name, step: req.nextStep), sort: s))
+                ctx.stack.append(
+                    EncodedValue(termID: builder.stateVar(name, step: req.nextStep), sort: s, overflow: nil)
+                )
             case .unchanged(let names):
                 try evalUnchanged(names, ctx: &ctx, builder: &builder)
             case .unary(let op, let child):
@@ -62,11 +68,17 @@ extension SymbolicEncoder {
         if let bound = env[name] {
             ctx.stack.append(bound)
         } else if let constant = req.config.constants[name] {
-            let term = builder.bvSigned(Int64(constant), width: req.config.bitWidth)
-            ctx.stack.append(EncodedValue(termID: term, sort: .signedBV(req.config.bitWidth)))
+            let w = req.config.bitWidth
+            guard fitsSignedBitWidth(Int64(constant), width: w) else {
+                throw .unsupportedExpression("constant `\(name)`=\(constant) exceeds signed \(w)-bit range")
+            }
+            let term = builder.bvSigned(Int64(constant), width: w)
+            ctx.stack.append(EncodedValue(termID: term, sort: .signedBV(w), overflow: nil))
         } else if ctx.varSet.contains(name) {
             let s = req.sorts[name] ?? .signedBV(req.config.bitWidth)
-            ctx.stack.append(EncodedValue(termID: builder.stateVar(name, step: req.currentStep), sort: s))
+            ctx.stack.append(
+                EncodedValue(termID: builder.stateVar(name, step: req.currentStep), sort: s, overflow: nil)
+            )
         } else if let def = req.module.definitions[name], def.parameters.isEmpty {
             ctx.frames.append(.eval(exprID: def.body, env: env, depth: depth + 1))
         } else {
@@ -85,7 +97,7 @@ extension SymbolicEncoder {
             guard ctx.varSet.contains(n) else { throw .missingDefinition(n) }
             eqs.append(builder.eq(builder.stateVar(n, step: req.nextStep), builder.stateVar(n, step: req.currentStep)))
         }
-        ctx.stack.append(EncodedValue(termID: builder.and(eqs), sort: .bool))
+        ctx.stack.append(EncodedValue(termID: builder.and(eqs), sort: .bool, overflow: nil))
     }
 
     private static func stepControl(
@@ -150,7 +162,7 @@ extension SymbolicEncoder {
         if operands.negate { ctx.frames.append(.finishUnary(.not)) }
         switch ctx.request.module.exprs[operands.rhs] {
             case .ident("BOOLEAN"):
-                ctx.stack.append(EncodedValue(termID: builder.boolLit(true), sort: .bool))
+                ctx.stack.append(EncodedValue(termID: builder.boolLit(true), sort: .bool, overflow: nil))
             case .binary(.range, let lo, let hi):
                 ctx.frames.append(.finishMemRange)
                 ctx.frames.append(.eval(exprID: hi, env: env, depth: depth))

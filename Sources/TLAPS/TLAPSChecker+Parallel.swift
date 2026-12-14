@@ -18,7 +18,7 @@ extension TLAPSChecker {
         } catch {
             throw TLAPSError.tlaParseFailed(error)
         }
-        let obligations = lowerObligations(theorems: doc.theorems)
+        let obligations = try lowerObligations(theorems: doc.theorems)
         let workerCount = max(1, min(workers, obligations.count))
         if workerCount <= 1 {
             return try check(source: source, bitWidth: bitWidth, constants: constants, budget: &budget)

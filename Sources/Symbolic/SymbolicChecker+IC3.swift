@@ -53,6 +53,12 @@ extension SymbolicChecker {
             }
             state.frames.append([])
             if try propagateFrames(state: &state, maxLevel: k, budget: &budget) {
+                if try checkStepOverflow(spec: spec, k: 1, frameClauses: state.frames[k], budget: &budget) {
+                    return .inconclusive(
+                        depth: k,
+                        reason: "signed \(config.bitWidth)-bit arithmetic can overflow in IC3 inductive frame"
+                    )
+                }
                 return .proved(method: .ic3, depth: k, lemmas: state.totalLemmas)
             }
         }

@@ -32,6 +32,8 @@ public enum SymbolicChecker {
     }
 
     /// One-step inductive invariant check (`Init => Inv` and `Inv /\ Next => Inv'`).
+    /// Also checks that `Init` and `Inv /\ Next` never overflow the signed `bitWidth` arithmetic
+    /// range; if overflow is reachable within the inductive hypothesis, returns `.inconclusive` (F15).
     public static func checkInductive(
         module: TLAModule,
         config: SymbolicConfig = SymbolicConfig(),
@@ -41,6 +43,13 @@ public enum SymbolicChecker {
         if let trace = try checkBase(spec: spec, depth: 0, budget: &budget) {
             return .counterexample(trace: trace, depth: 0)
         }
+        if try checkStepOverflow(spec: spec, k: 1, budget: &budget) {
+            return .inconclusive(
+                depth: 1,
+                reason:
+                    "signed \(config.bitWidth)-bit arithmetic can overflow under Inv /\\ Next (not sound for mathematical Int)"
+            )
+        }
         if try checkStep(spec: spec, k: 1, budget: &budget) {
             return .proved(method: .inductive, depth: 1, lemmas: 0)
         }
@@ -48,7 +57,7 @@ public enum SymbolicChecker {
     }
 
     /// k-Induction up to `config.maxDepth`, proving safety when the k-step inductive hypothesis
-    /// closes (with optional simple-path constraints).
+    /// closes (with optional simple-path constraints) and no signed `bitWidth` overflow occurs (F15).
     public static func checkKInduction(
         module: TLAModule,
         config: SymbolicConfig = SymbolicConfig(),
@@ -61,6 +70,12 @@ public enum SymbolicChecker {
                 return .counterexample(trace: trace, depth: k - 1)
             }
             if try checkStep(spec: spec, k: k, budget: &budget) {
+                if try checkStepOverflow(spec: spec, k: k, budget: &budget) {
+                    return .inconclusive(
+                        depth: k,
+                        reason: "signed \(config.bitWidth)-bit arithmetic can overflow under \(k)-step hypothesis"
+                    )
+                }
                 return .proved(method: .kInduction, depth: k, lemmas: 0)
             }
         }
@@ -212,14 +227,10 @@ public enum SymbolicChecker {
         for name in variables {
             let key = SymbolicTermBuilder.stepVarName(name, step: step)
             switch (sorts[name] ?? .signedBV(16), model[key]) {
-                case (.bool, .bool(let b)):
-                    state[name] = .bool(b)
-                case (.signedBV, let val?):
-                    state[name] = .int(val.signedInt64 ?? 0)
-                case (.bool, _):
-                    state[name] = .bool(false)
-                case (.signedBV, nil):
-                    state[name] = .int(0)
+                case (.bool, .bool(let b)): state[name] = .bool(b)
+                case (.signedBV, let val?): state[name] = .int(val.signedInt64 ?? 0)
+                case (.bool, _): state[name] = .bool(false)
+                case (.signedBV, nil): state[name] = .int(0)
             }
         }
         return state

@@ -97,7 +97,8 @@ extension AFormalCLI {
             }
             emitSymbolicResult(result, json: opts.jsonOutput)
             switch result {
-                case .proved, .boundedSafe: exit(0)
+                case .proved: exit(0)
+                case .boundedSafe: exit(2)
                 case .counterexample, .inconclusive: exit(1)
             }
         } catch {

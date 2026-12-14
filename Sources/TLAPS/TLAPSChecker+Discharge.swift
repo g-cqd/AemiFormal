@@ -42,30 +42,71 @@ extension TLAPSChecker {
             for v in context.baseModule.variables where sorts[v] == nil {
                 sorts[v] = .signedBV(context.bitWidth)
             }
-            var builder = SymbolicTermBuilder()
-            builder.declareStepVariables(variables: module.variables, sorts: sorts, step: 0)
-            builder.declareStepVariables(variables: module.variables, sorts: sorts, step: 1)
-            let req = SymbolicEncoder.Request(
-                exprID: goalDef.body,
-                module: module,
-                sorts: sorts,
-                config: config,
-                currentStep: 0,
-                nextStep: 1
-            )
-            let goalTerm = try SymbolicEncoder.encode(req, builder: &builder, budget: &budget)
-            builder.assertTerm(builder.not(goalTerm))
-
-            let (verdict, model) = try SMTSolver.checkModel(script: builder.buildCheckSat(), budget: &budget)
-            if verdict == .unsat { return .proved }
-            return .failed(counterexample: extractCounterexample(variables: module.variables, model: model))
-        } catch let err as SymbolicError {
-            throw .symbolicFailed(err)
-        } catch let err as SATError {
-            throw .symbolicFailed(.solverFailed(err))
+            // Check 1: verify at `bitWidth` AND check that no arithmetic overflow occurs under the
+            // obligation's premises; Check 2: widen by +1 bit (`min(64, bitWidth + 1)`) so any
+            // theorem that relies on finite-domain endpoints (e.g. `x <= 32767` or `x * 65536 = 0`)
+            // fails at the wider width instead of falsely proving over mathematical integers (F15).
+            let widths = [context.bitWidth, min(64, context.bitWidth + 2)]
+            for width in widths {
+                var wSorts: [String: SymbolicSort] = [:]
+                for (k, v) in sorts {
+                    wSorts[k] = v == .bool ? .bool : .signedBV(width)
+                }
+                let wConfig = SymbolicConfig(
+                    initName: "__TLAPS_GOAL",
+                    nextName: "__TLAPS_GOAL",
+                    invariantName: "__TLAPS_GOAL",
+                    bitWidth: width,
+                    constants: context.constants
+                )
+                if let cex = try dischargeAtWidth(
+                    goalExprID: goalDef.body,
+                    module: module,
+                    sorts: wSorts,
+                    config: wConfig,
+                    budget: &budget
+                ) {
+                    return .failed(counterexample: cex)
+                }
+            }
+            return .proved
         } catch {
-            throw .syntaxError("\(error)")
+            throw .symbolicFailed(error)
         }
+    }
+
+    private static func dischargeAtWidth(
+        goalExprID: Int,
+        module: TLAModule,
+        sorts: [String: SymbolicSort],
+        config: SymbolicConfig,
+        budget: inout Budget
+    ) throws(SymbolicError) -> [String: String]? {
+        var builder = SymbolicTermBuilder()
+        builder.declareStepVariables(variables: module.variables, sorts: sorts, step: 0)
+        builder.declareStepVariables(variables: module.variables, sorts: sorts, step: 1)
+        let req = SymbolicEncoder.Request(
+            exprID: goalExprID,
+            module: module,
+            sorts: sorts,
+            config: config,
+            currentStep: 0,
+            nextStep: 1
+        )
+        let encoded = try SymbolicEncoder.encodeChecked(req, builder: &builder, budget: &budget)
+        var clauses = [builder.not(encoded.formula)]
+        clauses.append(contentsOf: encoded.overflowChecks)
+        builder.assertTerm(builder.or(clauses))
+        let (verdict, model): (SMTCheckResult, [String: SMTModelValue])
+        do {
+            (verdict, model) = try SMTSolver.checkModel(script: builder.buildCheckSat(), budget: &budget)
+        } catch {
+            throw .solverFailed(error)
+        }
+        if verdict != .unsat {
+            return extractCounterexample(variables: module.variables, model: model)
+        }
+        return nil
     }
 
     private static func extractCounterexample(
