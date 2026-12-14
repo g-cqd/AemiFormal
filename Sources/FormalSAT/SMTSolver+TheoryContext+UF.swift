@@ -1,7 +1,11 @@
 internal import FormalSupport
 
 extension SMTSolver.TheoryContext {
-    /// Evaluates `(= a b)` for two arrays via finite extensionality over all stored/read indices + witness.
+    /// Sound array equality with extensionality (F12):
+    /// introduces a fresh boolean `eqLit` for `(= a b)` and records the pair for post-evaluation
+    /// extensionality closure across ALL read/store/witness indices of `a.indexSort`.
+    /// - Forward:  `eqLit => (select a i = select b i)` for every relevant index `i`.
+    /// - Backward: `not eqLit => (select a w != select b w)` for a fresh Skolem witness `w`.
     mutating func arrayEq(
         _ a: SMTSolver.ArrayState,
         _ b: SMTSolver.ArrayState,
@@ -9,42 +13,84 @@ extension SMTSolver.TheoryContext {
         budget: inout Budget
     ) throws(SATError) -> SATLiteral {
         guard a.indexSort == b.indexSort, a.elementSort == b.elementSort else {
-            throw .typeError("array sort mismatch in equality")
+            throw .typeError("array equality sort mismatch")
         }
         if a.nodeID == b.nodeID { return blaster.aig.trueLit }
-        var indices: [SMTSolver.ScalarValue] = [try freshScalar(a.indexSort, blaster: &blaster, budget: &budget)]
-        collectArrayIndices(root: a.nodeID, into: &indices)
-        collectArrayIndices(root: b.nodeID, into: &indices)
-        var eqLits: [SATLiteral] = []
-        for idx in indices {
-            let va = try select(a, at: idx, blaster: &blaster, budget: &budget)
-            let vb = try select(b, at: idx, blaster: &blaster, budget: &budget)
-            eqLits.append(try scalarEq(va, vb, blaster: &blaster, budget: &budget))
+        for entry in arrayEqualities
+        where (entry.lhs.nodeID == a.nodeID && entry.rhs.nodeID == b.nodeID)
+            || (entry.lhs.nodeID == b.nodeID && entry.rhs.nodeID == a.nodeID)
+        {
+            return entry.eqLit
         }
-        return try blaster.aig.andAll(eqLits, budget: &budget)
+        let eqLit = try blaster.aig.freshLiteral(budget: &budget)
+        arrayEqualities.append((lhs: a, rhs: b, eqLit: eqLit))
+        return eqLit
     }
 
-    private func collectArrayIndices(root: Int, into indices: inout [SMTSolver.ScalarValue]) {
-        var visited: Set<Int> = []
-        var stack: [Int] = [root]
-        while let nid = stack.popLast() {
-            guard visited.insert(nid).inserted else { continue }
-            switch arrayNodes[nid] {
-                case .base(let baseID):
-                    for r in arrayReads[baseID] ?? [] { indices.append(r.index) }
-                case .const:
-                    break
-                case .store(let parent, let sIdx, _):
-                    indices.append(sIdx)
-                    stack.append(parent)
-                case .ite(_, let t, let e):
-                    stack.append(t)
-                    stack.append(e)
+    /// Finalizes all deferred array equalities once all assertions have been evaluated, enforcing
+    /// both directions of extensionality over the complete index set (all reads, store indices,
+    /// and Skolem witness indices of matching sort).
+    mutating func finalizeArrayEqualities(
+        blaster: inout BitBlaster,
+        budget: inout Budget
+    ) throws(SATError) {
+        guard !arrayEqualities.isEmpty else { return }
+
+        // 1. Allocate one fresh Skolem witness per distinct equality so `not eqLit` implies
+        //    `select(lhs, w) != select(rhs, w)`.
+        var witnessesBySort: [SMTSort.ScalarSort: [SMTSolver.ScalarValue]] = [:]
+        for entry in arrayEqualities {
+            do { try budget.consumeSteps(operation: "TheoryContext.extWitness") } catch { throw .limit(error) }
+            let w = try freshScalar(entry.lhs.indexSort, blaster: &blaster, budget: &budget)
+            witnessesBySort[entry.lhs.indexSort, default: []].append(w)
+            let lv = try select(entry.lhs, at: w, blaster: &blaster, budget: &budget)
+            let rv = try select(entry.rhs, at: w, blaster: &blaster, budget: &budget)
+            let vEq = try scalarEq(lv, rv, blaster: &blaster, budget: &budget)
+            // (not eqLit) => (lv != rv), equivalently (lv == rv) => eqLit ... no: if lv == rv at w
+            // then not eqLit cannot hold, i.e., (eqLit \/ (lv != rv)), i.e., vEq => eqLit!
+            blaster.aig.assertTrue(try blaster.aig.implies(vEq, entry.eqLit, budget: &budget))
+        }
+
+        // 2. Collect ALL indices of each sort: store indices, read indices, and Skolem witnesses.
+        var indicesBySort: [SMTSort.ScalarSort: [SMTSolver.ScalarValue]] = witnessesBySort
+        for node in arrayNodes {
+            if case .store(_, let idx, _) = node {
+                let s = scalarSort(idx)
+                indicesBySort[s, default: []].append(idx)
+            }
+        }
+        for reads in arrayReads.values {
+            for (idx, _) in reads {
+                let s = scalarSort(idx)
+                indicesBySort[s, default: []].append(idx)
+            }
+        }
+
+        // 3. Enforce forward congruence `eqLit => (select(lhs, i) == select(rhs, i))` across all
+        //    deduplicated indices of matching sort.
+        for entry in arrayEqualities {
+            var unique: [SMTSolver.ScalarValue] = []
+            for idx in indicesBySort[entry.lhs.indexSort] ?? [] where !unique.contains(idx) {
+                unique.append(idx)
+            }
+            for idx in unique {
+                do { try budget.consumeSteps(operation: "TheoryContext.extForward") } catch { throw .limit(error) }
+                let lv = try select(entry.lhs, at: idx, blaster: &blaster, budget: &budget)
+                let rv = try select(entry.rhs, at: idx, blaster: &blaster, budget: &budget)
+                let vEq = try scalarEq(lv, rv, blaster: &blaster, budget: &budget)
+                blaster.aig.assertTrue(try blaster.aig.implies(entry.eqLit, vEq, budget: &budget))
             }
         }
     }
 
-    /// Evaluates an uninterpreted function call `f(args...)` with exact functional congruence axioms.
+    private func scalarSort(_ val: SMTSolver.ScalarValue) -> SMTSort.ScalarSort {
+        switch val {
+            case .bool: return .bool
+            case .bv(let bits): return .bitVec(bits.count)
+        }
+    }
+
+    /// Evaluates an uninterpreted function application `(f arg0 ... argK)` via Ackermannization.
     mutating func applyUF(
         name: String,
         args: [SMTSolver.ScalarValue],
@@ -52,24 +98,32 @@ extension SMTSolver.TheoryContext {
         budget: inout Budget
     ) throws(SATError) -> SMTSolver.ScalarValue {
         guard let decl = ufDecls[name] else { throw .unsupportedOperator("SMT operator `\(name)`") }
-        guard args.count == decl.params.count else {
-            throw .typeError("UF `\(name)` arity mismatch: expected \(decl.params.count), got \(args.count)")
-        }
+        guard args.count == decl.params.count else { throw .typeError("UF `\(name)` arity mismatch") }
         guard let resSort = decl.result.asScalar else {
             throw .typeError("UF `\(name)` returning Array sort is not supported")
         }
-        let res = try freshScalar(resSort, blaster: &blaster, budget: &budget)
-        let prevCalls = ufApps[name] ?? []
-        for (prevArgs, prevRes) in prevCalls {
+        let prevApps = ufApps[name] ?? []
+        for (prevArgs, prevRes) in prevApps where prevArgs == args {
+            return prevRes
+        }
+        let fresh = try freshScalar(resSort, blaster: &blaster, budget: &budget)
+        for (prevArgs, prevRes) in prevApps {
             var argEqs: [SATLiteral] = []
-            for (x, y) in zip(args, prevArgs) {
-                argEqs.append(try scalarEq(x, y, blaster: &blaster, budget: &budget))
+            argEqs.reserveCapacity(args.count)
+            var impossible = false
+            for (a, b) in zip(args, prevArgs) {
+                if definitelyDistinct(a, b, aig: blaster.aig) {
+                    impossible = true
+                    break
+                }
+                argEqs.append(try scalarEq(a, b, blaster: &blaster, budget: &budget))
             }
+            if impossible { continue }
             let allEq = try blaster.aig.andAll(argEqs, budget: &budget)
-            let resEq = try scalarEq(res, prevRes, blaster: &blaster, budget: &budget)
+            let resEq = try scalarEq(fresh, prevRes, blaster: &blaster, budget: &budget)
             blaster.aig.assertTrue(try blaster.aig.implies(allEq, resEq, budget: &budget))
         }
-        ufApps[name, default: []].append((args, res))
-        return res
+        ufApps[name, default: []].append((args, fresh))
+        return fresh
     }
 }

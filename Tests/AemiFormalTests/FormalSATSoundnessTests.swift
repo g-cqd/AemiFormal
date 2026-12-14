@@ -494,4 +494,187 @@ struct FormalSATSoundnessTests {
         var bOk = Budget(maxSteps: 2_000_000, maxNodes: 200_000)
         #expect(try SMTSolver.run(source: treeScript, budget: &bOk) == [.sat])
     }
+
+    @Test("F12: array equality obeys extensionality across stores, const-arrays, and distinct indices")
+    func f12ArrayEqualityExtensionality() throws {
+        // 1. eq-store-same-val -> sat (store a i v = a when select a i = v)
+        let eqStoreSameVal = """
+            (set-logic QF_ABV)
+            (declare-const a (Array (_ BitVec 4) (_ BitVec 4)))
+            (declare-const i (_ BitVec 4))
+            (declare-const v (_ BitVec 4))
+            (assert (= (store a i v) a))
+            (assert (= (select a i) v))
+            (check-sat)
+            """
+        var b1 = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        #expect(try SMTSolver.run(source: eqStoreSameVal, budget: &b1) == [.sat])
+
+        // 2. eq-store-diff-val -> unsat (a = store a i v implies select a i = v)
+        let eqStoreDiffVal = """
+            (set-logic QF_ABV)
+            (declare-const a (Array (_ BitVec 4) (_ BitVec 4)))
+            (declare-const i (_ BitVec 4))
+            (declare-const v (_ BitVec 4))
+            (assert (= (store a i v) a))
+            (assert (distinct (select a i) v))
+            (check-sat)
+            """
+        var b2 = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        #expect(try SMTSolver.run(source: eqStoreDiffVal, budget: &b2) == [.unsat])
+
+        // 3. neq-no-reads -> sat (two fresh arrays CAN differ without any select!)
+        let neqNoReads = """
+            (set-logic QF_ABV)
+            (declare-const a (Array (_ BitVec 4) (_ BitVec 4)))
+            (declare-const b (Array (_ BitVec 4) (_ BitVec 4)))
+            (assert (distinct a b))
+            (check-sat)
+            """
+        var b3 = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        #expect(try SMTSolver.run(source: neqNoReads, budget: &b3) == [.sat])
+
+        // 4. eq-then-select -> unsat (a = b implies select a k = select b k for later select!)
+        let eqThenSelect = """
+            (set-logic QF_ABV)
+            (declare-const a (Array (_ BitVec 4) (_ BitVec 4)))
+            (declare-const b (Array (_ BitVec 4) (_ BitVec 4)))
+            (declare-const k (_ BitVec 4))
+            (assert (= a b))
+            (assert (distinct (select a k) (select b k)))
+            (check-sat)
+            """
+        var b4 = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        #expect(try SMTSolver.run(source: eqThenSelect, budget: &b4) == [.unsat])
+
+        // 5. eq-store-commute -> unsat (independent stores commute under extensionality)
+        let eqStoreCommute = """
+            (set-logic QF_ABV)
+            (declare-const a (Array (_ BitVec 4) (_ BitVec 4)))
+            (declare-const i (_ BitVec 4))
+            (declare-const j (_ BitVec 4))
+            (declare-const v (_ BitVec 4))
+            (declare-const w (_ BitVec 4))
+            (assert (distinct i j))
+            (assert (distinct (store (store a i v) j w) (store (store a j w) i v)))
+            (check-sat)
+            """
+        var b5 = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        #expect(try SMTSolver.run(source: eqStoreCommute, budget: &b5) == [.unsat])
+
+        // 6. eq-const-store -> unsat ((as const ...) #x0 = store ((as const ...) #x0) i #x0)
+        let eqConstStore = """
+            (set-logic QF_ABV)
+            (declare-const i (_ BitVec 4))
+            (assert (distinct
+                ((as const (Array (_ BitVec 4) (_ BitVec 4))) #x0)
+                (store ((as const (Array (_ BitVec 4) (_ BitVec 4))) #x0) i #x0)))
+            (check-sat)
+            """
+        var b6 = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        #expect(try SMTSolver.run(source: eqConstStore, budget: &b6) == [.unsat])
+
+        // 7. eq-two-fresh-same-select-still-can-differ -> sat
+        let eqFreshSameSelectDiff = """
+            (set-logic QF_ABV)
+            (declare-const a (Array (_ BitVec 4) (_ BitVec 4)))
+            (declare-const b (Array (_ BitVec 4) (_ BitVec 4)))
+            (declare-const k (_ BitVec 4))
+            (assert (= (select a k) (select b k)))
+            (assert (distinct a b))
+            (check-sat)
+            """
+        var b7 = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        #expect(try SMTSolver.run(source: eqFreshSameSelectDiff, budget: &b7) == [.sat])
+
+        // 8. 1-bit index domain exhaustion: if a and b agree on both #b0 and #b1, then a = b!
+        let eqSmallDomain = """
+            (set-logic QF_ABV)
+            (declare-const a (Array (_ BitVec 1) (_ BitVec 4)))
+            (declare-const b (Array (_ BitVec 1) (_ BitVec 4)))
+            (assert (= (select a #b0) (select b #b0)))
+            (assert (= (select a #b1) (select b #b1)))
+            (assert (distinct a b))
+            (check-sat)
+            """
+        var b8 = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        #expect(try SMTSolver.run(source: eqSmallDomain, budget: &b8) == [.unsat])
+    }
+
+    @Test("H1: checkCertified and checkModel reject scripts without (check-sat) instead of defaulting to UNSAT")
+    func h1EmptyScriptCheckCertifiedAndModel() throws {
+        let noCheckSat = "(set-logic QF_BV) (declare-const x (_ BitVec 8))"
+        var b1 = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        #expect(throws: SATError.self) {
+            _ = try SMTSolver.checkCertified(source: noCheckSat, budget: &b1)
+        }
+        var b2 = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        let parsed = try SMTLibParser.parse(noCheckSat, budget: &b2)
+        #expect(throws: SATError.self) {
+            _ = try SMTSolver.checkModel(script: parsed, budget: &b2)
+        }
+    }
+
+    @Test("H2 & note n2: RUPChecker handles duplicate literals in clauses and certifies 64-bit signed arithmetic VCs")
+    func h2RUPCheckerDuplicatesAndCertifiedOverflow() throws {
+        // Direct unit test: duplicate literal in an original clause (e.g. from Tseitin `x & x`)
+        let x = SATLiteral(variable: 0, isNegated: false)
+        let y = SATLiteral(variable: 1, isNegated: false)
+        let origWithDups: [[SATLiteral]] = [
+            [x, x],
+            [x.negated, y],
+            [y.negated, y.negated]
+        ]
+        #expect(RUPChecker.verify(originalClauses: origWithDups, proof: [[]]))
+
+        // Tautological clause in original clauses must be ignored cleanly
+        let origWithTaut: [[SATLiteral]] = [
+            [x, x.negated],
+            [y],
+            [y.negated]
+        ]
+        #expect(RUPChecker.verify(originalClauses: origWithTaut, proof: [[]]))
+
+        // Bogus RUP proof step must STILL be rejected!
+        let satClauses: [[SATLiteral]] = [[x, y], [x.negated, y.negated]]
+        #expect(!RUPChecker.verify(originalClauses: satClauses, proof: [[x], []]))
+
+        // Report #5: bare literals/numerals rejected as binders/declarations, and (g) rejected
+        let report5Reject: [(String, String)] = [
+            (
+                "bare true param",
+                "(set-logic QF_BV) (define-fun f ((true Bool)) Bool (not true)) (assert (f false)) (check-sat)"
+            ),
+            ("bare true let", "(set-logic QF_BV) (assert (let ((true false)) true)) (check-sat)"),
+            ("bare hex decl", "(set-logic QF_BV) (declare-const #x01 (_ BitVec 8)) (assert (= #x01 #x02)) (check-sat)"),
+            ("bare hex let", "(set-logic QF_BV) (assert (let ((#x01 #x02)) (= #x01 #x02))) (check-sat)"),
+            ("bare numeral decl", "(set-logic QF_BV) (declare-const 42 (_ BitVec 8)) (assert (= 42 #x00)) (check-sat)"),
+            ("zero-arg apply", "(set-logic QF_BV) (define-fun g () Bool true) (assert (g)) (check-sat)")
+        ]
+        for (label, script) in report5Reject {
+            var b = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+            #expect(throws: SATError.self, "Expected rejection for \(label)") {
+                _ = try SMTSolver.run(source: script, budget: &b)
+            }
+        }
+
+        // 64-bit signed-add overflow VC (exact pattern from note n2 /tmp/rej/signed_add_no_overflow)
+        let signedAddVC = """
+            (set-logic QF_BV)
+            (declare-const a (_ BitVec 64))
+            (declare-const b (_ BitVec 64))
+            (assert (bvsge a #x0000000000000000))
+            (assert (bvsle a #x00000000000000ff))
+            (assert (bvsge b #x0000000000000000))
+            (assert (bvsle b #x00000000000000ff))
+            (assert (not (and
+                (bvsge (bvadd ((_ sign_extend 1) a) ((_ sign_extend 1) b)) ((_ sign_extend 1) #x8000000000000000))
+                (bvsle (bvadd ((_ sign_extend 1) a) ((_ sign_extend 1) b)) ((_ sign_extend 1) #x7fffffffffffffff)))))
+            (check-sat)
+            """
+        var b = Budget(maxSteps: 50_000_000, maxNodes: 5_000_000)
+        let cert = try SMTSolver.checkCertified(source: signedAddVC, budget: &b)
+        #expect(cert.result == .unsat)
+        #expect(cert.certificate?.verifiedByRUP == true)
+    }
 }

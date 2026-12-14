@@ -35,17 +35,23 @@ public enum SMTSolver {
     }
 
     /// Checks a single ``SMTScript`` and returns its last verdict plus structured variable
-    /// assignments when satisfiable.
+    /// assignments when satisfiable. Throws if the script contains no `(check-sat)` command.
     public static func checkModel(
         script: SMTScript,
         budget: inout Budget
     ) throws(SATError) -> (result: SMTCheckResult, model: [String: SMTModelValue]) {
         let ran = try executeScript(script: script, formatText: false, recordProof: false, budget: &budget)
-        return (ran.results.last ?? .unsat, ran.lastModel)
+        guard let last = ran.results.last else {
+            throw .parseError("SMT script contains no `(check-sat)` command")
+        }
+        return (last, ran.lastModel)
     }
 
     /// Parses and checks an SMT-LIB2 script with full RUP proof recording and independent
     /// ``RUPChecker`` verification on every UNSAT result.
+    ///
+    /// Note (H9): RUP verification certifies the CDCL SAT refutation of the bit-blasted Tseitin CNF;
+    /// parsing, sort checking, bit-blasting, and array/UF encodings remain in the TCB.
     public static func checkCertified(
         source: String,
         budget: inout Budget
@@ -56,13 +62,17 @@ public enum SMTSolver {
 
     /// Checks a parsed ``SMTScript`` with full RUP proof recording and independent ``RUPChecker``
     /// verification on UNSAT, removing the CDCL solver from the Trusted Computing Base.
+    /// Throws if the script contains no `(check-sat)` command.
     public static func checkCertified(
         script: SMTScript,
         budget: inout Budget
     ) throws(SATError) -> SMTCertifiedResult {
         let ran = try executeScript(script: script, formatText: false, recordProof: true, budget: &budget)
+        guard let last = ran.results.last else {
+            throw .parseError("SMT script contains no `(check-sat)` command")
+        }
         return SMTCertifiedResult(
-            result: ran.results.last ?? .unsat,
+            result: last,
             model: ran.lastModel,
             certificate: ran.lastCertificate
         )
@@ -226,6 +236,7 @@ public enum SMTSolver {
             }
             evalCtx.blaster.aig.assertTrue(lit)
         }
+        try evalCtx.theory.finalizeArrayEqualities(blaster: &evalCtx.blaster, budget: &evalCtx.budget)
         let solveRes = try evalCtx.blaster.aig.solver.solve(budget: &evalCtx.budget)
         budget = evalCtx.budget
         return buildStateCheckOutput(

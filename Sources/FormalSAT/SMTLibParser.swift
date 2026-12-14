@@ -21,8 +21,15 @@ public enum SMTLibParser {
 
         var symbolName: String? {
             switch self {
-                case .atom(let s), .quotedSymbol(let s): return s
-                case .stringLit, .list: return nil
+                case .quotedSymbol(let s):
+                    return s
+                case .atom(let s):
+                    guard !s.isEmpty, s != "true", s != "false", !s.hasPrefix("#"), !s.hasPrefix(":"),
+                        let first = s.utf8.first, first < 0x30 || first > 0x39
+                    else { return nil }
+                    return s
+                case .stringLit, .list:
+                    return nil
             }
         }
     }
@@ -55,13 +62,8 @@ public enum SMTLibParser {
                 while i < n && bytes[i] != 0x0A { i += 1 }
                 continue
             }
-            if b == 0x28 {
-                tokens.append(.lParen)
-                i += 1
-                continue
-            }
-            if b == 0x29 {
-                tokens.append(.rParen)
+            if b == 0x28 || b == 0x29 {
+                tokens.append(b == 0x28 ? .lParen : .rParen)
                 i += 1
                 continue
             }
@@ -198,13 +200,8 @@ public enum SMTLibParser {
         var msbBits: [Bool] = []
         msbBits.reserveCapacity(width)
         for b in bin.utf8 {
-            if b == 0x30 {
-                msbBits.append(false)
-            } else if b == 0x31 {
-                msbBits.append(true)
-            } else {
-                throw .parseError("invalid binary digit in `#b\(bin)`")
-            }
+            guard b == 0x30 || b == 0x31 else { throw .parseError("invalid binary digit in `#b\(bin)`") }
+            msbBits.append(b == 0x31)
         }
         return Array(msbBits.reversed())
     }

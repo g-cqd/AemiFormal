@@ -188,6 +188,9 @@ extension SMTLibParser {
                         stack.append(.visit(items[1]))
                         return
                     }
+                    guard items.count >= 2 else {
+                        throw .parseError("invalid 0-argument function application")
+                    }
                     let (op, indices) = try parseOperatorHead(head)
                     stack.append(.buildApply(op: op, indices: indices, argCount: items.count - 1))
                     for arg in items.dropFirst().reversed() { stack.append(.visit(arg)) }

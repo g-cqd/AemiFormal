@@ -43,6 +43,7 @@ extension SMTSolver {
         var nextArrayBaseID = 0
         var arrayNodes: [ArrayNode] = []
         var arrayReads: [Int: [(index: ScalarValue, value: ScalarValue)]] = [:]
+        var arrayEqualities: [(lhs: ArrayState, rhs: ArrayState, eqLit: SATLiteral)] = []
         var ufDecls: [String: FuncDecl] = [:]
         var ufDefs: [String: FuncDef] = [:]
         var ufApps: [String: [(args: [ScalarValue], result: ScalarValue)]] = [:]
@@ -94,7 +95,7 @@ extension SMTSolver {
         }
 
         /// Fast syntactic disequality check for constant bit-vectors/booleans (0 AIG nodes!).
-        private func definitelyDistinct(_ a: ScalarValue, _ b: ScalarValue, aig: AIGBuilder) -> Bool {
+        func definitelyDistinct(_ a: ScalarValue, _ b: ScalarValue, aig: AIGBuilder) -> Bool {
             switch (a, b) {
                 case (.bool(let x), .bool(let y)):
                     return x == aig.not(y)
