@@ -1,6 +1,6 @@
 ; id: remainingBytes
 ; claim: formal contract and trap-freedom proof for PlusCalLexer.remainingBytes(offset:count:)
-; expect: sat unsat unsat unsat unsat
+; expect: sat unsat unsat unsat unsat unsat
 (set-logic QF_BV)
 (declare-const |offset| (_ BitVec 64))
 (declare-const |count| (_ BitVec 64))
@@ -32,5 +32,11 @@
 ; obligation: remainingBytes_ensures_3 (postcondition `offset + result == count` holds on all exit paths)
 (push)
 (assert (and (and (bvsge |offset| (_ bv0 64)) (bvsge |count| |offset|)) (not (= (bvadd |offset| (bvsub |count| |offset|)) |count|))))
+(check-sat)
+(pop)
+
+; obligation: remainingBytes_trap-freedom_2 (checked `+` does not overflow)
+(push)
+(assert (and (and (bvsge |offset| (_ bv0 64)) (bvsge |count| |offset|)) (not (= (bvadd ((_ sign_extend 1) |offset|) ((_ sign_extend 1) (bvsub |count| |offset|))) ((_ sign_extend 1) ((_ extract 63 0) (bvadd ((_ sign_extend 1) |offset|) ((_ sign_extend 1) (bvsub |count| |offset|)))))))))
 (check-sat)
 (pop)

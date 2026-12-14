@@ -1,9 +1,15 @@
 ; id: deltaUnfoldSide
 ; claim: formal contract and trap-freedom proof for LeanChecker.deltaUnfoldSide(lhsHeight:rhsHeight:)
-; expect: unsat unsat unsat unsat unsat
+; expect: sat unsat unsat unsat unsat unsat
 (set-logic QF_BV)
 (declare-const |lhsHeight| (_ BitVec 32))
 (declare-const |rhsHeight| (_ BitVec 32))
+
+; obligation: deltaUnfoldSide_non_vacuity (preconditions of `LeanChecker.deltaUnfoldSide(lhsHeight:rhsHeight:)` are satisfiable (non-vacuous))
+(push)
+(assert true)
+(check-sat)
+(pop)
 
 ; obligation: deltaUnfoldSide_ensures_1 (postcondition `result >= 0` holds on all exit paths)
 (push)

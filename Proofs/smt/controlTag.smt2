@@ -1,8 +1,14 @@
 ; id: controlTag
 ; claim: formal contract and trap-freedom proof for FingerprintSet.controlTag(lowByte:)
-; expect: unsat unsat
+; expect: sat unsat unsat
 (set-logic QF_BV)
 (declare-const |lowByte| (_ BitVec 8))
+
+; obligation: controlTag_non_vacuity (preconditions of `FingerprintSet.controlTag(lowByte:)` are satisfiable (non-vacuous))
+(push)
+(assert true)
+(check-sat)
+(pop)
 
 ; obligation: controlTag_ensures_1 (postcondition `result >= 128` holds on all exit paths)
 (push)

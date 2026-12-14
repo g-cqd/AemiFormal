@@ -1,8 +1,14 @@
 ; id: clampedTimeoutSeconds
 ; claim: formal contract and trap-freedom proof for OracleLimits.clampedTimeoutSeconds(_:)
-; expect: unsat unsat
+; expect: sat unsat unsat
 (set-logic QF_BV)
 (declare-const |seconds| (_ BitVec 64))
+
+; obligation: clampedTimeoutSeconds_non_vacuity (preconditions of `OracleLimits.clampedTimeoutSeconds(_:)` are satisfiable (non-vacuous))
+(push)
+(assert true)
+(check-sat)
+(pop)
 
 ; obligation: clampedTimeoutSeconds_ensures_1 (postcondition `result >= 1` holds on all exit paths)
 (push)
