@@ -48,16 +48,15 @@ extension SMTSolver {
     }
 
     private static func simplifyBVAdd(args: [Int], arena: inout RewriteArena) -> Int? {
-        guard args.count == 2 else { return nil }
+        guard args.count >= 2 else { return nil }
         var flat: [Int] = []
-        var stack: [Int] = [args[1], args[0]]
+        var stack: [Int] = Array(args.reversed())
         var constSum: UInt64 = 0
         var width: Int?
         var hasConst = false
         while let cur = stack.popLast() {
-            if case .apply("bvadd", _, let sub) = arena.terms[cur], sub.count == 2 {
-                stack.append(sub[1])
-                stack.append(sub[0])
+            if case .apply("bvadd", _, let sub) = arena.terms[cur], sub.count >= 2 {
+                for s in sub.reversed() { stack.append(s) }
             } else if case .bvLit(let bits) = arena.terms[cur], bits.count <= 64 {
                 width = bits.count
                 constSum &+= bvToUInt64(bits)
@@ -78,16 +77,15 @@ extension SMTSolver {
     }
 
     private static func simplifyBVMul(args: [Int], arena: inout RewriteArena) -> Int? {
-        guard args.count == 2 else { return nil }
+        guard args.count >= 2 else { return nil }
         var flat: [Int] = []
-        var stack: [Int] = [args[1], args[0]]
+        var stack: [Int] = Array(args.reversed())
         var constProd: UInt64 = 1
         var width: Int?
         var hasConst = false
         while let cur = stack.popLast() {
-            if case .apply("bvmul", _, let sub) = arena.terms[cur], sub.count == 2 {
-                stack.append(sub[1])
-                stack.append(sub[0])
+            if case .apply("bvmul", _, let sub) = arena.terms[cur], sub.count >= 2 {
+                for s in sub.reversed() { stack.append(s) }
             } else if case .bvLit(let bits) = arena.terms[cur], bits.count <= 64 {
                 width = bits.count
                 constProd &*= bvToUInt64(bits)
@@ -114,15 +112,14 @@ extension SMTSolver {
 
     // swiftlint:disable:next cyclomatic_complexity
     private static func simplifyBVBitwiseAC(op: String, args: [Int], arena: inout RewriteArena) -> Int? {
-        guard args.count == 2 else { return nil }
+        guard args.count >= 2 else { return nil }
         var flat: [Int] = []
-        var stack: [Int] = [args[1], args[0]]
+        var stack: [Int] = Array(args.reversed())
         var width: Int?
         var constAcc: UInt64?
         while let cur = stack.popLast() {
-            if case .apply(op, _, let sub) = arena.terms[cur], sub.count == 2 {
-                stack.append(sub[1])
-                stack.append(sub[0])
+            if case .apply(op, _, let sub) = arena.terms[cur], sub.count >= 2 {
+                for s in sub.reversed() { stack.append(s) }
             } else if case .bvLit(let bits) = arena.terms[cur], bits.count <= 64 {
                 width = bits.count
                 let v = bvToUInt64(bits)

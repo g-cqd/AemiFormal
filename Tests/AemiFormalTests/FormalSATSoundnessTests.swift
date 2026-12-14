@@ -170,5 +170,132 @@ struct FormalSATSoundnessTests {
         #expect(throws: SATError.self) {
             _ = try SMTSolver.run(source: negSext, budget: &b3)
         }
+
+        // Report #3: Int.max extend must never SIGTRAP, concat must enforce maxBitVecWidth, +8 rejected
+        let zextIntMax = "(set-logic QF_BV) (assert (= ((_ zero_extend 9223372036854775807) #x01) #x01)) (check-sat)"
+        var b4 = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        #expect(throws: SATError.self) { _ = try SMTSolver.run(source: zextIntMax, budget: &b4) }
+
+        let plusWidth = "(set-logic QF_BV) (declare-const x (_ BitVec +8)) (check-sat)"
+        var b5 = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        #expect(throws: SATError.self) { _ = try SMTSolver.run(source: plusWidth, budget: &b5) }
+
+        var concatBody = "(let ((a0 #x01)) "
+        for i in 1 ... 16 { concatBody += "(let ((a\(i) (concat a\(i - 1) a\(i - 1)))) " }
+        concatBody += "(= a16 a16)" + String(repeating: ")", count: 17)
+        let concatBomb = "(set-logic QF_BV) (assert \(concatBody)) (check-sat)"
+        var b6 = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        #expect(throws: SATError.self) { _ = try SMTSolver.run(source: concatBomb, budget: &b6) }
+
+        let decDos =
+            "(set-logic QF_BV) (assert (= (_ bv\(String(repeating: "9", count: 2000)) 65536) (_ bv0 65536))) (check-sat)"
+        var b7 = Budget(maxSteps: 5000, maxNodes: 100_000)
+        #expect(throws: SATError.self) { _ = try SMTSolver.run(source: decDos, budget: &b7) }
+    }
+
+    @Test("F02: n-ary associative BV/Bool ops, chainable =, pairwise distinct, and strict arity validation")
+    func f02OperatorArityAndNarySemantics() throws {
+        // 1. ignored-third: (not (= (bvadd a b c) (bvadd a b))) must be SAT on both fast and certified paths!
+        let ignoredThird = """
+            (set-logic QF_BV)
+            (declare-const a (_ BitVec 4))
+            (declare-const b (_ BitVec 4))
+            (declare-const c (_ BitVec 4))
+            (assert (not (= (bvadd a b c) (bvadd a b))))
+            (check-sat)
+            """
+        var b1 = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        #expect(try SMTSolver.run(source: ignoredThird, budget: &b1) == [.sat])
+        var b2 = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        #expect(try SMTSolver.checkCertified(source: ignoredThird, budget: &b2).result == .sat)
+
+        // 2. Left-associative n-ary BV ops + concat + chainable = + pairwise distinct (all UNSAT)
+        let naryUnsatCases: [(String, String)] = [
+            (
+                "bvadd",
+                "(declare-const a (_ BitVec 4)) (declare-const b (_ BitVec 4)) (declare-const c (_ BitVec 4)) (assert (not (= (bvadd a b c) (bvadd (bvadd a b) c)))) (check-sat)"
+            ),
+            (
+                "bvmul",
+                "(declare-const a (_ BitVec 4)) (declare-const b (_ BitVec 4)) (declare-const c (_ BitVec 4)) (assert (not (= (bvmul a b c) (bvmul (bvmul a b) c)))) (check-sat)"
+            ),
+            (
+                "bvand",
+                "(declare-const a (_ BitVec 4)) (declare-const b (_ BitVec 4)) (declare-const c (_ BitVec 4)) (assert (not (= (bvand a b c) (bvand (bvand a b) c)))) (check-sat)"
+            ),
+            (
+                "bvor",
+                "(declare-const a (_ BitVec 4)) (declare-const b (_ BitVec 4)) (declare-const c (_ BitVec 4)) (assert (not (= (bvor a b c) (bvor (bvor a b) c)))) (check-sat)"
+            ),
+            (
+                "bvxor",
+                "(declare-const a (_ BitVec 4)) (declare-const b (_ BitVec 4)) (declare-const c (_ BitVec 4)) (assert (not (= (bvxor a b c) (bvxor (bvxor a b) c)))) (check-sat)"
+            ),
+            (
+                "concat",
+                "(declare-const a (_ BitVec 4)) (declare-const b (_ BitVec 4)) (declare-const c (_ BitVec 4)) (assert (not (= (concat a b c) (concat (concat a b) c)))) (check-sat)"
+            ),
+            (
+                "chainable-eq",
+                "(declare-const a Bool) (declare-const b Bool) (declare-const c Bool) (assert (not (= (= a b c) (and (= a b) (= b c))))) (check-sat)"
+            ),
+            (
+                "pairwise-distinct-bool",
+                "(declare-const a Bool) (declare-const b Bool) (declare-const c Bool) (assert (distinct a b c)) (check-sat)"
+            )
+        ]
+        for (name, script) in naryUnsatCases {
+            var b = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+            #expect(try SMTSolver.run(source: script, budget: &b) == [.unsat], "Expected unsat for \(name)")
+        }
+
+        // 3. Pairwise distinct on 2-bit BV with 3 vars is SAT, and a == c must violate (distinct a b c)
+        let pairwiseBV = """
+            (declare-const a (_ BitVec 2))
+            (declare-const b (_ BitVec 2))
+            (declare-const c (_ BitVec 2))
+            (assert (distinct a b c))
+            (assert (= a c))
+            (check-sat)
+            """
+        var bp = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        #expect(try SMTSolver.run(source: pairwiseBV, budget: &bp) == [.unsat])
+
+        // 4. Unary identity ops allowed (and/bvadd/concat/distinct/xor with 1 arg)
+        let unaryValid = """
+            (declare-const a (_ BitVec 4))
+            (declare-const p Bool)
+            (assert (and p))
+            (assert (xor p))
+            (assert (distinct a))
+            (assert (= (bvadd a) a))
+            (assert (= (concat a) a))
+            (check-sat)
+            """
+        var bu = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+        #expect(try SMTSolver.run(source: unaryValid, budget: &bu) == [.sat])
+
+        // 5. Malformed arities MUST be rejected
+        let invalidArityCases: [String] = [
+            "(declare-const p Bool) (assert (and)) (check-sat)",
+            "(declare-const p Bool) (assert (or)) (check-sat)",
+            "(declare-const p Bool) (declare-const q Bool) (assert (not p q)) (check-sat)",
+            "(declare-const a (_ BitVec 4)) (assert (= (bvadd) a)) (check-sat)",
+            "(declare-const a (_ BitVec 4)) (declare-const b (_ BitVec 4)) (assert (bvult a b a)) (check-sat)",
+            "(declare-const a (_ BitVec 4)) (declare-const b (_ BitVec 4)) (assert (= (bvsub a b b) a)) (check-sat)",
+            "(declare-const a (_ BitVec 4)) (declare-const b (_ BitVec 4)) (assert (= (bvshl a b b) a)) (check-sat)",
+            "(declare-const a (_ BitVec 4)) (declare-const b (_ BitVec 4)) (assert (= (bvudiv a b b) a)) (check-sat)",
+            "(declare-const a (_ BitVec 4)) (declare-const b (_ BitVec 4)) (assert (= (bvnot a b) a)) (check-sat)",
+            "(declare-const a (_ BitVec 4)) (declare-const b (_ BitVec 4)) (assert (= (bvneg a b) a)) (check-sat)",
+            "(declare-const a (_ BitVec 4)) (declare-const b (_ BitVec 4)) (assert (= ((_ extract 1 0) a b) #b00)) (check-sat)",
+            "(declare-const a (_ BitVec 4)) (declare-const b (_ BitVec 4)) (assert (= ((_ zero_extend 1) a b) #b00000)) (check-sat)",
+            "(declare-const a (_ BitVec 4)) (declare-const b (_ BitVec 4)) (assert (= (select ((as const (Array (_ BitVec 4) (_ BitVec 4))) a) a b) a)) (check-sat)"
+        ]
+        for bad in invalidArityCases {
+            var b = Budget(maxSteps: 1_000_000, maxNodes: 100_000)
+            #expect(throws: SATError.self, "Expected arity error for: \(bad)") {
+                _ = try SMTSolver.run(source: bad, budget: &b)
+            }
+        }
     }
 }

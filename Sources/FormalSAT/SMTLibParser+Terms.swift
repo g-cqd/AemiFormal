@@ -94,19 +94,17 @@ extension SMTLibParser {
 
         private func parseOptionalCount(_ items: [SExpr]) throws(SATError) -> Int {
             if items.count == 1 { return 1 }
-            guard items.count == 2, case .atom(let s) = items[1], let n = Int(s), n >= 0 else {
-                throw .parseError("invalid push/pop depth")
-            }
-            return n
+            guard items.count == 2 else { throw .parseError("invalid push/pop depth") }
+            return try parseNonNegativeNumeral(items[1], context: "push/pop depth")
         }
 
-        func parseScalarSort(_ expr: SExpr) throws(SATError) -> SMTSort.ScalarSort {
+        mutating func parseScalarSort(_ expr: SExpr) throws(SATError) -> SMTSort.ScalarSort {
             switch expr {
                 case .atom("Bool"): return .bool
                 case .list(let items) where items.count == 3:
-                    if case .atom("_") = items[0], case .atom("BitVec") = items[1],
-                        case .atom(let wStr) = items[2], let w = Int(wStr), w > 0, w <= SMTLibParser.maxBitVecWidth
-                    {
+                    if case .atom("_") = items[0], case .atom("BitVec") = items[1] {
+                        let w = try parseNonNegativeNumeral(items[2], context: "BitVec sort width")
+                        try SMTLibParser.checkBitWidth(w, operation: "SMTLibParser.parseScalarSort", budget: &budget)
                         return .bitVec(w)
                     }
                     throw .parseError("unsupported scalar sort")
@@ -115,7 +113,7 @@ extension SMTLibParser {
             }
         }
 
-        func parseSort(_ expr: SExpr) throws(SATError) -> SMTSort {
+        mutating func parseSort(_ expr: SExpr) throws(SATError) -> SMTSort {
             if case .list(let items) = expr, items.count == 3, case .atom("Array") = items[0] {
                 return .array(index: try parseScalarSort(items[1]), element: try parseScalarSort(items[2]))
             }
@@ -139,6 +137,7 @@ extension SMTLibParser {
                         try pushTermNode(node, stack: &stack, results: &results)
                     case .buildApply(let op, let indices, let argCount):
                         guard argCount <= results.count else { throw .parseError("term stack underflow") }
+                        try validateBuiltinArity(op: op, indices: indices, argCount: argCount)
                         let args = Array(results[(results.count - argCount)...])
                         results.removeLast(argCount)
                         results.append(try intern(.apply(op: op, indices: indices, args: args)))

@@ -67,13 +67,20 @@ public enum SMTLibParser {
             }
             do { try budget.consumeSteps(operation: "SMTLibParser.lex") } catch { throw .limit(error) }
             if b == 0x22 {
-                tokens.append(.stringLit(try lexStringLiteral(bytes, index: &i)))
+                tokens.append(.stringLit(try lexStringLiteral(bytes, index: &i, budget: &budget)))
                 continue
             }
             if b == 0x7C {
                 i += 1
                 let start = i
-                while i < n && bytes[i] != 0x7C { i += 1 }
+                while i < n && bytes[i] != 0x7C {
+                    if (i - start) & 0xFF == 0 {
+                        do { try budget.consumeSteps(operation: "SMTLibParser.lexQuoted") } catch {
+                            throw .limit(error)
+                        }
+                    }
+                    i += 1
+                }
                 guard i < n else { throw .parseError("unterminated quoted symbol") }
                 tokens.append(.quotedSymbol(String(decoding: bytes[start ..< i], as: UTF8.self)))
                 i += 1
@@ -94,11 +101,18 @@ public enum SMTLibParser {
         return tokens
     }
 
-    private static func lexStringLiteral(_ bytes: [UInt8], index i: inout Int) throws(SATError) -> String {
+    private static func lexStringLiteral(
+        _ bytes: [UInt8],
+        index i: inout Int,
+        budget: inout Budget
+    ) throws(SATError) -> String {
         let n = bytes.count
         i += 1
         var out: [UInt8] = []
         while i < n {
+            if out.count & 0xFF == 0 {
+                do { try budget.consumeSteps(operation: "SMTLibParser.lexString") } catch { throw .limit(error) }
+            }
             let c = bytes[i]
             if c == 0x22 {
                 if i + 1 < n && bytes[i + 1] == 0x22 {
@@ -151,6 +165,9 @@ public enum SMTLibParser {
 
     static func decodeHexBits(_ hex: String, budget: inout Budget) throws(SATError) -> [Bool] {
         guard !hex.isEmpty else { throw .parseError("empty hex literal") }
+        guard hex.utf8.count <= maxBitVecWidth / 4 else {
+            throw .typeError("bit-vector width exceeds limit")
+        }
         let width = hex.utf8.count * 4
         try checkBitWidth(width, operation: "SMTLibParser.decodeHexBits", budget: &budget)
         var msbBits: [Bool] = []
@@ -207,6 +224,15 @@ public enum SMTLibParser {
         var bits: [Bool] = []
         bits.reserveCapacity(width)
         for _ in 0 ..< width {
+            if digits.isEmpty {
+                bits.append(contentsOf: repeatElement(false, count: width - bits.count))
+                break
+            }
+            do {
+                try budget.consumeSteps(max(1, digits.count), operation: "SMTLibParser.decodeDecimalBits")
+            } catch {
+                throw .limit(error)
+            }
             var carry = 0
             var next: [UInt8] = []
             for d in digits {

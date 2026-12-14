@@ -117,9 +117,9 @@ extension SMTSolver {
             case "not":
                 if args.count == 1 { return simplifyNot(args[0], arena: &arena) }
             case "and":
-                return simplifyBoolAC(isAnd: true, args: args, arena: &arena)
+                if args.count >= 2 { return simplifyBoolAC(isAnd: true, args: args, arena: &arena) }
             case "or":
-                return simplifyBoolAC(isAnd: false, args: args, arena: &arena)
+                if args.count >= 2 { return simplifyBoolAC(isAnd: false, args: args, arena: &arena) }
             case "=>":
                 if args.count == 2 {
                     if args[0] == args[1] { return arena.intern(.boolLit(true)) }
