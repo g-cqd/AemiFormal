@@ -23,12 +23,12 @@ extension SMTLibParser {
             }
             switch cmd {
                 case "set-logic":
-                    guard items.count == 2, case .atom(let logic) = items[1] else {
+                    guard items.count == 2, let logic = items[1].symbolName else {
                         throw .parseError("invalid set-logic command")
                     }
                     script.commands.append(.setLogic(logic))
                 case "declare-const":
-                    guard items.count == 3, case .atom(let name) = items[1] else {
+                    guard items.count == 3, let name = items[1].symbolName else {
                         throw .parseError("invalid declare-const command")
                     }
                     script.commands.append(.declareConst(name: name, sort: try parseSort(items[2])))
@@ -44,52 +44,48 @@ extension SMTLibParser {
                 case "pop":
                     script.commands.append(.pop(try parseOptionalCount(items)))
                 case "check-sat":
-                    script.commands.append(.checkSat)
+                    try parseNullaryCommand(cmd, items)
                 case "get-model":
-                    script.commands.append(.getModel)
+                    try parseNullaryCommand(cmd, items)
                 case "get-value":
                     guard items.count == 2, case .list(let symItems) = items[1] else {
                         throw .parseError("get-value expects a list of symbols")
                     }
                     var names: [String] = []
                     for sym in symItems {
-                        guard case .atom(let n) = sym else {
+                        guard let n = sym.symbolName else {
                             throw .parseError("get-value expects symbol names")
                         }
                         names.append(n)
                     }
                     script.commands.append(.getValue(names))
                 case "exit", "set-option", "set-info":
-                    break
+                    if cmd == "exit" { try parseNullaryCommand(cmd, items) }
                 default:
                     throw .unsupportedOperator("SMT command `\(cmd)`")
             }
         }
 
         private mutating func parseDeclareFun(_ items: [SExpr]) throws(SATError) {
-            guard items.count == 4, case .atom(let name) = items[1], case .list(let paramExprs) = items[2] else {
+            guard items.count == 4, let name = items[1].symbolName, case .list(let paramExprs) = items[2] else {
                 throw .parseError("invalid declare-fun command")
             }
-            var params: [SMTSort] = []
-            for p in paramExprs { params.append(try parseSort(p)) }
+            let params = try paramExprs.map { p throws(SATError) in try parseSort(p) }
             let resultSort = try parseSort(items[3])
-            if params.isEmpty {
-                script.commands.append(.declareConst(name: name, sort: resultSort))
-            } else {
-                script.commands.append(.declareFun(name: name, params: params, result: resultSort))
-            }
+            let cmd: SMTCommand =
+                params.isEmpty
+                ? .declareConst(name: name, sort: resultSort)
+                : .declareFun(name: name, params: params, result: resultSort)
+            script.commands.append(cmd)
         }
 
         private mutating func parseDefineFun(_ items: [SExpr]) throws(SATError) {
-            guard items.count == 5, case .atom(let name) = items[1], case .list(let paramExprs) = items[2] else {
+            guard items.count == 5, let name = items[1].symbolName, case .list(let paramExprs) = items[2] else {
                 throw .parseError("invalid define-fun command")
             }
-            var params: [SMTCommand.Param] = []
-            for p in paramExprs {
-                guard case .list(let pair) = p, pair.count == 2, case .atom(let pName) = pair[0] else {
-                    throw .parseError("invalid define-fun parameter")
-                }
-                params.append(.init(name: pName, sort: try parseSort(pair[1])))
+            let rawPairs = try parseNamedPairs(paramExprs, context: "define-fun parameter")
+            let params = try rawPairs.map { pair throws(SATError) in
+                SMTCommand.Param(name: pair.0, sort: try parseSort(pair.1))
             }
             let resultSort = try parseSort(items[3])
             let bodyID = try parseTerm(items[4])
@@ -104,12 +100,12 @@ extension SMTLibParser {
             return n
         }
 
-        private func parseScalarSort(_ expr: SExpr) throws(SATError) -> SMTSort.ScalarSort {
+        func parseScalarSort(_ expr: SExpr) throws(SATError) -> SMTSort.ScalarSort {
             switch expr {
                 case .atom("Bool"): return .bool
                 case .list(let items) where items.count == 3:
                     if case .atom("_") = items[0], case .atom("BitVec") = items[1],
-                        case .atom(let wStr) = items[2], let w = Int(wStr), w > 0
+                        case .atom(let wStr) = items[2], let w = Int(wStr), w > 0, w <= SMTLibParser.maxBitVecWidth
                     {
                         return .bitVec(w)
                     }
@@ -119,7 +115,7 @@ extension SMTLibParser {
             }
         }
 
-        private func parseSort(_ expr: SExpr) throws(SATError) -> SMTSort {
+        func parseSort(_ expr: SExpr) throws(SATError) -> SMTSort {
             if case .list(let items) = expr, items.count == 3, case .atom("Array") = items[0] {
                 return .array(index: try parseScalarSort(items[1]), element: try parseScalarSort(items[2]))
             }
@@ -167,6 +163,10 @@ extension SMTLibParser {
             switch node {
                 case .atom(let s):
                     results.append(try parseAtomTerm(s))
+                case .quotedSymbol(let s):
+                    results.append(try intern(.symbol(s)))
+                case .stringLit:
+                    throw .parseError("unexpected string literal in SMT term")
                 case .list(let items):
                     guard let head = items.first else { throw .parseError("empty list term") }
                     if case .atom("_") = head {
@@ -187,64 +187,12 @@ extension SMTLibParser {
             guard items.count == 3, case .list(let bindList) = items[1] else {
                 throw .parseError("invalid let expression")
             }
-            var names: [String] = []
-            var valExprs: [SExpr] = []
-            for entry in bindList {
-                guard case .list(let pair) = entry, pair.count == 2, case .atom(let name) = pair[0] else {
-                    throw .parseError("invalid let binding")
-                }
-                names.append(name)
-                valExprs.append(pair[1])
-            }
-            stack.append(.buildLet(names: names))
+            let pairs = try parseNamedPairs(bindList, context: "let binding")
+            stack.append(.buildLet(names: pairs.map(\.0)))
             stack.append(.visit(items[2]))
-            for v in valExprs.reversed() { stack.append(.visit(v)) }
+            for (_, v) in pairs.reversed() { stack.append(.visit(v)) }
         }
 
-        private func parseOperatorHead(_ head: SExpr) throws(SATError) -> (String, [Int]) {
-            switch head {
-                case .atom(let op): return (op, [])
-                case .list(let parts) where parts.count >= 3:
-                    if parts.count == 3, case .atom("as") = parts[0], case .atom("const") = parts[1] {
-                        guard case .array(let idxSort, let elemSort) = try parseSort(parts[2]) else {
-                            throw .parseError("`as const` requires an (Array Index Element) sort")
-                        }
-                        return ("const_array", [encodeScalarSortCode(idxSort), encodeScalarSortCode(elemSort)])
-                    }
-                    guard case .atom("_") = parts[0], case .atom(let op) = parts[1] else {
-                        throw .parseError("invalid indexed operator")
-                    }
-                    var indices: [Int] = []
-                    for p in parts.dropFirst(2) {
-                        guard case .atom(let s) = p, let idx = Int(s) else {
-                            throw .parseError("non-integer operator index")
-                        }
-                        indices.append(idx)
-                    }
-                    return (op, indices)
-                default:
-                    throw .parseError("invalid term operator head")
-            }
-        }
-
-        private func encodeScalarSortCode(_ sort: SMTSort.ScalarSort) -> Int {
-            if case .bitVec(let w) = sort { return w }
-            return 0
-        }
-
-        private mutating func parseAtomTerm(_ s: String) throws(SATError) -> Int {
-            if s == "true" { return try intern(.boolLit(true)) }
-            if s == "false" { return try intern(.boolLit(false)) }
-            if s.hasPrefix("#x") { return try intern(.bvLit(try SMTLibParser.decodeHexBits(String(s.dropFirst(2))))) }
-            if s.hasPrefix("#b") { return try intern(.bvLit(try SMTLibParser.decodeBinBits(String(s.dropFirst(2))))) }
-            return try intern(.symbol(s))
-        }
-
-        private mutating func parseIndexedConstant(_ items: [SExpr]) throws(SATError) -> Int {
-            guard items.count == 3, case .atom(let bvTok) = items[1], bvTok.hasPrefix("bv"),
-                case .atom(let wTok) = items[2], let width = Int(wTok), width > 0
-            else { throw .parseError("invalid indexed constant") }
-            return try intern(.bvLit(try SMTLibParser.decodeDecimalBits(String(bvTok.dropFirst(2)), width: width)))
-        }
+        var didExit = false
     }
 }

@@ -10,7 +10,7 @@ public struct BitBlaster: Sendable {
     }
 
     public mutating func freshBV(width: Int, budget: inout Budget) throws(SATError) -> [SATLiteral] {
-        guard width > 0 else { throw .typeError("bit-vector width must be positive") }
+        guard width > 0, width <= SMTLibParser.maxBitVecWidth else { throw .typeError("bit-vector width invalid") }
         var bits: [SATLiteral] = []
         bits.reserveCapacity(width)
         for _ in 0 ..< width {

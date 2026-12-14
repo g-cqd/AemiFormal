@@ -23,10 +23,9 @@ extension SMTSolver {
                 )
             case "extract", "zero_extend", "sign_extend", "concat", "bvnot", "bvneg":
                 return try evalBVStructural(op, indices: indices, args: args, blaster: &blaster, budget: &budget)
-            case "bvand", "bvor", "bvxor", "bvadd", "bvsub", "bvmul", "bvshl", "bvlshr", "bvashr":
+            case "bvand", "bvor", "bvxor", "bvadd", "bvsub", "bvmul", "bvshl", "bvlshr", "bvashr",
+                "bvudiv", "bvurem", "bvsdiv", "bvsrem":
                 return try evalBVBinary(op, args: args, blaster: &blaster, budget: &budget)
-            case "bvudiv", "bvurem", "bvsdiv", "bvsrem":
-                return try evalBVDiv(op, args: args, blaster: &blaster, budget: &budget)
             case "bvult", "bvule", "bvugt", "bvuge", "bvslt", "bvsle", "bvsgt", "bvsge":
                 return try evalBVCompare(op, args: args, blaster: &blaster, budget: &budget)
             default:
@@ -165,11 +164,11 @@ extension SMTSolver {
                 guard indices.count == 2 else { throw .typeError("`extract` requires 2 indices") }
                 return .bv(try blaster.extract(try expectBV(args, at: 0, op: op), high: indices[0], low: indices[1]))
             case "zero_extend":
-                guard indices.count == 1 else { throw .typeError("`zero_extend` requires 1 index") }
-                return .bv(blaster.zeroExtend(try expectBV(args, at: 0, op: op), by: indices[0]))
+                let a = try expectBV(args, at: 0, op: op)
+                return try evalBVExtend(op: op, signed: false, indices: indices, bits: a, blaster: &blaster)
             case "sign_extend":
-                guard indices.count == 1 else { throw .typeError("`sign_extend` requires 1 index") }
-                return .bv(blaster.signExtend(try expectBV(args, at: 0, op: op), by: indices[0]))
+                let a = try expectBV(args, at: 0, op: op)
+                return try evalBVExtend(op: op, signed: true, indices: indices, bits: a, blaster: &blaster)
             case "concat":
                 return .bv(blaster.concat(try expectBV(args, at: 0, op: op), try expectBV(args, at: 1, op: op)))
             case "bvnot":
@@ -199,19 +198,6 @@ extension SMTSolver {
             case "bvshl": return .bv(try blaster.bvshl(a, b, budget: &budget))
             case "bvlshr": return .bv(try blaster.bvlshr(a, b, budget: &budget))
             case "bvashr": return .bv(try blaster.bvashr(a, b, budget: &budget))
-            default: throw .unsupportedOperator(op)
-        }
-    }
-
-    private static func evalBVDiv(
-        _ op: String,
-        args: [BitValue],
-        blaster: inout BitBlaster,
-        budget: inout Budget
-    ) throws(SATError) -> BitValue {
-        let a = try expectBV(args, at: 0, op: op)
-        let b = try expectBV(args, at: 1, op: op)
-        switch op {
             case "bvudiv": return .bv(try blaster.bvudiv(a, b, budget: &budget))
             case "bvurem": return .bv(try blaster.bvurem(a, b, budget: &budget))
             case "bvsdiv": return .bv(try blaster.bvsdiv(a, b, budget: &budget))

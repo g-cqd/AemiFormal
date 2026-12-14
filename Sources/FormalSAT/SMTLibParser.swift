@@ -2,15 +2,29 @@ public import FormalSupport
 
 /// Strictly iterative S-expression lexer & SMT-LIB2 `QF_BV` parser (ADR-0003).
 public enum SMTLibParser {
+    /// Upper bound on bit-vector width to prevent unbounded memory amplification (RT-6).
+    public static let maxBitVecWidth = 65_536
+
     enum Token: Equatable {
         case lParen
         case rParen
         case atom(String)
+        case quotedSymbol(String)
+        case stringLit(String)
     }
 
     enum SExpr {
         case atom(String)
+        case quotedSymbol(String)
+        case stringLit(String)
         case list([SExpr])
+
+        var symbolName: String? {
+            switch self {
+                case .atom(let s), .quotedSymbol(let s): return s
+                case .stringLit, .list: return nil
+            }
+        }
     }
 
     public static func parse(_ source: String, budget: inout Budget) throws(SATError) -> SMTScript {
@@ -19,11 +33,13 @@ public enum SMTLibParser {
         var builder = ScriptBuilder(budget: budget)
         for expr in topLists {
             try builder.parseCommand(expr)
+            if builder.didExit { break }
         }
         budget = builder.budget
         return builder.script
     }
 
+    // swiftlint:disable:next cyclomatic_complexity
     private static func lex(_ source: String, budget: inout Budget) throws(SATError) -> [Token] {
         let bytes = Array(source.utf8)
         var tokens: [Token] = []
@@ -50,19 +66,25 @@ public enum SMTLibParser {
                 continue
             }
             do { try budget.consumeSteps(operation: "SMTLibParser.lex") } catch { throw .limit(error) }
+            if b == 0x22 {
+                tokens.append(.stringLit(try lexStringLiteral(bytes, index: &i)))
+                continue
+            }
             if b == 0x7C {
                 i += 1
                 let start = i
                 while i < n && bytes[i] != 0x7C { i += 1 }
                 guard i < n else { throw .parseError("unterminated quoted symbol") }
-                tokens.append(.atom(String(decoding: bytes[start ..< i], as: UTF8.self)))
+                tokens.append(.quotedSymbol(String(decoding: bytes[start ..< i], as: UTF8.self)))
                 i += 1
                 continue
             }
             let start = i
             while i < n {
                 let c = bytes[i]
-                if c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D || c == 0x28 || c == 0x29 || c == 0x3B {
+                if c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D || c == 0x28 || c == 0x29 || c == 0x3B
+                    || c == 0x22 || c == 0x7C
+                {
                     break
                 }
                 i += 1
@@ -70,6 +92,27 @@ public enum SMTLibParser {
             tokens.append(.atom(String(decoding: bytes[start ..< i], as: UTF8.self)))
         }
         return tokens
+    }
+
+    private static func lexStringLiteral(_ bytes: [UInt8], index i: inout Int) throws(SATError) -> String {
+        let n = bytes.count
+        i += 1
+        var out: [UInt8] = []
+        while i < n {
+            let c = bytes[i]
+            if c == 0x22 {
+                if i + 1 < n && bytes[i + 1] == 0x22 {
+                    out.append(0x22)
+                    i += 2
+                    continue
+                }
+                i += 1
+                return String(decoding: out, as: UTF8.self)
+            }
+            out.append(c)
+            i += 1
+        }
+        throw .parseError("unterminated string literal")
     }
 
     private static func parseSExprs(_ tokens: [Token], budget: inout Budget) throws(SATError) -> [SExpr] {
@@ -89,16 +132,29 @@ public enum SMTLibParser {
                     stack[stack.count - 1].append(.list(finished))
                 case .atom(let s):
                     stack[stack.count - 1].append(.atom(s))
+                case .quotedSymbol(let s):
+                    stack[stack.count - 1].append(.quotedSymbol(s))
+                case .stringLit(let s):
+                    stack[stack.count - 1].append(.stringLit(s))
             }
         }
         guard stack.count == 1 else { throw .parseError("unclosed `(` in SMT-LIB2 input") }
         return stack[0]
     }
 
-    static func decodeHexBits(_ hex: String) throws(SATError) -> [Bool] {
+    static func checkBitWidth(_ width: Int, operation: String, budget: inout Budget) throws(SATError) {
+        guard width > 0, width <= maxBitVecWidth else {
+            throw .typeError("bit-vector width \(width) out of bounds")
+        }
+        do { try budget.checkNodes(width, operation: operation) } catch { throw .limit(error) }
+    }
+
+    static func decodeHexBits(_ hex: String, budget: inout Budget) throws(SATError) -> [Bool] {
         guard !hex.isEmpty else { throw .parseError("empty hex literal") }
+        let width = hex.utf8.count * 4
+        try checkBitWidth(width, operation: "SMTLibParser.decodeHexBits", budget: &budget)
         var msbBits: [Bool] = []
-        msbBits.reserveCapacity(hex.count * 4)
+        msbBits.reserveCapacity(width)
         for b in hex.utf8 {
             let nibble: UInt8
             if b >= 0x30 && b <= 0x39 {
@@ -118,9 +174,12 @@ public enum SMTLibParser {
         return Array(msbBits.reversed())
     }
 
-    static func decodeBinBits(_ bin: String) throws(SATError) -> [Bool] {
+    static func decodeBinBits(_ bin: String, budget: inout Budget) throws(SATError) -> [Bool] {
         guard !bin.isEmpty else { throw .parseError("empty binary literal") }
+        let width = bin.utf8.count
+        try checkBitWidth(width, operation: "SMTLibParser.decodeBinBits", budget: &budget)
         var msbBits: [Bool] = []
+        msbBits.reserveCapacity(width)
         for b in bin.utf8 {
             if b == 0x30 {
                 msbBits.append(false)
@@ -133,15 +192,17 @@ public enum SMTLibParser {
         return Array(msbBits.reversed())
     }
 
-    static func decodeDecimalBits(_ dec: String, width: Int) throws(SATError) -> [Bool] {
+    static func decodeDecimalBits(_ dec: String, width: Int, budget: inout Budget) throws(SATError) -> [Bool] {
         guard !dec.isEmpty else { throw .parseError("empty decimal bv literal") }
-        if width <= 64, let val = UInt64(dec) {
-            return (0 ..< width).map { ((val >> UInt64($0)) & 1) != 0 }
-        }
+        try checkBitWidth(width, operation: "SMTLibParser.decodeDecimalBits", budget: &budget)
         var digits: [UInt8] = []
+        digits.reserveCapacity(dec.utf8.count)
         for b in dec.utf8 {
             guard b >= 0x30 && b <= 0x39 else { throw .parseError("invalid decimal bv literal `\(dec)`") }
             digits.append(b - 0x30)
+        }
+        if width <= 64, let val = UInt64(dec) {
+            return (0 ..< width).map { ((val >> UInt64($0)) & 1) != 0 }
         }
         var bits: [Bool] = []
         bits.reserveCapacity(width)
