@@ -17,7 +17,7 @@ Pure-Swift 6 formal verification, model checking, SMT solving, and Lean 4 proof-
 | Infrastructure | `FormalStore` | Versioned CRC32C `FormalContainer` (`AFST` v1), `WritableFileMap`, `DiskFingerprintSet` |
 | Infrastructure | `FormalPretty` | Non-recursive Wadler/Lindig width-aware pretty printer (`PrettyDoc`, `PrettyRenderer`) |
 | Infrastructure | `FormalParsing` | Overlapping-interval `PrecedenceTable`, flat `SyntaxTape`, error-recovering `FormalParsingKit` |
-| Solvers | `FormalSAT` | Iterative CDCL SAT solver (flat clause arena, 8-byte binary watches, LBD/`reduceDB`, vivification, RUP), word-level AC & interval-narrowing `QF_BV` / `QF_ABV` / `QF_UF` SMT-LIB 2 solver |
+| Solvers | `FormalSAT` | Iterative CDCL SAT solver (flat clause arena, 8-byte binary watches, LBD/`reduceDB`, vivification, watched-literal RUP), sort-checked `QF_BV` / `QF_ABV` / `QF_UF` SMT-LIB 2 solver with two-way array extensionality |
 | TLA+ | `TLACore` | Non-recursive TLA+ lexer, parser (`CHOOSE`, `LET`, `CASE`, `EXCEPT`, `INSTANCE`), level checker, `.cfg` parser |
 | TLA+ | `TLC` | Compiled dense-slot & bytecode VM (`TLABytecodeVM`), sequential/parallel/frontier-only/disk-spilled BFS, Tarjan liveness, symmetry, checkpoints, ample-set POR, Assume-Guarantee |
 | TLA+ | `Symbolic` | Bounded Model Checking (BMC), 1-step & k-induction, iterative IC3/PDR, parameterized N-process `SymbolicCountingAbstraction` |
@@ -51,6 +51,13 @@ aformal lsp
 | **100,000,013-line (2.2 GB) Lean 4 export** (`--stream`) | `19.99 s` (`5.0M lines/s`), `77.2 MB` peak RSS |
 | **TLC 1,048,576 states / 4,063,232 transitions** (`--frontier-only`) | `1.45 s` (`~723k states/s`), `73.8 MB` peak RSS |
 | **All 35 self-verification SMT-LIB 2 VCs** (`Proofs/smt/*.smt2`) | Faster than Z3 5.4.1 with 100% verdict agreement |
+
+## Trusted Computing Base & Scope (H9)
+
+- **RUP Certificates (`checkCertified`)**: `RUPChecker` independently certifies propositional UNSAT of the bit-blasted Tseitin CNF against `CDCLSolver`. The SMT-LIB 2 lexer/parser, sort checker, pre-blasting rewriters, bit-blaster, and array/UF encoders remain inside the TCB.
+- **Symbolic / TLAPS Integer Arithmetic**: TLA+ `Integers` arithmetic is encoded over signed `bitWidth`-bit two's-complement bit-vectors with explicit overflow obligations and TLA+ floor division/modulo; any reachable overflow under the inductive hypothesis or obligation premises fails closed (`.inconclusive` / `.failed`).
+- **TLC Simulation & BMC**: `--simulate` and `--mode bmc` return explicit bounded-safe verdicts with non-zero exit code `2` and are never reported as exhaustive proofs.
+- **LeanKernel**: Enforces declaration admission order, pins standard axiom and `Quot` primitive types, checks nested strict positivity, and isolates `unsafe`/`partial` declarations from safe theorems.
 
 ## Development
 
