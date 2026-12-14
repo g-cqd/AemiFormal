@@ -48,4 +48,11 @@ public enum SMTTerm: Hashable, Sendable {
                 hasher.combine(body)
         }
     }
+
+    func equalLiteral(_ other: SMTTerm) -> Bool? {
+        switch (self, other) {
+            case (.boolLit, .boolLit), (.bvLit, .bvLit): self == other
+            default: nil
+        }
+    }
 }

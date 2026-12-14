@@ -187,14 +187,6 @@ public enum SMTSolver {
             theory: TheoryContext(ufDecls: active.ufDecls, ufDefs: active.ufDefs),
             budget: budget
         )
-        let activeWidths =
-            recordProof
-            ? [:]
-            : inferActiveBitWidths(
-                terms: effectiveTerms,
-                assertions: effectiveAssertions,
-                declared: active.declared
-            )
         let defPlan =
             recordProof
             ? DefinitionalPlan(orderedDefs: [], definedNames: [], remainingAssertions: effectiveAssertions)
@@ -208,13 +200,7 @@ public enum SMTSolver {
                 case .bool:
                     evalCtx.env[name] = .bool(try evalCtx.blaster.aig.freshLiteral(budget: &evalCtx.budget))
                 case .bitVec(let w):
-                    if let activeBits = activeWidths[name], activeBits < w {
-                        var bits = try evalCtx.blaster.freshBV(width: activeBits, budget: &evalCtx.budget)
-                        bits.append(contentsOf: repeatElement(evalCtx.blaster.aig.falseLit, count: w - activeBits))
-                        evalCtx.env[name] = .bv(bits)
-                    } else {
-                        evalCtx.env[name] = .bv(try evalCtx.blaster.freshBV(width: w, budget: &evalCtx.budget))
-                    }
+                    evalCtx.env[name] = .bv(try evalCtx.blaster.freshBV(width: w, budget: &evalCtx.budget))
                 case .array(let idx, let elem):
                     evalCtx.env[name] = .array(evalCtx.theory.freshArray(index: idx, element: elem))
             }

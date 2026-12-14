@@ -149,7 +149,7 @@ extension SMTSolver {
             case "=":
                 if args.count == 2 {
                     if args[0] == args[1] { return arena.intern(.boolLit(true)) }
-                    if let eqLit = compareEqualLiterals(arena.terms[args[0]], arena.terms[args[1]]) {
+                    if let eqLit = arena.terms[args[0]].equalLiteral(arena.terms[args[1]]) {
                         return arena.intern(.boolLit(eqLit))
                     }
                     let lo = min(args[0], args[1])
@@ -159,7 +159,7 @@ extension SMTSolver {
             case "distinct":
                 if args.count == 2 {
                     if args[0] == args[1] { return arena.intern(.boolLit(false)) }
-                    if let eqLit = compareEqualLiterals(arena.terms[args[0]], arena.terms[args[1]]) {
+                    if let eqLit = arena.terms[args[0]].equalLiteral(arena.terms[args[1]]) {
                         return arena.intern(.boolLit(!eqLit))
                     }
                 }
@@ -202,7 +202,7 @@ extension SMTSolver {
         var curArray = arrayID
         while case .apply("store", _, let sArgs) = arena.terms[curArray], sArgs.count == 3 {
             if sArgs[1] == indexID { return sArgs[2] }
-            if let eq = compareEqualLiterals(arena.terms[sArgs[1]], arena.terms[indexID]), !eq {
+            if let eq = arena.terms[sArgs[1]].equalLiteral(arena.terms[indexID]), !eq {
                 curArray = sArgs[0]
                 continue
             }
