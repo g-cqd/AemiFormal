@@ -1,0 +1,49 @@
+name: Soundness Oracles (O1-O3)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "15 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oracles-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
+
+jobs:
+  oracles:
+    name: Differential Oracles (O1 SMT vs Z3, O2 RUP, O3 TLC)
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+
+      - name: Install Z3
+        run: brew install z3
+
+      - name: Build release aformal and run O2 (CDCL/RUP)
+        run: |
+          swift test -c release --enable-testable-imports --filter CDCLAndRUPOracleTests
+          swift build -c release --product aformal
+
+      - name: Run O1 (SMT differential vs Z3 across all 8 profiles)
+        run: |
+          AFORMAL="$(swift build -c release --show-bin-path)/aformal"
+          for profile in bv-small bv-deep bv-wide bv-odd abv abv-eq ufbv uf; do
+            AFORMAL="$AFORMAL" NARY=1 DEFS=1 python3 Scripts/oracles/smt_diff_fuzz.py "$profile" 42 500
+          done
+          for mode in narrow odd sub32; do
+            AFORMAL="$AFORMAL" python3 Scripts/oracles/smt_struct_fuzz.py "$mode" 42 500
+          done
+
+      - name: Run O3 (TLC multi-mode differential oracle)
+        run: |
+          AFORMAL="$(swift build -c release --show-bin-path)/aformal"
+          AFORMAL="$AFORMAL" python3 Scripts/oracles/tlc_diff_fuzz.py 42 200

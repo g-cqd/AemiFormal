@@ -10,3 +10,4 @@ _site/
 DerivedData/
 Package.resolved
 target/
+__pycache__/
