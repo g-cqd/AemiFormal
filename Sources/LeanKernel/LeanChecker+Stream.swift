@@ -242,6 +242,9 @@ extension LeanChecker {
             }
         }
         clearCaches()
+        if Self.isBinaryNatOp(name) {
+            try registerNatOpIfCanonical(name, decl: decl)
+        }
         env.restoreScratch(checkpoint)
     }
 }

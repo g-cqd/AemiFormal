@@ -25,18 +25,18 @@
 
 ; obligation: searchMidpoint_trap-freedom_3 (checked `+` does not overflow)
 (push)
-(assert (and (and (bvsge |lo| (_ bv0 64)) (bvsle |lo| |hi|)) (not (= (bvadd ((_ sign_extend 1) |lo|) ((_ sign_extend 1) (bvashr (bvsub |hi| |lo|) (_ bv1 64)))) ((_ sign_extend 1) ((_ extract 63 0) (bvadd ((_ sign_extend 1) |lo|) ((_ sign_extend 1) (bvashr (bvsub |hi| |lo|) (_ bv1 64))))))))))
+(assert (and (and (bvsge |lo| (_ bv0 64)) (bvsle |lo| |hi|)) (not (= (bvadd ((_ sign_extend 1) |lo|) ((_ sign_extend 1) (ite (bvsge (_ bv1 64) (_ bv0 64)) (ite (bvslt (_ bv1 64) (_ bv64 64)) (bvashr (bvsub |hi| |lo|) (_ bv1 64)) (ite (bvslt (bvsub |hi| |lo|) (_ bv0 64)) (bvnot (_ bv0 64)) (_ bv0 64))) (ite (bvult (bvneg (_ bv1 64)) (_ bv64 64)) (bvshl (bvsub |hi| |lo|) (bvneg (_ bv1 64))) (_ bv0 64))))) ((_ sign_extend 1) ((_ extract 63 0) (bvadd ((_ sign_extend 1) |lo|) ((_ sign_extend 1) (ite (bvsge (_ bv1 64) (_ bv0 64)) (ite (bvslt (_ bv1 64) (_ bv64 64)) (bvashr (bvsub |hi| |lo|) (_ bv1 64)) (ite (bvslt (bvsub |hi| |lo|) (_ bv0 64)) (bvnot (_ bv0 64)) (_ bv0 64))) (ite (bvult (bvneg (_ bv1 64)) (_ bv64 64)) (bvshl (bvsub |hi| |lo|) (bvneg (_ bv1 64))) (_ bv0 64)))))))))))
 (check-sat)
 (pop)
 
 ; obligation: searchMidpoint_ensures_1 (postcondition `result >= lo` holds on all exit paths)
 (push)
-(assert (and (and (bvsge |lo| (_ bv0 64)) (bvsle |lo| |hi|)) (not (bvsge (bvadd |lo| (bvashr (bvsub |hi| |lo|) (_ bv1 64))) |lo|))))
+(assert (and (and (bvsge |lo| (_ bv0 64)) (bvsle |lo| |hi|)) (not (bvsge (bvadd |lo| (ite (bvsge (_ bv1 64) (_ bv0 64)) (ite (bvslt (_ bv1 64) (_ bv64 64)) (bvashr (bvsub |hi| |lo|) (_ bv1 64)) (ite (bvslt (bvsub |hi| |lo|) (_ bv0 64)) (bvnot (_ bv0 64)) (_ bv0 64))) (ite (bvult (bvneg (_ bv1 64)) (_ bv64 64)) (bvshl (bvsub |hi| |lo|) (bvneg (_ bv1 64))) (_ bv0 64)))) |lo|))))
 (check-sat)
 (pop)
 
 ; obligation: searchMidpoint_ensures_2 (postcondition `result <= hi` holds on all exit paths)
 (push)
-(assert (and (and (bvsge |lo| (_ bv0 64)) (bvsle |lo| |hi|)) (not (bvsle (bvadd |lo| (bvashr (bvsub |hi| |lo|) (_ bv1 64))) |hi|))))
+(assert (and (and (bvsge |lo| (_ bv0 64)) (bvsle |lo| |hi|)) (not (bvsle (bvadd |lo| (ite (bvsge (_ bv1 64) (_ bv0 64)) (ite (bvslt (_ bv1 64) (_ bv64 64)) (bvashr (bvsub |hi| |lo|) (_ bv1 64)) (ite (bvslt (bvsub |hi| |lo|) (_ bv0 64)) (bvnot (_ bv0 64)) (_ bv0 64))) (ite (bvult (bvneg (_ bv1 64)) (_ bv64 64)) (bvshl (bvsub |hi| |lo|) (bvneg (_ bv1 64))) (_ bv0 64)))) |hi|))))
 (check-sat)
 (pop)

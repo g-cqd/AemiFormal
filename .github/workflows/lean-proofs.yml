@@ -230,7 +230,7 @@ jobs:
           .build/release/aformal tlaps Proofs/models/InductiveBudget.tlaps.tla --bits 8
 
   fcheck-stage0-verify:
-    name: Stage-0 fcheck v0.11.3 Zero-Z3 Proof Gate (Acyclic Pure-Swift Bootstrap)
+    name: Stage-0 fcheck v0.12.9 Zero-Z3 Proof Gate (Acyclic Pure-Swift Bootstrap)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -239,20 +239,20 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install pinned released fcheck v0.11.3 (zero external Z3)
+      - name: Install pinned released fcheck v0.12.9 (zero external Z3)
         shell: bash
         run: |
           curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o /tmp/fcheck.tar.gz \
-            https://github.com/g-cqd/fcheck/releases/download/v0.11.3/fcheck-0.11.3-linux-x86_64.tar.gz
-          echo "e2492aadd8014b8c366f175abf24e75c60599715a5f63ba77a15f7ddbbc762ce  /tmp/fcheck.tar.gz" | sha256sum -c -
+            https://github.com/g-cqd/fcheck/releases/download/v0.12.9/fcheck-0.12.9-linux-x86_64.tar.gz
+          echo "bd08c8cd0322d07d6f9313d3ae04e2b61a1ba59aa0fb5127a4bbd5a8b3b213c1  /tmp/fcheck.tar.gz" | sha256sum -c -
           tar -xzf /tmp/fcheck.tar.gz -C /tmp
           rm -f /tmp/fcheck.tar.gz
-          /tmp/fcheck-0.11.3-linux-x86_64/fcheck --version
+          /tmp/fcheck-0.12.9-linux-x86_64/fcheck --version
 
       - name: Verify contracts, SMT/Lean artifacts, TLA+ & TLAPS self-models, and receipt (zero Z3)
         shell: bash
         run: |
-          FCHECK=/tmp/fcheck-0.11.3-linux-x86_64/fcheck
+          FCHECK=/tmp/fcheck-0.12.9-linux-x86_64/fcheck
           "$FCHECK" check Sources
           "$FCHECK" verify Sources --solver aemiformal --emit-smt2 Proofs/smt --emit-lean-project Proofs/AemiFormalSpec --module-name AemiFormalSpec --check-generated
           "$FCHECK" proofs Sources --verify-smt --strict --receipt /tmp/ci-receipt.json

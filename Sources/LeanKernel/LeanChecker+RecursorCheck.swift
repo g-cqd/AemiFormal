@@ -56,12 +56,19 @@ extension LeanChecker {
             try validateRecursorRules(ctx)
         } else {
             // Nested / mutual recursor (e.g. `Lean.Syntax.rec` / `rec_1` / `rec_2` with `numMotives >= 2`):
-            // verify every rule RHS is well-typed AND the return type is headed by one of the motive
-            // binders (never an arbitrary forged `∀A:Prop, A`!).
-            guard info.numMotives >= 2, info.numMinors >= indInfo.constructors.count, !info.rules.isEmpty else {
+            // Report #15 §3 (`r6`/`r7`): ONLY permit multi-motive recursors when the inductive is
+            // ACTUALLY mutual (`mutualInductives.count >= 2`) or has nested inductive constructor
+            // fields (e.g. `Array Syntax` in `Lean.Syntax`) — NEVER allow a plain single inductive
+            // like `True` to forge `numMotives: 2` and bypass `validateRecursorType`!
+            let isMutual = (env.mutualInductives[indInfo.name]?.count ?? 1) >= 2
+            let isGenuineNestedOrMutual = isMutual ? true : (try inductiveHasNestedConstructorField(indInfo))
+            guard isGenuineNestedOrMutual,
+                info.numMotives >= 2, info.numMinors >= indInfo.constructors.count, !info.rules.isEmpty
+            else {
                 throw .typeMismatch(
                     declaration: info.name,
-                    detail: "auxiliary recursor `\(info.name)` has invalid nested/mutual arity"
+                    detail:
+                        "recursor `\(info.name)` claims multi-motive arity on non-nested/non-mutual `\(indInfo.name)`"
                 )
             }
             try validateNestedRecursorShape(info)

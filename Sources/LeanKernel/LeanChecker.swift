@@ -35,6 +35,7 @@ public struct LeanChecker: Sendable {
     var currentDeclName: String = ""
     var natCanonicalValidated = false
     var stringCanonicalValidated = false
+    var natOpAccelCache: [String: Bool] = [:]
     var whnfCache: [Int: Int] = [:]
     var whnfCoreCache: [Int: Int] = [:]
     var inferCache: [Int: Int] = [:]

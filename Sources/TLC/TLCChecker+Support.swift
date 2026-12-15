@@ -1,57 +1,12 @@
 internal import FormalKernels
-public import FormalSupport
-public import TLACore
+internal import FormalSupport
+internal import TLACore
 
 extension TLCChecker {
     struct LayerNode: Sendable {
         let state: TLAState
         let parent: Int?
         let depth: Int
-    }
-
-    /// Checks a `.cfg` `PROPERTY` under strict TLA+ semantics (Report #14 B `U01`, `U02`):
-    /// `[][Action]_vars` over every reachable transition, or `Init => P` for a state predicate.
-    public static func checkProperty(
-        module: TLAModule,
-        config: TLAConfig,
-        property propertyName: String,
-        budget: inout Budget
-    ) throws(TLAError) -> TLCResult {
-        let (initBody, nextBody) = try resolveInitNext(in: module, config: config)
-        guard let propDef = module.definitions[propertyName] else {
-            throw .evalError("missing PROPERTY `\(propertyName)`")
-        }
-        if case .boxAction(let actionBody, _) = module.exprs[propDef.body] {
-            return try checkBoxActionProperty(
-                name: propertyName,
-                bodies: (initBody, nextBody, actionBody),
-                module: module,
-                config: config,
-                budget: &budget
-            )
-        }
-        let constants = try resolveConstantsShared(config.constants, in: module, budget: &budget)
-        let constraints = try resolveConstraintsShared(config.constraints, in: module)
-        var eval = TLAEvaluator(module: module, constants: constants, budget: budget)
-        var checked = 0
-        for state in try eval.initialStates(predicate: initBody)
-        where try satisfiesConstraints(constraints, on: state, evaluator: &eval) {
-            checked += 1
-            guard case .bool(let ok) = try eval.eval(propDef.body, state: state.values) else {
-                throw .evalError("PROPERTY `\(propertyName)` did not evaluate to Bool")
-            }
-            if !ok {
-                budget = eval.budget
-                return TLCResult(
-                    verdict: .livenessViolated(name: propertyName, stem: [state], cycle: [state]),
-                    distinctStates: checked,
-                    transitionsChecked: 0,
-                    diameter: 0
-                )
-            }
-        }
-        budget = eval.budget
-        return TLCResult(verdict: .ok, distinctStates: checked, transitionsChecked: 0, diameter: 0)
     }
 
     static func resolveConstraintsShared(_ names: [String], in module: TLAModule) throws(TLAError) -> [(
@@ -146,6 +101,9 @@ extension TLCChecker {
     }
 
     /// Resolves `(initBody, nextBody)` from explicit `INIT`/`NEXT` or `SPECIFICATION Spec` (`Init /\ [][Next]_vars`).
+    /// Report #16 §3 (`M5SpecOtherVars`): verifies that the subscript `vars` of `[][Next]_vars`
+    /// covers ALL module variables (leaving a variable out of `vars` permits arbitrary stuttering
+    /// changes to that variable in TLA+, which our `Next`-only step checker cannot soundly drop!).
     static func resolveInitNext(in module: TLAModule, config: TLAConfig) throws(TLAError) -> (
         initBody: Int, nextBody: Int
     ) {
@@ -157,10 +115,48 @@ extension TLCChecker {
         if let specName = config.specName, let specDef = module.definitions[specName],
             case .binary(.and, let lhs, let rhs) = module.exprs[specDef.body]
         {
-            if case .boxAction(let action, _) = module.exprs[rhs] { return (lhs, action) }
-            if case .boxAction(let action, _) = module.exprs[lhs] { return (rhs, action) }
+            if case .boxAction(let action, let varsExpr) = module.exprs[rhs] {
+                try validateBoxActionVars(varsExpr, in: module)
+                return (lhs, action)
+            }
+            if case .boxAction(let action, let varsExpr) = module.exprs[lhs] {
+                try validateBoxActionVars(varsExpr, in: module)
+                return (rhs, action)
+            }
         }
         throw .evalError("missing INIT/NEXT or `SPECIFICATION` (`Init /\\ [][Next]_vars`) in module `\(module.name)`")
+    }
+
+    private static func validateBoxActionVars(_ varsName: String, in module: TLAModule) throws(TLAError) {
+        guard !module.variables.isEmpty else { return }
+        var mentioned: Set<String> = []
+        if module.variables.contains(varsName) {
+            mentioned.insert(varsName)
+        } else if let def = module.definitions[varsName], def.parameters.isEmpty {
+            var stack = [def.body]
+            var expandedDefs: Set<String> = [varsName]
+            while let id = stack.popLast() {
+                guard id >= 0, id < module.exprs.count else { continue }
+                switch module.exprs[id] {
+                    case .ident(let name):
+                        if module.variables.contains(name) {
+                            mentioned.insert(name)
+                        } else if let sub = module.definitions[name], sub.parameters.isEmpty,
+                            expandedDefs.insert(name).inserted
+                        {
+                            stack.append(sub.body)
+                        }
+                    case .tupleLiteral(let xs), .setLiteral(let xs):
+                        stack.append(contentsOf: xs)
+                    default:
+                        break
+                }
+            }
+        }
+        let missing = module.variables.filter { !mentioned.contains($0) }
+        if !missing.isEmpty {
+            throw .evalError("`[][Next]_\(varsName)` omits variable(s) \(missing.joined(separator: ", "))")
+        }
     }
 
     static func resolveConstantsShared(

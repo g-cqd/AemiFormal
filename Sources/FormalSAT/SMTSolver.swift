@@ -174,18 +174,10 @@ public enum SMTSolver {
         let sortedDecls = active.declared.sorted(by: { $0.key < $1.key })
         let effectiveTerms: [SMTTerm]
         let effectiveAssertions: [Int]
-        if active.ufDefs.isEmpty {
+        if !recordProof && active.ufDefs.isEmpty {
             let simplified = try simplifyAssertions(terms: terms, assertions: active.assertions, budget: &budget)
             if simplified.triviallyUnsat {
-                let cert: SMTProofCertificate? =
-                    recordProof
-                    ? SMTProofCertificate(
-                        originalClauseCount: 1,
-                        proofStepCount: 1,
-                        verifiedByRUP: true,
-                        rupProof: [[]]
-                    ) : nil
-                return StateCheckOutput(result: .unsat, model: [:], sortedDecls: sortedDecls, certificate: cert)
+                return StateCheckOutput(result: .unsat, model: [:], sortedDecls: sortedDecls, certificate: nil)
             }
             effectiveTerms = simplified.terms
             effectiveAssertions = simplified.assertions
@@ -201,7 +193,7 @@ public enum SMTSolver {
             budget: budget
         )
         let defPlan =
-            !active.ufDefs.isEmpty
+            (recordProof || !active.ufDefs.isEmpty)
             ? DefinitionalPlan(orderedDefs: [], definedNames: [], remainingAssertions: effectiveAssertions)
             : try extractDefinitionalPlan(
                 terms: effectiveTerms,

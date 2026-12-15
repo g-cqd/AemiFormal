@@ -26,6 +26,14 @@ extension LeanChecker {
         let baseExprCount = env.exprs.count
         let baseLevelCount = env.levels.count
 
+        // Pre-verify any binary `Nat.*` primitive definitions before checking this range so `whnf`
+        // performs only O(1) lookup (`natOpAccelCache`) with zero call-graph cycle (Report #15 §3)!
+        for natOp in ["Nat.add", "Nat.sub", "Nat.mul", "Nat.div", "Nat.mod", "Nat.ble", "Nat.beq"] {
+            if let opDecl = env.declarations[natOp], let opIdx = orderMap[natOp], opIdx < range.lowerBound {
+                try registerNatOpIfCanonical(natOp, decl: opDecl)
+            }
+        }
+
         for idx in range {
             let name = env.declarationOrder[idx]
             if env.unsafeDeclarations.contains(name) { continue }
@@ -119,6 +127,9 @@ extension LeanChecker {
                 }
             }
             clearCaches()
+            if Self.isBinaryNatOp(name) {
+                try registerNatOpIfCanonical(name, decl: decl)
+            }
             env.restoreScratch(checkpoint)
         }
         return axiomsMap

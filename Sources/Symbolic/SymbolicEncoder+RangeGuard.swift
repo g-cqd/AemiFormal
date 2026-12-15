@@ -3,19 +3,16 @@ public import FormalSupport
 public import TLACore
 
 extension SymbolicEncoder {
-    /// Verifies that every integer comparison inside a formula is sound over mathematical `Z`
-    /// rather than silently emptied by the finite signed bit-vector range (Report #14 A: `P1Disj`,
-    /// `P15IfDisj`, `P16LocalDef`, `S4DisjNext`).
+    /// Verifies that every disjunctive branch AND every sensitive integer comparison in `exprIDs`
+    /// is sound over mathematical `Z` rather than silently emptied by the finite signed bit-vector
+    /// range (Report #14 A `P1Disj`/`S4DisjNext`, Report #16 §2 `A1SplitDiv`/`A4Mod`).
     ///
-    /// Specifically, when an expression contains a signed division/multiplication/constant comparison
-    /// (e.g. `x \div 1024 > 600`), that disjunct or `IF` condition can become vacuously `FALSE` at
-    /// 16-bit and 20-bit while being satisfiable over `Z` (`x = 615424`)!
-    ///
-    /// This iterative check walks the expanded AST (including `IF`, `\/`, `/\`, local definitions)
-    /// and collects every atomic comparison (`=`, `#`, `<`, `<=`, `>`, `>=`) that contains any
-    /// `\div`, `%`, or `*` operator (or literal whose magnitude exceeds `2^(w-4)`). For each such
-    /// non-linear / scaling predicate `P`, if `P` is `UNSAT` in signed `w`-bit arithmetic, we flag
-    /// the formula as potentially bit-width-truncated (inconclusive — never falsely `PROVED` over `Z`)!
+    /// Checks BOTH:
+    /// 1. Every individual disjunct of a top-level `\/` (after expanding zero-arg definitions) that
+    ///    contains `\div`, `%`, `*`, or a large literal must be satisfiable in signed `bitWidth`!
+    ///    (Catches `A1SplitDiv`: `(y = x \div 32 /\ y \div 32 > 600)` and `A4Mod`: `(y > 19000 /\ x % 32 = 0)`
+    ///    where each conjunct alone is SAT but their conjunction is emptied by 16/20-bit bounds!)
+    /// 2. Every individual sensitive comparison inside `IF`/nested formulas must also be satisfiable.
     public static func hasTruncatedIntegerPredicate(
         exprIDs: [Int],
         module: TLAModule,
@@ -23,9 +20,13 @@ extension SymbolicEncoder {
         config: SymbolicConfig,
         budget: inout Budget
     ) throws(SymbolicError) -> Bool {
+        let disjuncts = collectSensitiveDisjuncts(exprIDs: exprIDs, module: module, bitWidth: config.bitWidth)
         let preds = collectSensitiveComparisons(exprIDs: exprIDs, module: module, bitWidth: config.bitWidth)
-        guard !preds.isEmpty else { return false }
-        for predID in preds {
+        var toCheck: [Int] = []
+        var seen: Set<Int> = []
+        for id in disjuncts + preds where seen.insert(id).inserted { toCheck.append(id) }
+        guard !toCheck.isEmpty else { return false }
+        for predID in toCheck {
             var b = SymbolicTermBuilder()
             b.declareStepVariables(variables: module.variables, sorts: sorts, step: 0)
             b.declareStepVariables(variables: module.variables, sorts: sorts, step: 1)
@@ -38,9 +39,6 @@ extension SymbolicEncoder {
                 nextStep: 1
             )
             let enc = try SymbolicEncoder.encodeChecked(req, builder: &b, budget: &budget)
-            // Check BOTH that `pred` is satisfiable inside the bit-width AND that `pred` does NOT
-            // merely rely on overflowing subexpressions (if `pred` is UNSAT at `bitWidth`, it may
-            // still be SAT over mathematical Z, e.g., `x \div 1024 > 600`!).
             b.assertTerm(enc.formula)
             let sat: SMTCheckResult
             do {
@@ -53,6 +51,36 @@ extension SymbolicEncoder {
             }
         }
         return false
+    }
+
+    private static func collectSensitiveDisjuncts(
+        exprIDs: [Int],
+        module: TLAModule,
+        bitWidth: Int
+    ) -> [Int] {
+        let safeLitLimit = bitWidth >= 64 ? (Int.max / 16) : (1 << max(2, bitWidth - 4))
+        var out: [Int] = []
+        var stack = exprIDs
+        var expandedDefs: Set<String> = []
+        while let id = stack.popLast() {
+            guard id >= 0, id < module.exprs.count else { continue }
+            switch module.exprs[id] {
+                case .binary(.or, let l, let r):
+                    stack.append(r)
+                    stack.append(l)
+                case .ident(let name):
+                    if let def = module.definitions[name], def.parameters.isEmpty,
+                        expandedDefs.insert(name).inserted
+                    {
+                        stack.append(def.body)
+                    }
+                default:
+                    if containsScalingOrLargeLit(exprID: id, module: module, safeLitLimit: safeLitLimit) {
+                        out.append(id)
+                    }
+            }
+        }
+        return out
     }
 
     /// Collects all comparison AST nodes (including inside `\/`, `IF`, and expanded definitions)

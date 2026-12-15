@@ -1,7 +1,7 @@
 internal import FormalSupport
 
 extension SMTLibParser.ScriptBuilder {
-    mutating func parseNullaryCommand(_ cmd: String, _ items: [SMTLibParser.SExpr]) throws(SATError) {
+    mutating func parseNullaryCommand(_ cmd: String, _ items: [Int]) throws(SATError) {
         guard items.count == 1 else { throw .parseError("invalid \(cmd) command") }
         switch cmd {
             case "check-sat": script.commands.append(.checkSat)
@@ -12,22 +12,24 @@ extension SMTLibParser.ScriptBuilder {
     }
 
     func parseNamedPairs(
-        _ exprs: [SMTLibParser.SExpr],
+        _ exprIDs: ArraySlice<Int>,
         context: String
-    ) throws(SATError) -> [(String, SMTLibParser.SExpr)] {
-        var pairs: [(String, SMTLibParser.SExpr)] = []
-        pairs.reserveCapacity(exprs.count)
-        for entry in exprs {
-            guard case .list(let pair) = entry, pair.count == 2, let name = pair[0].symbolName else {
+    ) throws(SATError) -> [(String, Int)] {
+        var pairs: [(String, Int)] = []
+        pairs.reserveCapacity(exprIDs.count)
+        for entryID in exprIDs {
+            guard let pair = arena.listSlice(entryID), pair.count == 2,
+                let name = arena.symbolName(pair[pair.startIndex])
+            else {
                 throw .parseError("invalid \(context)")
             }
-            pairs.append((name, pair[1]))
+            pairs.append((name, pair[pair.startIndex + 1]))
         }
         return pairs
     }
 
-    func parseNonNegativeNumeral(_ expr: SMTLibParser.SExpr, context: String) throws(SATError) -> Int {
-        guard case .atom(let s) = expr, !s.isEmpty,
+    func parseNonNegativeNumeral(_ exprID: Int, context: String) throws(SATError) -> Int {
+        guard case .atom(let s) = arena.nodes[exprID], !s.isEmpty,
             s.utf8.allSatisfy({ $0 >= 0x30 && $0 <= 0x39 }),
             let value = Int(s), value >= 0
         else {
@@ -76,22 +78,23 @@ extension SMTLibParser.ScriptBuilder {
     }
 
     mutating func parseAsConstHead(
-        _ head: SMTLibParser.SExpr
+        _ headID: Int
     ) throws(SATError) -> (SMTSort.ScalarSort, SMTSort.ScalarSort)? {
-        guard case .list(let parts) = head, parts.count == 3,
-            case .atom("as") = parts[0], case .atom("const") = parts[1]
-        else { return nil }
+        guard let slice = arena.listSlice(headID), slice.count == 3 else { return nil }
+        let parts = Array(slice)
+        guard case .atom("as") = arena.nodes[parts[0]], case .atom("const") = arena.nodes[parts[1]] else { return nil }
         guard case .array(let idxSort, let elemSort) = try parseSort(parts[2]) else {
             throw .parseError("`as const` requires an (Array Index Element) sort")
         }
         return (idxSort, elemSort)
     }
 
-    mutating func parseOperatorHead(_ head: SMTLibParser.SExpr) throws(SATError) -> (String, [Int]) {
-        switch head {
+    mutating func parseOperatorHead(_ headID: Int) throws(SATError) -> (String, [Int]) {
+        switch arena.nodes[headID] {
             case .atom(let op), .quotedSymbol(let op): return (op, [])
-            case .list(let parts) where parts.count >= 3:
-                guard case .atom("_") = parts[0], case .atom(let op) = parts[1] else {
+            case .list(let start, let count) where count >= 3:
+                let parts = Array(arena.children[start ..< (start + count)])
+                guard case .atom("_") = arena.nodes[parts[0]], case .atom(let op) = arena.nodes[parts[1]] else {
                     throw .parseError("invalid indexed operator")
                 }
                 var indices: [Int] = []
@@ -116,8 +119,8 @@ extension SMTLibParser.ScriptBuilder {
         return try intern(.symbol(s))
     }
 
-    mutating func parseIndexedConstant(_ items: [SMTLibParser.SExpr]) throws(SATError) -> Int {
-        guard items.count == 3, case .atom(let bvTok) = items[1], bvTok.hasPrefix("bv") else {
+    mutating func parseIndexedConstant(_ items: [Int]) throws(SATError) -> Int {
+        guard items.count == 3, case .atom(let bvTok) = arena.nodes[items[1]], bvTok.hasPrefix("bv") else {
             throw .parseError("invalid indexed constant")
         }
         let width = try parseNonNegativeNumeral(items[2], context: "indexed constant width")

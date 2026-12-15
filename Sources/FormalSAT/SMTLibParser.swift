@@ -1,6 +1,9 @@
 public import FormalSupport
 
-/// Strictly iterative S-expression lexer & SMT-LIB2 `QF_BV` parser (ADR-0003).
+/// Strictly iterative, arena-backed S-expression lexer & SMT-LIB2 `QF_BV` parser (ADR-0003).
+/// Stores S-expressions in a flat `[SExprNode]` arena (indices, zero nested enum/array ARC trees),
+/// so parsing AND deallocating arbitrarily deep parenthesized expressions (100,000+ levels) runs
+/// in O(N) linear time with O(1) host stack and zero recursive `_swift_release_dealloc` (Report #15 §1)!
 public enum SMTLibParser {
     /// Upper bound on bit-vector width to prevent unbounded memory amplification (RT-6).
     public static let maxBitVecWidth = 65_536
@@ -13,14 +16,19 @@ public enum SMTLibParser {
         case stringLit(String)
     }
 
-    enum SExpr {
+    enum SExprNode {
         case atom(String)
         case quotedSymbol(String)
         case stringLit(String)
-        case list([SExpr])
+        case list(start: Int, count: Int)
+    }
 
-        var symbolName: String? {
-            switch self {
+    struct SExprArena {
+        var nodes: [SExprNode] = []
+        var children: [Int] = []
+
+        func symbolName(_ id: Int) -> String? {
+            switch nodes[id] {
                 case .quotedSymbol(let s):
                     return s
                 case .atom(let s):
@@ -32,14 +40,31 @@ public enum SMTLibParser {
                     return nil
             }
         }
+
+        func listSlice(_ id: Int) -> ArraySlice<Int>? {
+            guard case .list(let start, let count) = nodes[id] else { return nil }
+            return children[start ..< (start + count)]
+        }
+
+        mutating func add(_ node: SExprNode) -> Int {
+            let id = nodes.count
+            nodes.append(node)
+            return id
+        }
+
+        mutating func addList(_ items: [Int]) -> Int {
+            let start = children.count
+            children.append(contentsOf: items)
+            return add(.list(start: start, count: items.count))
+        }
     }
 
     public static func parse(_ source: String, budget: inout Budget) throws(SATError) -> SMTScript {
         let tokens = try lex(source, budget: &budget)
-        let topLists = try parseSExprs(tokens, budget: &budget)
-        var builder = ScriptBuilder(budget: budget)
-        for expr in topLists {
-            try builder.parseCommand(expr)
+        let (arena, topLists) = try parseSExprs(tokens, budget: &budget)
+        var builder = ScriptBuilder(arena: arena, budget: budget)
+        for exprID in topLists {
+            try builder.parseCommand(exprID)
             if builder.didExit { break }
         }
         budget = builder.budget
@@ -63,31 +88,22 @@ public enum SMTLibParser {
                 continue
             }
             if b == 0x28 || b == 0x29 {
+                do { try budget.consumeSteps(operation: "SMTLibParser.lex") } catch { throw .limit(error) }
                 tokens.append(b == 0x28 ? .lParen : .rParen)
                 i += 1
                 continue
             }
-            do { try budget.consumeSteps(operation: "SMTLibParser.lex") } catch { throw .limit(error) }
+            if b == 0x7C {
+                do { try budget.consumeSteps(operation: "SMTLibParser.lex") } catch { throw .limit(error) }
+                tokens.append(.quotedSymbol(try lexQuotedSymbol(bytes, index: &i, budget: &budget)))
+                continue
+            }
             if b == 0x22 {
+                do { try budget.consumeSteps(operation: "SMTLibParser.lex") } catch { throw .limit(error) }
                 tokens.append(.stringLit(try lexStringLiteral(bytes, index: &i, budget: &budget)))
                 continue
             }
-            if b == 0x7C {
-                i += 1
-                let start = i
-                while i < n && bytes[i] != 0x7C {
-                    if (i - start) & 0xFF == 0 {
-                        do { try budget.consumeSteps(operation: "SMTLibParser.lexQuoted") } catch {
-                            throw .limit(error)
-                        }
-                    }
-                    i += 1
-                }
-                guard i < n else { throw .parseError("unterminated quoted symbol") }
-                tokens.append(.quotedSymbol(String(decoding: bytes[start ..< i], as: UTF8.self)))
-                i += 1
-                continue
-            }
+            do { try budget.consumeSteps(operation: "SMTLibParser.lex") } catch { throw .limit(error) }
             let start = i
             while i < n {
                 let c = bytes[i]
@@ -103,14 +119,31 @@ public enum SMTLibParser {
         return tokens
     }
 
-    private static func lexStringLiteral(
-        _ bytes: [UInt8],
-        index i: inout Int,
-        budget: inout Budget
-    ) throws(SATError) -> String {
+    private static func lexQuotedSymbol(_ bytes: [UInt8], index i: inout Int, budget: inout Budget) throws(SATError)
+        -> String
+    {
+        i += 1
+        let start = i
         let n = bytes.count
+        while i < n && bytes[i] != 0x7C {
+            if bytes[i] == 0x5C { throw .parseError("backslash is forbidden inside SMT-LIB2 |quoted symbol|") }
+            if (i - start) & 0xFF == 0 {
+                do { try budget.consumeSteps(operation: "SMTLibParser.lexQuoted") } catch { throw .limit(error) }
+            }
+            i += 1
+        }
+        guard i < n else { throw .parseError("unterminated |quoted symbol|") }
+        let s = String(decoding: bytes[start ..< i], as: UTF8.self)
+        i += 1
+        return s
+    }
+
+    private static func lexStringLiteral(_ bytes: [UInt8], index i: inout Int, budget: inout Budget) throws(SATError)
+        -> String
+    {
         i += 1
         var out: [UInt8] = []
+        let n = bytes.count
         while i < n {
             if out.count & 0xFF == 0 {
                 do { try budget.consumeSteps(operation: "SMTLibParser.lexString") } catch { throw .limit(error) }
@@ -131,115 +164,37 @@ public enum SMTLibParser {
         throw .parseError("unterminated string literal")
     }
 
-    private static func parseSExprs(_ tokens: [Token], budget: inout Budget) throws(SATError) -> [SExpr] {
-        var stack: [[SExpr]] = [[]]
+    private static func parseSExprs(_ tokens: [Token], budget: inout Budget) throws(SATError)
+        -> (arena: SExprArena, topLevel: [Int])
+    {
+        var arena = SExprArena()
+        arena.nodes.reserveCapacity(tokens.count)
+        arena.children.reserveCapacity(tokens.count)
+        // Flat child-index stack + frame start offsets: zero nested Swift arrays so deallocation is O(1) stack!
+        var itemStack: [Int] = []
+        itemStack.reserveCapacity(tokens.count)
+        var frameStarts: [Int] = [0]
         for tok in tokens {
             do { try budget.consumeSteps(operation: "SMTLibParser.parseSExprs") } catch { throw .limit(error) }
             switch tok {
                 case .lParen:
-                    // Strictly iterative (heap array stack, zero host recursion): bounded by step/node
-                    // budget so arbitrary parenthesis depth works in O(N) linear time (Report #13)!
-                    stack.append([])
+                    frameStarts.append(itemStack.count)
                 case .rParen:
-                    guard stack.count > 1, let finished = stack.popLast() else {
+                    guard frameStarts.count > 1, let start = frameStarts.popLast() else {
                         throw .parseError("unmatched `)` in SMT-LIB2 input")
                     }
-                    stack[stack.count - 1].append(.list(finished))
+                    let slice = Array(itemStack[start ..< itemStack.count])
+                    itemStack.removeSubrange(start ..< itemStack.count)
+                    itemStack.append(arena.addList(slice))
                 case .atom(let s):
-                    stack[stack.count - 1].append(.atom(s))
+                    itemStack.append(arena.add(.atom(s)))
                 case .quotedSymbol(let s):
-                    stack[stack.count - 1].append(.quotedSymbol(s))
+                    itemStack.append(arena.add(.quotedSymbol(s)))
                 case .stringLit(let s):
-                    stack[stack.count - 1].append(.stringLit(s))
+                    itemStack.append(arena.add(.stringLit(s)))
             }
         }
-        guard stack.count == 1 else { throw .parseError("unclosed `(` in SMT-LIB2 input") }
-        return stack[0]
-    }
-
-    static func checkBitWidth(_ width: Int, operation: String, budget: inout Budget) throws(SATError) {
-        guard width > 0, width <= maxBitVecWidth else {
-            throw .typeError("bit-vector width \(width) out of bounds")
-        }
-        do { try budget.checkNodes(width, operation: operation) } catch { throw .limit(error) }
-    }
-
-    static func decodeHexBits(_ hex: String, budget: inout Budget) throws(SATError) -> [Bool] {
-        guard !hex.isEmpty else { throw .parseError("empty hex literal") }
-        guard hex.utf8.count <= maxBitVecWidth / 4 else {
-            throw .typeError("bit-vector width exceeds limit")
-        }
-        let width = hex.utf8.count * 4
-        try checkBitWidth(width, operation: "SMTLibParser.decodeHexBits", budget: &budget)
-        var msbBits: [Bool] = []
-        msbBits.reserveCapacity(width)
-        for b in hex.utf8 {
-            let nibble: UInt8
-            if b >= 0x30 && b <= 0x39 {
-                nibble = b - 0x30
-            } else if b >= 0x61 && b <= 0x66 {
-                nibble = b - 0x61 + 10
-            } else if b >= 0x41 && b <= 0x46 {
-                nibble = b - 0x41 + 10
-            } else {
-                throw .parseError("invalid hex digit in `#x\(hex)`")
-            }
-            msbBits.append((nibble & 8) != 0)
-            msbBits.append((nibble & 4) != 0)
-            msbBits.append((nibble & 2) != 0)
-            msbBits.append((nibble & 1) != 0)
-        }
-        return Array(msbBits.reversed())
-    }
-
-    static func decodeBinBits(_ bin: String, budget: inout Budget) throws(SATError) -> [Bool] {
-        guard !bin.isEmpty else { throw .parseError("empty binary literal") }
-        let width = bin.utf8.count
-        try checkBitWidth(width, operation: "SMTLibParser.decodeBinBits", budget: &budget)
-        var msbBits: [Bool] = []
-        msbBits.reserveCapacity(width)
-        for b in bin.utf8 {
-            guard b == 0x30 || b == 0x31 else { throw .parseError("invalid binary digit in `#b\(bin)`") }
-            msbBits.append(b == 0x31)
-        }
-        return Array(msbBits.reversed())
-    }
-
-    static func decodeDecimalBits(_ dec: String, width: Int, budget: inout Budget) throws(SATError) -> [Bool] {
-        guard !dec.isEmpty else { throw .parseError("empty decimal bv literal") }
-        try checkBitWidth(width, operation: "SMTLibParser.decodeDecimalBits", budget: &budget)
-        var digits: [UInt8] = []
-        digits.reserveCapacity(dec.utf8.count)
-        for b in dec.utf8 {
-            guard b >= 0x30 && b <= 0x39 else { throw .parseError("invalid decimal bv literal `\(dec)`") }
-            digits.append(b - 0x30)
-        }
-        if width <= 64, let val = UInt64(dec) {
-            return (0 ..< width).map { ((val >> UInt64($0)) & 1) != 0 }
-        }
-        var bits: [Bool] = []
-        bits.reserveCapacity(width)
-        for _ in 0 ..< width {
-            if digits.isEmpty {
-                bits.append(contentsOf: repeatElement(false, count: width - bits.count))
-                break
-            }
-            do {
-                try budget.consumeSteps(max(1, digits.count), operation: "SMTLibParser.decodeDecimalBits")
-            } catch {
-                throw .limit(error)
-            }
-            var carry = 0
-            var next: [UInt8] = []
-            for d in digits {
-                let cur = carry * 10 + Int(d)
-                let q = cur / 2
-                carry = cur & 1
-                if !next.isEmpty || q > 0 { next.append(UInt8(q)) }
-            }
-            bits.append(carry == 1)
-            digits = next
-        }
-        return bits
+        guard frameStarts.count == 1 else { throw .parseError("unclosed `(` in SMT-LIB2 input") }
+        return (arena, itemStack)
     }
 }

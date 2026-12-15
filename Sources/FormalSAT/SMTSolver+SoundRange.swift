@@ -32,9 +32,8 @@ extension SMTSolver {
         evalCtx: inout EvalContext
     ) throws(SATError) {
         let activeWidths: [String: Int] =
-            active.ufDefs.isEmpty
-            ? inferSoundActiveBitWidths(terms: terms, assertions: remainingAssertions, declared: active.declared)
-            : [:]
+            (!evalCtx.blaster.aig.solver.recordProof && active.ufDefs.isEmpty)
+            ? inferSoundActiveBitWidths(terms: terms, assertions: remainingAssertions, declared: active.declared) : [:]
         for (name, sort) in sortedDecls where !definedNames.contains(name) {
             switch sort {
                 case .bool:
