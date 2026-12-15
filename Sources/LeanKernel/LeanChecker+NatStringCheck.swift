@@ -14,10 +14,7 @@ extension LeanChecker {
             succCtor.inductiveName == "Nat", succCtor.levelParams.isEmpty,
             succCtor.numParams == 0, succCtor.numFields == 1, succCtor.ctorIndex == 1
         else { return false }
-        guard case .sort(let indLvl) = try env.expr(natInd.type),
-            case .succ(let innerLvl) = try env.level(indLvl),
-            case .zero = try env.level(innerLvl)
-        else { return false }
+        guard try isSortType0(natInd.type) else { return false }
         guard case .const("Nat", let zLvls) = try env.expr(zeroCtor.type), zLvls.isEmpty else { return false }
         guard case .forallE(_, let dom, let body, _) = try env.expr(succCtor.type),
             case .const("Nat", let dLvls) = try env.expr(dom), dLvls.isEmpty,
@@ -39,10 +36,7 @@ extension LeanChecker {
             trueCtor.inductiveName == "Bool", trueCtor.levelParams.isEmpty,
             trueCtor.numParams == 0, trueCtor.numFields == 0, trueCtor.ctorIndex == 1
         else { return false }
-        guard case .sort(let indLvl) = try env.expr(boolInd.type),
-            case .succ(let innerLvl) = try env.level(indLvl),
-            case .zero = try env.level(innerLvl)
-        else { return false }
+        guard try isSortType0(boolInd.type) else { return false }
         guard case .const("Bool", let fLvls) = try env.expr(falseCtor.type), fLvls.isEmpty,
             case .const("Bool", let tLvls) = try env.expr(trueCtor.type), tLvls.isEmpty
         else { return false }
@@ -57,130 +51,115 @@ extension LeanChecker {
         natCanonicalValidated = true
     }
 
-    /// Structural check (zero `whnf`/`inferType` recursion!) that `String` is a legitimate `Type 0`
-    /// inductive whose constructor fields are ALL structurally inhabited `Type`s (`n4`, `q3`, `q4`).
+    /// Strictly pins `String`, `List`, `Char`, and `Char.ofNat` to Lean 4's canonical string-literal
+    /// representation (`String.mk : List.{0} Char → String` with canonical `List.nil`, `List.cons`,
+    /// `Char : Type 0`, `Char.ofNat : Nat → Char`, and canonical `Nat` — closes Report #17 `q4` and
+    /// Report #18 `q7` / `q8a` / `q8b` permanently!).
     mutating func validateCanonicalString() throws(LeanError) {
         if stringCanonicalValidated { return }
-        guard case .inductive(let strInd) = env.declarations["String"],
-            strInd.levelParams.isEmpty, strInd.numParams == 0, strInd.numIndices == 0,
-            strInd.constructors.count == 1,
-            let ctorName = strInd.constructors.first,
-            case .constructor(let ctorInfo) = env.declarations[ctorName],
-            ctorInfo.inductiveName == "String", ctorInfo.levelParams.isEmpty,
-            ctorInfo.numParams == 0, ctorInfo.ctorIndex == 0,
-            case .sort(let indLvl) = try env.expr(strInd.type),
-            case .succ(let innerLvl) = try env.level(indLvl),
-            case .zero = try env.level(innerLvl)
+        guard try isCanonicalNatStructural(),
+            try isCanonicalListStructural(),
+            try isCanonicalCharStructural(),
+            try isCanonicalStringDeclStructural()
         else {
-            throw .typeMismatch(declaration: "String", detail: "forged or non-canonical String inductive declaration")
-        }
-        var cur = ctorInfo.type
-        for _ in 0 ..< ctorInfo.numFields {
-            guard case .forallE(_, let dom, let body, _) = try env.expr(cur) else {
-                throw .typeMismatch(declaration: "String", detail: "malformed String constructor `\(ctorName)`")
-            }
-            guard try isStructurallyInhabitedType(dom) else {
-                throw .typeMismatch(
-                    declaration: "String",
-                    detail:
-                        "String constructor `\(ctorName)` field is not a structurally inhabited Type (forged String)"
-                )
-            }
-            cur = body
+            throw .typeMismatch(
+                declaration: "String",
+                detail: "forged or non-canonical String/List/Char declaration for string literal"
+            )
         }
         stringCanonicalValidated = true
     }
 
-    /// Strictly iterative least-fixed-point inhabitance check over `Type`-level inductives (`q3`, `q4`).
-    private func isStructurallyInhabitedType(_ rootExprID: Int) throws(LeanError) -> Bool {
-        guard let rootHead = try typeLevelInductiveHead(of: rootExprID) else { return false }
-        let reachable = try collectReachableTypeInductives(from: rootHead)
-        var inhabited: Set<String> = []
-        for _ in 0 ..< reachable.count {
-            var changed = false
-            for indName in reachable where !inhabited.contains(indName) {
-                if try hasInhabitedConstructor(indName, inhabited: inhabited) {
-                    inhabited.insert(indName)
-                    changed = true
-                }
-            }
-            if !changed || inhabited.contains(rootHead) { break }
-        }
-        return inhabited.contains(rootHead)
+    private func isSortType0(_ exprID: Int) throws(LeanError) -> Bool {
+        guard case .sort(let lvl) = try env.expr(exprID),
+            case .succ(let inner) = try env.level(lvl),
+            case .zero = try env.level(inner)
+        else { return false }
+        return true
     }
 
-    private func collectReachableTypeInductives(from rootHead: String) throws(LeanError) -> [String] {
-        var reachable: [String] = [rootHead]
-        var seen: Set<String> = [rootHead]
-        var cursor = 0
-        while cursor < reachable.count && reachable.count < 64 {
-            let indName = reachable[cursor]
-            cursor += 1
-            guard case .inductive(let indInfo) = env.declarations[indName] else { continue }
-            for ctorName in indInfo.constructors {
-                guard case .constructor(let ctorInfo) = env.declarations[ctorName] else { continue }
-                for fieldDom in try constructorFieldDomains(ctorInfo) {
-                    if let dep = try typeLevelInductiveHead(of: fieldDom), seen.insert(dep).inserted {
-                        reachable.append(dep)
-                    }
-                }
-            }
-        }
-        return reachable
+    private func isCanonicalStringDeclStructural() throws(LeanError) -> Bool {
+        guard case .inductive(let strInd) = env.declarations["String"],
+            strInd.levelParams.isEmpty, strInd.numParams == 0, strInd.numIndices == 0,
+            strInd.constructors == ["String.mk"],
+            try isSortType0(strInd.type),
+            case .constructor(let mkCtor) = env.declarations["String.mk"],
+            mkCtor.inductiveName == "String", mkCtor.levelParams.isEmpty,
+            mkCtor.numParams == 0, mkCtor.numFields == 1, mkCtor.ctorIndex == 0
+        else { return false }
+        // Exact constructor type: `List.{0} Char → String`.
+        guard case .forallE(_, let dom, let ret, _) = try env.expr(mkCtor.type),
+            case .const("String", let retLvls) = try env.expr(ret), retLvls.isEmpty,
+            case .app(let listFn, let listArg) = try env.expr(dom),
+            case .const("List", let listLvls) = try env.expr(listFn), listLvls.count == 1,
+            case .zero = try env.level(listLvls[0]),
+            case .const("Char", let charLvls) = try env.expr(listArg), charLvls.isEmpty
+        else { return false }
+        return true
     }
 
-    private func hasInhabitedConstructor(_ indName: String, inhabited: Set<String>) throws(LeanError) -> Bool {
-        guard case .inductive(let indInfo) = env.declarations[indName] else { return false }
-        for ctorName in indInfo.constructors {
-            guard case .constructor(let ctorInfo) = env.declarations[ctorName] else { continue }
-            let fieldDoms = try constructorFieldDomains(ctorInfo)
-            guard fieldDoms.count == ctorInfo.numFields else { continue }
-            var allOK = true
-            for dom in fieldDoms {
-                guard let dep = try typeLevelInductiveHead(of: dom), inhabited.contains(dep) else {
-                    allOK = false
-                    break
-                }
-            }
-            if allOK { return true }
-        }
-        return false
+    private func isCanonicalListStructural() throws(LeanError) -> Bool {
+        guard case .inductive(let listInd) = env.declarations["List"],
+            listInd.levelParams.count == 1, listInd.numParams == 1, listInd.numIndices == 0,
+            listInd.constructors == ["List.nil", "List.cons"],
+            case .constructor(let nilCtor) = env.declarations["List.nil"],
+            nilCtor.inductiveName == "List", nilCtor.levelParams.count == 1,
+            nilCtor.numParams == 1, nilCtor.numFields == 0, nilCtor.ctorIndex == 0,
+            case .constructor(let consCtor) = env.declarations["List.cons"],
+            consCtor.inductiveName == "List", consCtor.levelParams.count == 1,
+            consCtor.numParams == 1, consCtor.numFields == 2, consCtor.ctorIndex == 1
+        else { return false }
+        let uName = listInd.levelParams[0]
+        // `List.{u} : Type u → Type u` (`Sort (succ (param u)) → Sort (succ (param u))`)
+        guard case .forallE(_, let lDom, let lRet, _) = try env.expr(listInd.type),
+            try isSortTypeParam(lDom, param: uName), try isSortTypeParam(lRet, param: uName)
+        else { return false }
+        // `List.nil.{u} : (α : Type u) → List.{u} α`
+        let nilU = nilCtor.levelParams[0]
+        guard case .forallE(_, let nDom, let nRet, _) = try env.expr(nilCtor.type),
+            try isSortTypeParam(nDom, param: nilU),
+            try isListApp(nRet, param: nilU, bvarIdx: 0)
+        else { return false }
+        // `List.cons.{u} : (α : Type u) → α → List.{u} α → List.{u} α`
+        let consU = consCtor.levelParams[0]
+        guard case .forallE(_, let cDom0, let cRest1, _) = try env.expr(consCtor.type),
+            try isSortTypeParam(cDom0, param: consU),
+            case .forallE(_, let cDom1, let cRest2, _) = try env.expr(cRest1),
+            case .bvar(0) = try env.expr(cDom1),
+            case .forallE(_, let cDom2, let cRet, _) = try env.expr(cRest2),
+            try isListApp(cDom2, param: consU, bvarIdx: 1),
+            try isListApp(cRet, param: consU, bvarIdx: 2)
+        else { return false }
+        return true
     }
 
-    private func typeLevelInductiveHead(of exprID: Int) throws(LeanError) -> String? {
-        var cur = exprID
-        var steps = 0
-        while case .app(let fn, _) = try env.expr(cur), steps < 32 {
-            cur = fn
-            steps += 1
-        }
-        guard case .const(let headName, _) = try env.expr(cur),
-            case .inductive(let headInd) = env.declarations[headName],
-            !headInd.constructors.isEmpty
-        else { return nil }
-        var tCur = headInd.type
-        var tSteps = 0
-        while case .forallE(_, _, let body, _) = try env.expr(tCur), tSteps < 32 {
-            tCur = body
-            tSteps += 1
-        }
-        guard case .sort(let lvl) = try env.expr(tCur), case .succ = try env.level(lvl) else { return nil }
-        return headName
+    private func isSortTypeParam(_ exprID: Int, param: String) throws(LeanError) -> Bool {
+        guard case .sort(let lvl) = try env.expr(exprID),
+            case .succ(let inner) = try env.level(lvl),
+            case .param(let p) = try env.level(inner)
+        else { return false }
+        return p == param
     }
 
-    private func constructorFieldDomains(_ ctorInfo: LeanDeclaration.ConstructorInfo) throws(LeanError) -> [Int] {
-        var cCur = ctorInfo.type
-        for _ in 0 ..< ctorInfo.numParams {
-            guard case .forallE(_, _, let body, _) = try env.expr(cCur) else { return [] }
-            cCur = body
-        }
-        var doms: [Int] = []
-        doms.reserveCapacity(ctorInfo.numFields)
-        for _ in 0 ..< ctorInfo.numFields {
-            guard case .forallE(_, let dom, let body, _) = try env.expr(cCur) else { return [] }
-            doms.append(dom)
-            cCur = body
-        }
-        return doms
+    private func isListApp(_ exprID: Int, param: String, bvarIdx: Int) throws(LeanError) -> Bool {
+        guard case .app(let fn, let arg) = try env.expr(exprID),
+            case .bvar(let idx) = try env.expr(arg), idx == bvarIdx,
+            case .const("List", let lvls) = try env.expr(fn), lvls.count == 1,
+            case .param(let p) = try env.level(lvls[0])
+        else { return false }
+        return p == param
+    }
+
+    private func isCanonicalCharStructural() throws(LeanError) -> Bool {
+        guard case .inductive(let charInd) = env.declarations["Char"],
+            charInd.levelParams.isEmpty, charInd.numParams == 0, charInd.numIndices == 0,
+            !charInd.constructors.isEmpty, try isSortType0(charInd.type),
+            let ofNatDecl = env.declarations["Char.ofNat"],
+            ofNatDecl.levelParams.isEmpty,
+            case .forallE(_, let dom, let ret, _) = try env.expr(ofNatDecl.type),
+            case .const("Nat", let dLvls) = try env.expr(dom), dLvls.isEmpty,
+            case .const("Char", let rLvls) = try env.expr(ret), rLvls.isEmpty
+        else { return false }
+        return true
     }
 }

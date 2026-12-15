@@ -31,11 +31,17 @@ extension SymbolicChecker {
         budget: inout Budget
     ) throws(SymbolicError) -> SymbolicResult {
         let spec = try resolve(module: module, config: config, budget: &budget)
-        if let trace = try checkBase(spec: spec, depth: 0, budget: &budget) {
-            return .counterexample(trace: trace, depth: 0)
-        }
-        if let trace = try checkBase(spec: spec, depth: 1, budget: &budget) {
-            return .counterexample(trace: trace, depth: 1)
+        for baseDepth in 0 ... 1 {
+            switch try checkBase(spec: spec, depth: baseDepth, budget: &budget) {
+                case .safe: break
+                case .counterexample(let trace): return .counterexample(trace: trace, depth: baseDepth)
+                case .overflowInconclusive:
+                    return .inconclusive(
+                        depth: baseDepth,
+                        reason:
+                            "signed \(config.bitWidth)-bit arithmetic overflows along reachable trace at depth \(baseDepth)"
+                    )
+            }
         }
 
         var state = IC3State(spec: spec)
@@ -48,6 +54,13 @@ extension SymbolicChecker {
                     trace: [badPred.predState, badPred.badState]
                 )
                 if let cex = try blockObligation(root, state: &state, budget: &budget) {
+                    if try traceHasArithmeticOverflow(trace: cex, spec: spec, budget: &budget) {
+                        return .inconclusive(
+                            depth: cex.count - 1,
+                            reason:
+                                "signed \(config.bitWidth)-bit arithmetic overflows along IC3 counterexample trace"
+                        )
+                    }
                     return .counterexample(trace: cex, depth: cex.count - 1)
                 }
             }

@@ -45,6 +45,15 @@ extension TLAPSChecker {
                 case .gt: rels.append(.le(lhs: vr, rhs: vl, offset: (-diff) &- 1))
                 default: break
             }
+            return
+        }
+        // Propagate sound Z-intervals across `y = expr` (e.g., `y = x \div 32`, Report #18 §6).
+        if op == .eq {
+            if let vl = varKey(lhs, module: module) {
+                rels.append(.eqExpr(lhs: vl, rhsExpr: rhs))
+            } else if let vr = varKey(rhs, module: module) {
+                rels.append(.eqExpr(lhs: vr, rhsExpr: lhs))
+            }
         }
     }
 
@@ -68,7 +77,7 @@ extension TLAPSChecker {
         }
     }
 
-    static func propagateRelations(_ rels: [VarRel], into map: inout [String: ZInterval]) {
+    static func propagateRelations(_ rels: [VarRel], module: TLAModule, into map: inout [String: ZInterval]) {
         guard !rels.isEmpty else { return }
         for _ in 0 ..< 8 {
             var changed = false
@@ -89,6 +98,17 @@ extension TLAPSChecker {
                             let v = rhi &+ off
                             if map[l]?.hi == nil || v < map[l]!.hi! {
                                 map[l, default: ZInterval()].tightenHi(v)
+                                changed = true
+                            }
+                        }
+                    case .eqExpr(let dst, let rhsExpr):
+                        if let iv = evalBoundedIntervalIterative(rhsExpr, module: module, map: map) {
+                            if map[dst]?.lo == nil || iv.lo > map[dst]!.lo! {
+                                map[dst, default: ZInterval()].tightenLo(iv.lo)
+                                changed = true
+                            }
+                            if map[dst]?.hi == nil || iv.hi < map[dst]!.hi! {
+                                map[dst, default: ZInterval()].tightenHi(iv.hi)
                                 changed = true
                             }
                         }

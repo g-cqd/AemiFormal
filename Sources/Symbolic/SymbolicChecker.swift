@@ -15,7 +15,15 @@ public enum SymbolicChecker {
         let typeExpr: Int?
     }
 
+    enum BaseCheckResult {
+        case safe
+        case counterexample([[String: SymbolicValue]])
+        case overflowInconclusive
+    }
+
     /// Bounded Model Checking up to `config.maxDepth` transitions.
+    /// Rejects wraparound-only counterexamples as `.inconclusive` when signed `bitWidth` arithmetic
+    /// overflows along reachable traces (Report #18 §3).
     public static func checkBMC(
         module: TLAModule,
         config: SymbolicConfig = SymbolicConfig(),
@@ -24,8 +32,14 @@ public enum SymbolicChecker {
         let spec = try resolve(module: module, config: config, budget: &budget)
         for k in 0 ... config.maxDepth {
             do { try budget.consumeSteps(operation: "symbolic.check") } catch { throw .limitExceeded(error) }
-            if let trace = try checkBase(spec: spec, depth: k, budget: &budget) {
-                return .counterexample(trace: trace, depth: k)
+            switch try checkBase(spec: spec, depth: k, budget: &budget) {
+                case .safe: continue
+                case .counterexample(let trace): return .counterexample(trace: trace, depth: k)
+                case .overflowInconclusive:
+                    return .inconclusive(
+                        depth: k,
+                        reason: "signed \(config.bitWidth)-bit arithmetic overflows along reachable trace at depth \(k)"
+                    )
             }
         }
         return .boundedSafe(depth: config.maxDepth)
@@ -40,14 +54,19 @@ public enum SymbolicChecker {
         budget: inout Budget
     ) throws(SymbolicError) -> SymbolicResult {
         let spec = try resolve(module: module, config: config, budget: &budget)
-        if let trace = try checkBase(spec: spec, depth: 0, budget: &budget) {
-            return .counterexample(trace: trace, depth: 0)
+        switch try checkBase(spec: spec, depth: 0, budget: &budget) {
+            case .safe: break
+            case .counterexample(let trace): return .counterexample(trace: trace, depth: 0)
+            case .overflowInconclusive:
+                return .inconclusive(
+                    depth: 0,
+                    reason: "signed \(config.bitWidth)-bit arithmetic overflows in Init/Inv at depth 0"
+                )
         }
         if try checkStepOverflow(spec: spec, k: 1, budget: &budget) {
             return .inconclusive(
                 depth: 1,
-                reason:
-                    "signed \(config.bitWidth)-bit arithmetic can overflow under Inv /\\ Next (not sound for mathematical Int)"
+                reason: "signed \(config.bitWidth)-bit arithmetic can overflow under Inv /\\ Next"
             )
         }
         if try checkStep(spec: spec, k: 1, budget: &budget) {
@@ -66,8 +85,14 @@ public enum SymbolicChecker {
         let spec = try resolve(module: module, config: config, budget: &budget)
         for k in 1 ... max(1, config.maxDepth) {
             do { try budget.consumeSteps(operation: "symbolic.check") } catch { throw .limitExceeded(error) }
-            if let trace = try checkBase(spec: spec, depth: k - 1, budget: &budget) {
-                return .counterexample(trace: trace, depth: k - 1)
+            switch try checkBase(spec: spec, depth: k - 1, budget: &budget) {
+                case .safe: break
+                case .counterexample(let trace): return .counterexample(trace: trace, depth: k - 1)
+                case .overflowInconclusive:
+                    return .inconclusive(
+                        depth: k - 1,
+                        reason: "signed \(config.bitWidth)-bit arithmetic overflows at depth \(k - 1)"
+                    )
             }
             if try checkStep(spec: spec, k: k, budget: &budget) {
                 if try checkStepOverflow(spec: spec, k: k, budget: &budget) {
@@ -131,29 +156,6 @@ public enum SymbolicChecker {
             nextStep: step + 1
         )
         return try SymbolicEncoder.encode(req, builder: &builder, budget: &budget)
-    }
-
-    static func checkBase(
-        spec: ResolvedSpec,
-        depth: Int,
-        budget: inout Budget
-    ) throws(SymbolicError) -> [[String: SymbolicValue]]? {
-        var builder = SymbolicTermBuilder()
-        for step in 0 ... depth {
-            builder.declareStepVariables(variables: spec.module.variables, sorts: spec.sorts, step: step)
-        }
-        builder.assertTerm(try encodeFormula(spec.initExpr, spec: spec, step: 0, builder: &builder, budget: &budget))
-        for step in 0 ..< depth {
-            builder.assertTerm(
-                try encodeFormula(spec.nextExpr, spec: spec, step: step, builder: &builder, budget: &budget)
-            )
-        }
-        let badInv = try encodeFormula(spec.invExpr, spec: spec, step: depth, builder: &builder, budget: &budget)
-        builder.assertTerm(builder.not(badInv))
-
-        let (result, model) = try runSolver(script: builder.buildCheckSat(), budget: &budget)
-        guard result == .sat else { return nil }
-        return extractTrace(model: model, variables: spec.module.variables, sorts: spec.sorts, steps: depth + 1)
     }
 
     private static func checkStep(

@@ -21,6 +21,7 @@ extension TLAPSChecker {
     enum VarRel {
         case le(lhs: String, rhs: String, offset: Int64)
         case eq(lhs: String, rhs: String, offset: Int64)
+        case eqExpr(lhs: String, rhsExpr: Int)
     }
 
     /// Soundly checks whether EVERY integer variable referenced in `refs0` (step 0) and `refs1`
@@ -133,7 +134,7 @@ extension TLAPSChecker {
                 default: break
             }
         }
-        propagateRelations(rels, into: &map)
+        propagateRelations(rels, module: module, into: &map)
         return ConjunctionSummary(map: map, rels: rels, branchPairs: branchPairs, implications: implications)
     }
 
@@ -144,7 +145,7 @@ extension TLAPSChecker {
             let leftMap = scanConjunction(exprIDs: [l], base: map, module: module).map
             let rightMap = scanConjunction(exprIDs: [r], base: map, module: module).map
             mergeHull(leftMap, rightMap, into: &map)
-            propagateRelations(top.rels, into: &map)
+            propagateRelations(top.rels, module: module, into: &map)
         }
         var eqZeroRHS: [String: [Int]] = [:]
         var gtZeroRHS: [String: [Int]] = [:]
@@ -163,7 +164,7 @@ extension TLAPSChecker {
             let m1 = scanConjunction(exprIDs: rPos, base: map, module: module).map
             mergeHull(m0, m1, into: &map)
         }
-        propagateRelations(top.rels, into: &map)
+        propagateRelations(top.rels, module: module, into: &map)
         return map
     }
 
