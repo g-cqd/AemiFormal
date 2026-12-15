@@ -195,4 +195,68 @@ struct TLAPSAndSymbolicSoundnessTests {
         )
         if case .proved = rRight {} else { Issue.record("expected proved for divmod, got \(rRight)") }
     }
+
+    @Test("RT-SYM1, RT-SYM2, RT-TLAPS1: rejects .or overflow suppression and unbounded Z integer theorems")
+    func redTeamSymbolicAndTLAPSRegressions() throws {
+        // RT-SYM1: ~((x + 1 > 0) \/ FALSE) at x = 32767 must NOT be proved in any mode
+        let orSuppress = """
+            ---- MODULE M ----
+            VARIABLES x
+            Init == x = 32767
+            Next == x' = x
+            Inv == ~((x + 1 > 0) \\/ FALSE)
+            ====
+            """
+        // RT-SYM2: Init == x >= 0, Inv == (x \div 16) <= 8192 is FALSE over Z (x = 160000)
+        let falseInit = """
+            ---- MODULE M ----
+            EXTENDS Integers
+            VARIABLES x
+            Init == x >= 0
+            Next == x' = x
+            Inv == (x \\div 16) <= 8192
+            ====
+            """
+        for (label, spec) in [("or-suppress", orSuppress), ("false-init", falseInit)] {
+            var bp = Budget(maxSteps: 500_000)
+            let mod = try TLAParser.parse(spec, budget: &bp)
+            var b1 = Budget(maxSteps: 2_000_000)
+            if case .proved = try SymbolicChecker.checkInductive(
+                module: mod,
+                config: SymbolicConfig(bitWidth: 16),
+                budget: &b1
+            ) {
+                Issue.record("\(label) must NOT be proved by inductive")
+            }
+            var b2 = Budget(maxSteps: 2_000_000)
+            if case .proved = try SymbolicChecker.checkKInduction(
+                module: mod,
+                config: SymbolicConfig(bitWidth: 16, maxDepth: 2),
+                budget: &b2
+            ) {
+                Issue.record("\(label) must NOT be proved by k-induction")
+            }
+            var b3 = Budget(maxSteps: 2_000_000)
+            if case .proved = try SymbolicChecker.checkIC3(
+                module: mod,
+                config: SymbolicConfig(bitWidth: 16, maxDepth: 2),
+                budget: &b3
+            ) {
+                Issue.record("\(label) must NOT be proved by IC3")
+            }
+        }
+
+        // RT-TLAPS1: false theorem over Z whose counterexample exceeds 18 bits
+        let tlapsFalseDiv = """
+            ---- MODULE M ----
+            EXTENDS Integers
+            VARIABLES x
+            THEOREM FalseOverZ == (x \\div 16) <= 8192
+            PROOF OBVIOUS
+            ====
+            """
+        var bt = Budget(maxSteps: 2_000_000)
+        let rep = try TLAPSChecker.check(source: tlapsFalseDiv, bitWidth: 16, budget: &bt)
+        #expect(!rep.allProved)
+    }
 }

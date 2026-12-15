@@ -1,175 +1,205 @@
 internal import FormalSupport
 
 extension LeanChecker {
-    /// Validates a recursor's binder shape, reduction rules, constructor coverage, and Prop large-elimination soundness.
+    struct RecursorContext {
+        let rec: LeanDeclaration.RecursorInfo
+        let inductive: LeanDeclaration.InductiveInfo
+        let indLevels: [Int]
+        let paramFVars: [Int]
+        let motiveFVar: Int
+        let motiveTakesMajor: Bool
+        let minorFVars: [Int]
+    }
+
+    /// Validates a recursor's name, arity, exact motive/minor/major/return types, reduction rules,
+    /// and Prop large-elimination soundness (F14, RT-LK1, RT-LK2).
     mutating func validateRecursor(_ info: LeanDeclaration.RecursorInfo) throws(LeanError) {
         guard case .inductive(let indInfo) = env.declarations[info.inductiveName] else {
             throw .unknownConstant(info.inductiveName)
         }
-        guard
-            info.name == "\(info.inductiveName).rec" || info.name == "\(info.inductiveName).recOn"
-                || info.name == "\(info.inductiveName).casesOn" || info.name == "\(info.inductiveName).brecOn"
-        else {
+        // RT-LK1: in Lean 4's kernel, `.rec` is the ONLY primitive recursor (`.recOn`/`.casesOn`/`.brecOn`
+        // are derived `.definition`s built on `.rec`, NEVER trusted `.recursor` axioms).
+        guard info.name == "\(info.inductiveName).rec" else {
             throw .typeMismatch(
                 declaration: info.name,
                 detail: "recursor `\(info.name)` does not match canonical recursor name for `\(info.inductiveName)`"
             )
         }
-        let isPrimaryRec = info.name == "\(info.inductiveName).rec"
-        if isPrimaryRec {
-            guard info.numParams == indInfo.numParams, info.numIndices == indInfo.numIndices,
-                info.numMotives >= 1, info.numMinors == indInfo.constructors.count
-            else {
-                throw .typeMismatch(
-                    declaration: info.name,
-                    detail: "recursor `\(info.name)` arity metadata does not match inductive `\(info.inductiveName)`"
-                )
-            }
-            guard info.rules.count == indInfo.constructors.count else {
-                throw .typeMismatch(
-                    declaration: info.name,
-                    detail:
-                        "recursor `\(info.name)` rule count (\(info.rules.count)) does not match constructors (\(indInfo.constructors.count))"
-                )
-            }
-            try validateRecursorShape(info, inductive: indInfo)
-            try validateLargeElimination(recursor: info, inductive: indInfo)
+        guard info.numParams == indInfo.numParams, info.numIndices == indInfo.numIndices,
+            info.numMotives == 1, info.numMinors == indInfo.constructors.count
+        else {
+            throw .typeMismatch(
+                declaration: info.name,
+                detail: "recursor `\(info.name)` arity metadata does not match inductive `\(info.inductiveName)`"
+            )
         }
-        for (ctorName, ruleRHS) in info.rules {
+        guard info.rules.count == indInfo.constructors.count else {
+            throw .typeMismatch(
+                declaration: info.name,
+                detail:
+                    "recursor `\(info.name)` rule count (\(info.rules.count)) does not match constructors (\(indInfo.constructors.count))"
+            )
+        }
+        let ctx = try validateRecursorType(info, inductive: indInfo)
+        try validateLargeElimination(recursor: info, inductive: indInfo)
+        try validateRecursorRules(ctx)
+    }
+
+    private mutating func resolveInductiveLevels(
+        rec: LeanDeclaration.RecursorInfo,
+        inductive: LeanDeclaration.InductiveInfo
+    ) throws(LeanError) -> [Int] {
+        let indCount = inductive.levelParams.count
+        guard rec.levelParams.count == indCount || rec.levelParams.count == indCount + 1 else {
+            throw .typeMismatch(
+                declaration: rec.name,
+                detail: "recursor `\(rec.name)` universe parameter count does not match `\(inductive.name)`"
+            )
+        }
+        let recSet = Set(rec.levelParams)
+        let names: [String] =
+            if inductive.levelParams.allSatisfy({ recSet.contains($0) }) {
+                inductive.levelParams
+            } else {
+                Array(rec.levelParams.suffix(indCount))
+            }
+        var levels: [Int] = []
+        levels.reserveCapacity(names.count)
+        for name in names {
+            levels.append(try env.internLevel(.param(name), budget: &budget))
+        }
+        return levels
+    }
+
+    private mutating func validateRecursorType(
+        _ rec: LeanDeclaration.RecursorInfo,
+        inductive: LeanDeclaration.InductiveInfo
+    ) throws(LeanError) -> RecursorContext {
+        let indLevels = try resolveInductiveLevels(rec: rec, inductive: inductive)
+        var cur = rec.type
+        let levelSubst = Dictionary(uniqueKeysWithValues: zip(inductive.levelParams, indLevels))
+        var indCur = try env.instantiateExprLevels(inductive.type, subst: levelSubst, budget: &budget)
+        var paramFVars: [Int] = []
+        for idx in 0 ..< rec.numParams {
+            guard case .forallE(let name, let dom, let body, _) = try whnfExpr(cur),
+                case .forallE(_, let indDom, let indBody, _) = try whnfExpr(indCur)
+            else {
+                throw .typeMismatch(declaration: rec.name, detail: "recursor `\(rec.name)` missing param #\(idx)")
+            }
+            guard try isDefEq(dom, indDom) else {
+                throw .typeMismatch(declaration: rec.name, detail: "recursor `\(rec.name)` param #\(idx) type mismatch")
+            }
+            let fvar = try env.freshFVar(name: name, type: dom, budget: &budget)
+            paramFVars.append(fvar)
+            cur = try env.instantiate(body, with: fvar, budget: &budget)
+            indCur = try env.instantiate(indBody, with: fvar, budget: &budget)
+        }
+
+        guard case .forallE(let mName, let mDom, let afterMotive, _) = try whnfExpr(cur) else {
+            throw .typeMismatch(declaration: rec.name, detail: "recursor `\(rec.name)` missing motive binder")
+        }
+        let motiveTakesMajor = try validateMotiveDomain(
+            mDom,
+            inductive: inductive,
+            indLevels: indLevels,
+            paramFVars: paramFVars,
+            indIndexType: indCur,
+            recName: rec.name
+        )
+        let motiveFVar = try env.freshFVar(name: mName, type: mDom, budget: &budget)
+        cur = try env.instantiate(afterMotive, with: motiveFVar, budget: &budget)
+
+        var minorFVars: [Int] = []
+        for (idx, ctorName) in inductive.constructors.enumerated() {
             guard case .constructor(let ctorInfo) = env.declarations[ctorName] else {
                 throw .unknownConstant(ctorName)
             }
-            guard ctorInfo.inductiveName == info.inductiveName else {
+            guard case .forallE(let minName, let minDom, let afterMinor, _) = try whnfExpr(cur) else {
+                throw .typeMismatch(declaration: rec.name, detail: "recursor `\(rec.name)` missing minor #\(idx)")
+            }
+            try validateMinorPremise(
+                minDom,
+                ctor: ctorInfo,
+                inductive: inductive,
+                indLevels: indLevels,
+                paramFVars: paramFVars,
+                motiveFVar: motiveFVar,
+                motiveTakesMajor: motiveTakesMajor,
+                recName: rec.name
+            )
+            let minorFVar = try env.freshFVar(name: minName, type: minDom, budget: &budget)
+            minorFVars.append(minorFVar)
+            cur = try env.instantiate(afterMinor, with: minorFVar, budget: &budget)
+        }
+
+        let ctx = RecursorContext(
+            rec: rec,
+            inductive: inductive,
+            indLevels: indLevels,
+            paramFVars: paramFVars,
+            motiveFVar: motiveFVar,
+            motiveTakesMajor: motiveTakesMajor,
+            minorFVars: minorFVars
+        )
+        try validateIndicesMajorAndReturn(cur: cur, indIndexType: indCur, context: ctx)
+        return ctx
+    }
+
+    private mutating func validateIndicesMajorAndReturn(
+        cur startCur: Int,
+        indIndexType startIdxType: Int,
+        context ctx: RecursorContext
+    ) throws(LeanError) {
+        var cur = startCur
+        var idxTypeCur = startIdxType
+        var indexFVars: [Int] = []
+        for idx in 0 ..< ctx.rec.numIndices {
+            guard case .forallE(let iName, let iDom, let afterIdx, _) = try whnfExpr(cur),
+                case .forallE(_, let expectedIdxDom, let nextIdxType, _) = try whnfExpr(idxTypeCur)
+            else {
                 throw .typeMismatch(
-                    declaration: info.name,
-                    detail: "recursor rule constructor `\(ctorName)` does not belong to `\(info.inductiveName)`"
+                    declaration: ctx.rec.name,
+                    detail: "recursor `\(ctx.rec.name)` missing index #\(idx)"
                 )
             }
-            _ = try inferType(ruleRHS)
-        }
-    }
-
-    private mutating func validateRecursorShape(
-        _ rec: LeanDeclaration.RecursorInfo,
-        inductive: LeanDeclaration.InductiveInfo
-    ) throws(LeanError) {
-        let majorIdx = rec.numParams + rec.numMotives + rec.numMinors + rec.numIndices
-        var cur = rec.type
-        var motiveFVars: Set<Int> = []
-        for idx in 0 ..< majorIdx {
-            guard case .forallE(let name, let dom, let body, _) = try whnfExpr(cur) else {
+            guard try isDefEq(iDom, expectedIdxDom) else {
                 throw .typeMismatch(
-                    declaration: rec.name,
-                    detail: "recursor `\(rec.name)` missing binder #\(idx) before major premise"
+                    declaration: ctx.rec.name,
+                    detail: "recursor `\(ctx.rec.name)` index #\(idx) type mismatch"
                 )
             }
-            let fvar = try env.freshFVar(name: name, type: dom, budget: &budget)
-            if idx >= rec.numParams && idx < rec.numParams + rec.numMotives {
-                motiveFVars.insert(fvar)
-            }
-            cur = try env.instantiate(body, with: fvar, budget: &budget)
+            let fvar = try env.freshFVar(name: iName, type: iDom, budget: &budget)
+            indexFVars.append(fvar)
+            cur = try env.instantiate(afterIdx, with: fvar, budget: &budget)
+            idxTypeCur = try env.instantiate(nextIdxType, with: fvar, budget: &budget)
         }
-        guard case .forallE(_, let majorDom, let retBody, _) = try whnfExpr(cur) else {
-            throw .typeMismatch(declaration: rec.name, detail: "recursor `\(rec.name)` missing major premise binder")
-        }
-        let reducedMajorDom = try whnf(majorDom)
-        let (majorHead, _) = try collectAppSpine(reducedMajorDom)
-        guard case .const(let headName, _) = try env.expr(majorHead), headName == inductive.name else {
+        guard case .forallE(let tName, let majorDom, let retBody, _) = try whnfExpr(cur) else {
             throw .typeMismatch(
-                declaration: rec.name,
-                detail: "recursor `\(rec.name)` major premise does not inhabit `\(inductive.name)`"
+                declaration: ctx.rec.name,
+                detail: "recursor `\(ctx.rec.name)` missing major premise binder"
             )
         }
-        let majorFVar = try env.freshFVar(name: "t", type: majorDom, budget: &budget)
-        let retType = try whnf(try env.instantiate(retBody, with: majorFVar, budget: &budget))
-        let (retHead, _) = try collectAppSpine(retType)
-        guard motiveFVars.contains(retHead) else {
+        let expectedMajor = try applyArgs(
+            try env.internExpr(.const(name: ctx.inductive.name, levels: ctx.indLevels), budget: &budget),
+            args: ctx.paramFVars + indexFVars
+        )
+        guard try isDefEq(majorDom, expectedMajor) else {
             throw .typeMismatch(
-                declaration: rec.name,
-                detail: "recursor `\(rec.name)` return type must be headed by its motive"
+                declaration: ctx.rec.name,
+                detail: "recursor `\(ctx.rec.name)` major premise does not match `\(ctx.inductive.name)`"
             )
         }
-    }
-
-    private mutating func validateLargeElimination(
-        recursor: LeanDeclaration.RecursorInfo,
-        inductive: LeanDeclaration.InductiveInfo
-    ) throws(LeanError) {
-        guard try isInductiveInProp(inductive) else { return }
-        guard try recursorEliminatesOutOfProp(recursor, inductive: inductive) else { return }
-        if inductive.constructors.isEmpty { return }
-        guard inductive.constructors.count == 1,
-            let ctorName = inductive.constructors.first,
-            case .constructor(let ctorInfo) = env.declarations[ctorName]
-        else {
+        let majorFVar = try env.freshFVar(name: tName, type: majorDom, budget: &budget)
+        let retType = try env.instantiate(retBody, with: majorFVar, budget: &budget)
+        let expectedRet = try applyArgs(
+            ctx.motiveFVar,
+            args: ctx.motiveTakesMajor ? indexFVars + [majorFVar] : indexFVars
+        )
+        guard try isDefEq(retType, expectedRet) else {
             throw .typeMismatch(
-                declaration: recursor.name,
-                detail: "unsound large elimination from multi-constructor Prop inductive `\(inductive.name)`"
+                declaration: ctx.rec.name,
+                detail: "recursor `\(ctx.rec.name)` return type does not match motive application"
             )
         }
-        guard try constructorIsSubsingleton(ctorInfo) else {
-            throw .typeMismatch(
-                declaration: recursor.name,
-                detail: "unsound large elimination from Prop inductive `\(inductive.name)` with non-Prop field"
-            )
-        }
-    }
-
-    private mutating func isInductiveInProp(_ ind: LeanDeclaration.InductiveInfo) throws(LeanError) -> Bool {
-        var cur = ind.type
-        while case .forallE(let name, let dom, let body, _) = try whnfExpr(cur) {
-            let fvar = try env.freshFVar(name: name, type: dom, budget: &budget)
-            cur = try env.instantiate(body, with: fvar, budget: &budget)
-        }
-        guard case .sort(let lvl) = try whnfExpr(cur) else { return false }
-        return try env.isLevelEquiv(lvl, 0, budget: &budget)
-    }
-
-    private mutating func recursorEliminatesOutOfProp(
-        _ rec: LeanDeclaration.RecursorInfo,
-        inductive: LeanDeclaration.InductiveInfo
-    ) throws(LeanError) -> Bool {
-        if rec.levelParams.count > inductive.levelParams.count { return true }
-        var cur = rec.type
-        for _ in 0 ..< rec.numParams {
-            guard case .forallE(let name, let dom, let body, _) = try whnfExpr(cur) else { return false }
-            let fvar = try env.freshFVar(name: name, type: dom, budget: &budget)
-            cur = try env.instantiate(body, with: fvar, budget: &budget)
-        }
-        guard case .forallE(_, var motiveType, _, _) = try whnfExpr(cur) else { return false }
-        while case .forallE(let name, let dom, let body, _) = try whnfExpr(motiveType) {
-            let fvar = try env.freshFVar(name: name, type: dom, budget: &budget)
-            motiveType = try env.instantiate(body, with: fvar, budget: &budget)
-        }
-        guard case .sort(let motiveLvl) = try whnfExpr(motiveType) else { return false }
-        return !(try env.isLevelEquiv(motiveLvl, 0, budget: &budget))
-    }
-
-    private mutating func constructorIsSubsingleton(_ ctor: LeanDeclaration.ConstructorInfo) throws(LeanError) -> Bool {
-        var cur = ctor.type
-        for _ in 0 ..< ctor.numParams {
-            guard case .forallE(let name, let dom, let body, _) = try whnfExpr(cur) else { return false }
-            let fvar = try env.freshFVar(name: name, type: dom, budget: &budget)
-            cur = try env.instantiate(body, with: fvar, budget: &budget)
-        }
-        var nonPropFieldFVars: [Int] = []
-        for _ in 0 ..< ctor.numFields {
-            guard case .forallE(let name, let dom, let body, _) = try whnfExpr(cur) else { return false }
-            let domSort = try whnf(try inferType(dom))
-            let isPropField: Bool
-            if case .sort(let lvl) = try env.expr(domSort) {
-                isPropField = try env.isLevelEquiv(lvl, 0, budget: &budget)
-            } else {
-                isPropField = false
-            }
-            let fvar = try env.freshFVar(name: name, type: dom, budget: &budget)
-            if !isPropField { nonPropFieldFVars.append(fvar) }
-            cur = try env.instantiate(body, with: fvar, budget: &budget)
-        }
-        if nonPropFieldFVars.isEmpty { return true }
-        let reducedRet = try whnf(cur)
-        let (_, retArgs) = try collectAppSpine(reducedRet)
-        let indexArgs = Set(retArgs.dropFirst(ctor.numParams))
-        return nonPropFieldFVars.allSatisfy { indexArgs.contains($0) }
     }
 }

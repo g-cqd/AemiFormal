@@ -27,7 +27,9 @@ extension TLCChecker {
 
         let disjuncts = splitDisjuncts(exprID: nextBody, in: module)
         let footprints = disjuncts.map { computeFootprint(exprID: $0, in: module) }
-        let invReads = computeInvariantReads(invariants: invariants, in: module)
+        // RT-TLC1: include CONSTRAINT variable reads alongside INVARIANT reads so POR never
+        // treats actions that toggle CONSTRAINT satisfaction as invisible.
+        let invReads = computeInvariantReads(invariants: invariants + constraints, in: module)
         let independentMask = computeIndependentMask(footprints: footprints, invReads: invReads)
 
         let ctx = PORContext(

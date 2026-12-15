@@ -16,6 +16,7 @@ extension LeanExportParser {
                     else { throw .parseError(line: line, message: "malformed NDJSON axiom") }
                     let params = try parseNDJSONNames(obj["levelParams"], line: line, state: state)
                     try state.env.add(.axiom(name: name, levelParams: params, type: type))
+                    if obj["isUnsafe"].bool == true { state.env.unsafeDeclarations.insert(name) }
                 }
             case .def:
                 try parseValueDeclNode(value, kind: .def, line: line, state: &state)
@@ -122,6 +123,7 @@ extension LeanExportParser {
                     )
                 )
             )
+            if obj["isUnsafe"].bool == true { state.env.unsafeDeclarations.insert(name) }
         }
         for obj in ctorsNode.array ?? [] {
             guard let nameIdx = obj["name"].int, let name = state.name(nameIdx),
@@ -145,6 +147,7 @@ extension LeanExportParser {
                     )
                 )
             )
+            if obj["isUnsafe"].bool == true { state.env.unsafeDeclarations.insert(name) }
         }
         for obj in recsNode.array ?? [] {
             try parseNDJSONRecursor(obj, line: line, state: &state)
@@ -188,6 +191,7 @@ extension LeanExportParser {
                 )
             )
         )
+        if obj["isUnsafe"].bool == true { state.env.unsafeDeclarations.insert(name) }
     }
 
     static func parseNDJSONNames(_ node: JSON, line: Int, state: ParseState) throws(LeanError) -> [String] {

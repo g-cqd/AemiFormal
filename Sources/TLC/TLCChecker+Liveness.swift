@@ -98,6 +98,7 @@ extension TLCChecker {
         budget: inout Budget
     ) throws(TLAError) -> StateGraph {
         let constants = try resolveConstantsShared(config.constants, budget: &budget)
+        let constraints = try resolveConstraintsShared(config.constraints, in: module)
         var eval = TLAEvaluator(module: module, constants: constants, budget: budget)
         var stateToIndex: [TLAState: Int] = [:]
         var graph = StateGraph()
@@ -118,14 +119,18 @@ extension TLCChecker {
             return idx
         }
 
-        for s in try eval.initialStates(predicate: bodies.initBody) { _ = try record(s, parent: nil, depth: 0) }
+        for s in try eval.initialStates(predicate: bodies.initBody)
+        where try satisfiesConstraints(constraints, on: s, evaluator: &eval) {
+            _ = try record(s, parent: nil, depth: 0)
+        }
         var head = 0
         while head < graph.nodes.count {
             do { try budget.consumeSteps(operation: "TLCChecker.livenessBfs") } catch { throw .limit(error) }
             let cur = head
             head += 1
             graph.diameter = maxDiameter(current: graph.diameter, depth: graph.nodes[cur].depth)
-            for succ in try eval.nextStates(from: graph.nodes[cur].state, action: bodies.nextBody) {
+            for succ in try eval.nextStates(from: graph.nodes[cur].state, action: bodies.nextBody)
+            where try satisfiesConstraints(constraints, on: succ, evaluator: &eval) {
                 graph.transitions += 1
                 let succIdx = try record(succ, parent: cur, depth: graph.nodes[cur].depth + 1)
                 graph.adjacency[cur].append(succIdx)
@@ -143,10 +148,12 @@ extension TLCChecker {
         budget: inout Budget
     ) throws(TLAError) -> TLCResult {
         let constants = try resolveConstantsShared(config.constants, budget: &budget)
+        let constraints = try resolveConstraintsShared(config.constraints, in: module)
         var eval = TLAEvaluator(module: module, constants: constants, budget: budget)
         var visited: Set<TLAState> = []
         var nodes: [LayerNode] = []
-        for s in try eval.initialStates(predicate: bodies.initBody) where visited.insert(s).inserted {
+        for s in try eval.initialStates(predicate: bodies.initBody)
+        where try satisfiesConstraints(constraints, on: s, evaluator: &eval) && visited.insert(s).inserted {
             do { try budget.checkStates(nodes.count + 1, operation: "TLCChecker.boxAction") } catch {
                 throw .limit(error)
             }
@@ -160,7 +167,8 @@ extension TLCChecker {
             let cur = head
             head += 1
             diameter = maxDiameter(current: diameter, depth: nodes[cur].depth)
-            for succ in try eval.nextStates(from: nodes[cur].state, action: bodies.nextBody) {
+            for succ in try eval.nextStates(from: nodes[cur].state, action: bodies.nextBody)
+            where try satisfiesConstraints(constraints, on: succ, evaluator: &eval) {
                 transitions += 1
                 guard
                     case .bool(let ok) = try eval.eval(

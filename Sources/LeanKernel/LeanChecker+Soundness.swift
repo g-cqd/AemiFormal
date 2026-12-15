@@ -80,9 +80,8 @@ extension LeanChecker {
         guard levelParams.isEmpty else {
             throw .typeMismatch(declaration: "propext", detail: "propext must have 0 universe parameters")
         }
-        guard env.declarations["Iff"] != nil, env.declarations["Eq"] != nil else {
-            throw .typeMismatch(declaration: "propext", detail: "propext requires Iff and Eq declarations")
-        }
+        try validateCanonicalIff()
+        try validateCanonicalEq()
         let prop = try env.internExpr(.sort(level: 0), budget: &budget)
         let u1 = try env.internLevel(.succ(0), budget: &budget)
         let b0 = try env.internExpr(.bvar(0), budget: &budget)
@@ -112,9 +111,10 @@ extension LeanChecker {
 
     /// Pins `Classical.choice.{u} : {α : Sort u} → Nonempty α → α`.
     private mutating func validateClassicalChoiceType(levelParams: [String], type: Int) throws(LeanError) {
-        guard levelParams.count == 1, env.declarations["Nonempty"] != nil else {
+        guard levelParams.count == 1 else {
             throw .typeMismatch(declaration: "Classical.choice", detail: "invalid Classical.choice declaration")
         }
+        try validateCanonicalNonempty()
         let u = try env.internLevel(.param(levelParams[0]), budget: &budget)
         let sortU = try env.internExpr(.sort(level: u), budget: &budget)
         let b0 = try env.internExpr(.bvar(0), budget: &budget)
@@ -133,11 +133,10 @@ extension LeanChecker {
 
     /// Pins `Quot.sound.{u} : ∀ {α : Sort u} {r : α → α → Prop} {a b : α}, r a b → Quot.mk r a = Quot.mk r b`.
     private mutating func validateQuotSoundType(levelParams: [String], type: Int) throws(LeanError) {
-        guard levelParams.count == 1, env.declarations["Quot"] != nil,
-            env.declarations["Quot.mk"] != nil, env.declarations["Eq"] != nil
-        else {
+        guard levelParams.count == 1, env.declarations["Quot"] != nil, env.declarations["Quot.mk"] != nil else {
             throw .typeMismatch(declaration: "Quot.sound", detail: "Quot.sound requires Quot, Quot.mk, and Eq")
         }
+        try validateCanonicalEq()
         let u = try env.internLevel(.param(levelParams[0]), budget: &budget)
         let sortU = try env.internExpr(.sort(level: u), budget: &budget)
         let prop = try env.internExpr(.sort(level: 0), budget: &budget)

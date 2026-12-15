@@ -50,11 +50,9 @@ extension SymbolicEncoder {
                 )
             case .or:
                 guard lhs.sort == .bool, rhs.sort == .bool else { throw .typeMismatch("\\/ requires Bool") }
-                let ov = combineOverflow(
-                    guardOverflow(lhs.termID, lhs.overflow, builder: &builder),
-                    guardOverflow(rhs.termID, rhs.overflow, builder: &builder),
-                    builder: &builder
-                )
+                // RT-SYM1: never suppress `lhs.overflow` or `rhs.overflow` by the disjunct's wrapped value;
+                // an overflowing operand that wraps to FALSE must still trigger the overflow guard.
+                let ov = combineOverflow(lhs.overflow, rhs.overflow, builder: &builder)
                 return EncodedValue(termID: builder.or([lhs.termID, rhs.termID]), sort: .bool, overflow: ov)
             case .implies:
                 guard lhs.sort == .bool, rhs.sort == .bool else { throw .typeMismatch("=> requires Bool") }

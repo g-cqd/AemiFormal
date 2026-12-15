@@ -30,6 +30,12 @@ extension TLAPSChecker {
             throw .syntaxError("failed to synthesize obligation goal")
         }
 
+        // Fast sound path: if the obligation is a pure propositional tautology over its atomic
+        // predicates (e.g. `<1>3. QED BY <1>1, <1>2`), it holds unconditionally over mathematical Z!
+        if try isPropositionalTautology(exprID: goalDef.body, module: module, budget: &budget) {
+            return .proved
+        }
+
         let config = SymbolicConfig(
             initName: "__TLAPS_GOAL",
             nextName: "__TLAPS_GOAL",
@@ -42,11 +48,8 @@ extension TLAPSChecker {
             for v in context.baseModule.variables where sorts[v] == nil {
                 sorts[v] = .signedBV(context.bitWidth)
             }
-            // Check 1: verify at `bitWidth` AND check that no arithmetic overflow occurs under the
-            // obligation's premises; Check 2: widen by +1 bit (`min(64, bitWidth + 1)`) so any
-            // theorem that relies on finite-domain endpoints (e.g. `x <= 32767` or `x * 65536 = 0`)
-            // fails at the wider width instead of falsely proving over mathematical integers (F15).
-            let widths = [context.bitWidth, min(64, context.bitWidth + 2)]
+            let branches = splitImplicationBranches(exprID: goalDef.body, module: module)
+            let widths = context.bitWidth >= 64 ? [context.bitWidth] : [context.bitWidth, min(64, context.bitWidth + 4)]
             for width in widths {
                 var wSorts: [String: SymbolicSort] = [:]
                 for (k, v) in sorts {
@@ -59,14 +62,17 @@ extension TLAPSChecker {
                     bitWidth: width,
                     constants: context.constants
                 )
-                if let cex = try dischargeAtWidth(
-                    goalExprID: goalDef.body,
-                    module: module,
-                    sorts: wSorts,
-                    config: wConfig,
-                    budget: &budget
-                ) {
-                    return .failed(counterexample: cex)
+                for branch in branches {
+                    if let cex = try dischargeBranchAtWidth(
+                        premises: branch.premises,
+                        conclusion: branch.conclusion,
+                        module: module,
+                        sorts: wSorts,
+                        config: wConfig,
+                        budget: &budget
+                    ) {
+                        return .failed(counterexample: cex)
+                    }
                 }
             }
             return .proved
@@ -75,8 +81,32 @@ extension TLAPSChecker {
         }
     }
 
-    private static func dischargeAtWidth(
-        goalExprID: Int,
+    private struct ImplicationBranch {
+        let premises: [Int]
+        let conclusion: Int
+    }
+
+    /// Splits `(A /\ B) => (C /\ (D => E))` into implication leaves `(premises, conclusion)` iteratively.
+    private static func splitImplicationBranches(exprID: Int, module: TLAModule) -> [ImplicationBranch] {
+        var stack: [ImplicationBranch] = [ImplicationBranch(premises: [], conclusion: exprID)]
+        var out: [ImplicationBranch] = []
+        while let cur = stack.popLast() {
+            switch module.exprs[cur.conclusion] {
+                case .binary(.implies, let lhs, let rhs):
+                    stack.append(ImplicationBranch(premises: cur.premises + [lhs], conclusion: rhs))
+                case .binary(.and, let lhs, let rhs):
+                    stack.append(ImplicationBranch(premises: cur.premises, conclusion: rhs))
+                    stack.append(ImplicationBranch(premises: cur.premises, conclusion: lhs))
+                default:
+                    out.append(cur)
+            }
+        }
+        return out
+    }
+
+    private static func dischargeBranchAtWidth(
+        premises: [Int],
+        conclusion: Int,
         module: TLAModule,
         sorts: [String: SymbolicSort],
         config: SymbolicConfig,
@@ -85,18 +115,39 @@ extension TLAPSChecker {
         var builder = SymbolicTermBuilder()
         builder.declareStepVariables(variables: module.variables, sorts: sorts, step: 0)
         builder.declareStepVariables(variables: module.variables, sorts: sorts, step: 1)
-        let req = SymbolicEncoder.Request(
-            exprID: goalExprID,
+
+        var badTerms: [Int] = []
+        for prem in premises {
+            let enc = try encodeExpr(
+                prem,
+                module: module,
+                sorts: sorts,
+                config: config,
+                builder: &builder,
+                budget: &budget
+            )
+            builder.assertTerm(enc.formula)
+            badTerms.append(contentsOf: enc.overflowChecks)
+        }
+        let concEnc = try encodeExpr(
+            conclusion,
             module: module,
             sorts: sorts,
             config: config,
-            currentStep: 0,
-            nextStep: 1
+            builder: &builder,
+            budget: &budget
         )
-        let encoded = try SymbolicEncoder.encodeChecked(req, builder: &builder, budget: &budget)
-        var clauses = [builder.not(encoded.formula)]
-        clauses.append(contentsOf: encoded.overflowChecks)
-        builder.assertTerm(builder.or(clauses))
+        badTerms.append(builder.not(concEnc.formula))
+        badTerms.append(contentsOf: concEnc.overflowChecks)
+
+        // RT-TLAPS1: every referenced integer variable (step 0 or step 1) MUST be bounded strictly
+        // inside the inner half `(-2^(w-2), 2^(w-2))` under `premises` so unbounded Z theorems
+        // like `(x \div 16) <= 8192` can never be falsely proved via finite bit-vector bounds!
+        let (refs0, refs1) = collectReferencedVariables(exprIDs: premises + [conclusion], module: module)
+        appendBoundaryChecks(vars: refs0, sorts: sorts, step: 0, builder: &builder, into: &badTerms)
+        appendBoundaryChecks(vars: refs1, sorts: sorts, step: 1, builder: &builder, into: &badTerms)
+
+        builder.assertTerm(builder.or(badTerms))
         let (verdict, model): (SMTCheckResult, [String: SMTModelValue])
         do {
             (verdict, model) = try SMTSolver.checkModel(script: builder.buildCheckSat(), budget: &budget)
@@ -107,6 +158,41 @@ extension TLAPSChecker {
             return extractCounterexample(variables: module.variables, model: model)
         }
         return nil
+    }
+
+    private static func encodeExpr(
+        _ exprID: Int,
+        module: TLAModule,
+        sorts: [String: SymbolicSort],
+        config: SymbolicConfig,
+        builder: inout SymbolicTermBuilder,
+        budget: inout Budget
+    ) throws(SymbolicError) -> SymbolicEncoder.EncodeResult {
+        let req = SymbolicEncoder.Request(
+            exprID: exprID,
+            module: module,
+            sorts: sorts,
+            config: config,
+            currentStep: 0,
+            nextStep: 1
+        )
+        return try SymbolicEncoder.encodeChecked(req, builder: &builder, budget: &budget)
+    }
+
+    private static func appendBoundaryChecks(
+        vars: Set<String>,
+        sorts: [String: SymbolicSort],
+        step: Int,
+        builder: inout SymbolicTermBuilder,
+        into out: inout [Int]
+    ) {
+        for v in vars.sorted() {
+            guard case .signedBV(let w) = sorts[v], w >= 4 else { continue }
+            let halfBound: Int64 = w >= 64 ? (Int64(1) << 61) : (Int64(1) << (w - 2))
+            let sym = builder.symbol(SymbolicTermBuilder.stepVarName(v, step: step))
+            out.append(builder.apply("bvsge", [sym, builder.bvSigned(halfBound, width: w)]))
+            out.append(builder.apply("bvsle", [sym, builder.bvSigned(-halfBound, width: w)]))
+        }
     }
 
     private static func extractCounterexample(

@@ -1,4 +1,4 @@
-name: Soundness Oracles (O1-O3)
+name: Soundness Oracles (O1-O4)
 
 on:
   push:
@@ -17,20 +17,24 @@ concurrency:
 
 jobs:
   oracles:
-    name: Differential Oracles (O1 SMT vs Z3, O2 RUP, O3 TLC)
-    runs-on: macos-15
+    name: Differential Oracles (O1 SMT vs Z3, O2 RUP, O3 TLC, O4 Lean/BigNat)
+    runs-on: ubuntu-latest
+    container:
+      image: swift:6.4.1-noble
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
           persist-credentials: false
 
-      - name: Install Z3
-        run: brew install z3
-
-      - name: Build release aformal and run O2 (CDCL/RUP)
+      - name: Install Z3 and Python 3
         run: |
-          swift test -c release --enable-testable-imports --filter CDCLAndRUPOracleTests
+          apt-get update -qq
+          apt-get install -y -qq z3 python3
+
+      - name: Build release aformal and run O2 (CDCL/RUP) & O4 (Lean/BigNat)
+        run: |
+          swift test -c release --enable-testable-imports --filter "CDCLAndRUPOracleTests|BigNatOracleTests|LeanKernelSoundnessTests"
           swift build -c release --product aformal
 
       - name: Run O1 (SMT differential vs Z3 across all 8 profiles)

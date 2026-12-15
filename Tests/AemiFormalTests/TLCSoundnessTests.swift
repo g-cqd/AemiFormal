@@ -171,4 +171,58 @@ struct TLCSoundnessTests {
             _ = try TLCChecker.check(module: mod, config: cfg, budget: &b)
         }
     }
+
+    @Test("RT-TLC1 & RT-TLC2: POR respects CONSTRAINT reads and liveness filters states by CONSTRAINT")
+    func redTeamTLCPORAndLivenessConstraints() throws {
+        // RT-TLC1: POR must not drop interleaving that toggles CONSTRAINT
+        let porConstraintSpec = """
+            ---- MODULE M ----
+            EXTENDS Integers
+            VARIABLES x, bad
+            Init == x = 0 /\\ bad = FALSE
+            IncX == x < 1 /\\ x' = x + 1 /\\ UNCHANGED bad
+            SetBad == ~bad /\\ bad' = TRUE /\\ UNCHANGED x
+            Next == IncX \\/ SetBad
+            C == x = 0 \\/ ~bad
+            Inv == ~bad
+            ====
+            """
+        var b1 = Budget(maxSteps: 100_000)
+        let m1 = try TLAParser.parse(porConstraintSpec, budget: &b1)
+        let c1 = TLAConfig(
+            initName: "Init",
+            nextName: "Next",
+            invariants: ["Inv"],
+            constraints: ["C"],
+            checkDeadlock: false
+        )
+        let bfs = try TLCChecker.check(module: m1, config: c1, budget: &b1)
+        let por = try TLCChecker.checkWithPOR(module: m1, config: c1, budget: &b1)
+        if case .invariantViolated = bfs.verdict {} else { Issue.record("BFS expected violation") }
+        if case .invariantViolated = por.result.verdict {
+        } else {
+            Issue.record("POR missed CONSTRAINT-sensitive violation")
+        }
+
+        // RT-TLC2: liveness respects CONSTRAINT x <= 2 and finds stuttering violation at x = 2
+        let liveConstraintSpec = """
+            ---- MODULE M ----
+            EXTENDS Integers
+            VARIABLES x
+            Init == x = 0
+            Next == x' = x + 1
+            C == x <= 2
+            Done == x = 5
+            ====
+            """
+        var b2 = Budget(maxSteps: 100_000, maxStates: 50)
+        let m2 = try TLAParser.parse(liveConstraintSpec, budget: &b2)
+        let c2 = TLAConfig(initName: "Init", nextName: "Next", constraints: ["C"], checkDeadlock: false)
+        let live = try TLCChecker.checkEventually(module: m2, config: c2, property: "Done", budget: &b2)
+        if case .livenessViolated = live.verdict {
+        } else {
+            Issue.record("expected liveness violation under CONSTRAINT, got \(live.verdict)")
+        }
+        #expect(live.distinctStates == 3)
+    }
 }

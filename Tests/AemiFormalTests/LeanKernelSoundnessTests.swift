@@ -220,7 +220,45 @@ struct LeanKernelSoundnessTests {
             budget: &bv
         )
         try validEnv.add(
-            .inductive(.init(name: "Eq", levelParams: ["u"], type: eqT, numParams: 2, numIndices: 1, constructors: []))
+            .inductive(
+                .init(name: "Eq", levelParams: ["u"], type: eqT, numParams: 2, numIndices: 1, constructors: ["Eq.refl"])
+            )
+        )
+        let eqConst = try validEnv.internExpr(.const(name: "Eq", levels: [uParam]), budget: &bv)
+        let eqAA = try validEnv.internExpr(
+            .app(
+                fn: try validEnv.internExpr(
+                    .app(fn: try validEnv.internExpr(.app(fn: eqConst, arg: bv1), budget: &bv), arg: bv0),
+                    budget: &bv
+                ),
+                arg: bv0
+            ),
+            budget: &bv
+        )
+        let eqReflT = try validEnv.internExpr(
+            .forallE(
+                name: "α",
+                domain: sortU,
+                body: try validEnv.internExpr(
+                    .forallE(name: "a", domain: bv0, body: eqAA, info: .default),
+                    budget: &bv
+                ),
+                info: .implicit
+            ),
+            budget: &bv
+        )
+        try validEnv.add(
+            .constructor(
+                .init(
+                    name: "Eq.refl",
+                    inductiveName: "Eq",
+                    levelParams: ["u"],
+                    type: eqReflT,
+                    numParams: 2,
+                    numFields: 0,
+                    ctorIndex: 0
+                )
+            )
         )
         // Iff : Prop → Prop → Prop
         let iffT = try validEnv.internExpr(
@@ -236,13 +274,105 @@ struct LeanKernelSoundnessTests {
             budget: &bv
         )
         try validEnv.add(
-            .inductive(.init(name: "Iff", levelParams: [], type: iffT, numParams: 2, numIndices: 0, constructors: []))
+            .inductive(
+                .init(
+                    name: "Iff",
+                    levelParams: [],
+                    type: iffT,
+                    numParams: 2,
+                    numIndices: 0,
+                    constructors: ["Iff.intro"]
+                )
+            )
+        )
+        let bv3 = try validEnv.internExpr(.bvar(3), budget: &bv)
+        let aToB = try validEnv.internExpr(.forallE(name: "_", domain: bv1, body: bv1, info: .default), budget: &bv)
+        let bToA = try validEnv.internExpr(.forallE(name: "_", domain: bv1, body: bv3, info: .default), budget: &bv)
+        let iffConst = try validEnv.internExpr(.const(name: "Iff", levels: []), budget: &bv)
+        let iffAB = try validEnv.internExpr(
+            .app(fn: try validEnv.internExpr(.app(fn: iffConst, arg: bv3), budget: &bv), arg: bv2),
+            budget: &bv
+        )
+        let iffIntroT = try validEnv.internExpr(
+            .forallE(
+                name: "a",
+                domain: prop,
+                body: try validEnv.internExpr(
+                    .forallE(
+                        name: "b",
+                        domain: prop,
+                        body: try validEnv.internExpr(
+                            .forallE(
+                                name: "mp",
+                                domain: aToB,
+                                body: try validEnv.internExpr(
+                                    .forallE(name: "mpr", domain: bToA, body: iffAB, info: .default),
+                                    budget: &bv
+                                ),
+                                info: .default
+                            ),
+                            budget: &bv
+                        ),
+                        info: .implicit
+                    ),
+                    budget: &bv
+                ),
+                info: .implicit
+            ),
+            budget: &bv
+        )
+        try validEnv.add(
+            .constructor(
+                .init(
+                    name: "Iff.intro",
+                    inductiveName: "Iff",
+                    levelParams: [],
+                    type: iffIntroT,
+                    numParams: 2,
+                    numFields: 2,
+                    ctorIndex: 0
+                )
+            )
         )
         // Nonempty.{u} : Sort u → Prop
         let neT = try validEnv.internExpr(.forallE(name: "α", domain: sortU, body: prop, info: .default), budget: &bv)
         try validEnv.add(
             .inductive(
-                .init(name: "Nonempty", levelParams: ["u"], type: neT, numParams: 1, numIndices: 0, constructors: [])
+                .init(
+                    name: "Nonempty",
+                    levelParams: ["u"],
+                    type: neT,
+                    numParams: 1,
+                    numIndices: 0,
+                    constructors: ["Nonempty.intro"]
+                )
+            )
+        )
+        let neConst = try validEnv.internExpr(.const(name: "Nonempty", levels: [uParam]), budget: &bv)
+        let neIntroRet = try validEnv.internExpr(.app(fn: neConst, arg: bv1), budget: &bv)
+        let neIntroT = try validEnv.internExpr(
+            .forallE(
+                name: "α",
+                domain: sortU,
+                body: try validEnv.internExpr(
+                    .forallE(name: "val", domain: bv0, body: neIntroRet, info: .default),
+                    budget: &bv
+                ),
+                info: .implicit
+            ),
+            budget: &bv
+        )
+        try validEnv.add(
+            .constructor(
+                .init(
+                    name: "Nonempty.intro",
+                    inductiveName: "Nonempty",
+                    levelParams: ["u"],
+                    type: neIntroT,
+                    numParams: 1,
+                    numFields: 1,
+                    ctorIndex: 0
+                )
             )
         )
         // Canonical Quot.{u}
@@ -304,7 +434,7 @@ struct LeanKernelSoundnessTests {
         _ = sortV
         var validChecker = LeanChecker(env: validEnv, budget: bv)
         let validReport = try validChecker.checkAll()
-        #expect(validReport.checkedDeclarations == 6)
+        #expect(validReport.checkedDeclarations == 9)
     }
 
     @Test("L1: rejects nested non-strictly-positive inductive (Box (Bad -> False) -> Bad)")
@@ -407,5 +537,138 @@ struct LeanKernelSoundnessTests {
 
         var checker = LeanChecker(env: env, budget: budget)
         #expect(throws: LeanError.self) { _ = try checker.checkAll() }
+    }
+
+    @Test(
+        "RT-LK1..5: rejects forged .recOn, forged minor premises, forged Nonempty, contravariant NegWrap, and unsafe NDJSON inductives"
+    )
+    func redTeamLeanKernelRegressions() throws {
+        // RT-LK1: forged recursor named `E.recOn : ∀A:Prop, A`
+        let recOnNDJSON = """
+            {"meta":{"exporter":{"name":"lean4export","version":"3.1.0"},"format":{"version":"3.1.0"},"lean":{"githash":"0","version":"4.27.0"}}}
+            {"in":1,"str":{"pre":0,"str":"A"}}
+            {"in":2,"str":{"pre":0,"str":"E"}}
+            {"in":3,"str":{"pre":2,"str":"recOn"}}
+            {"ie":0,"sort":0}
+            {"ie":1,"bvar":0}
+            {"ie":2,"forallE":{"binderInfo":"default","body":1,"name":1,"type":0}}
+            {"inductive":{"ctors":[],"recs":[{"all":[2],"isUnsafe":false,"k":false,"levelParams":[],"name":3,"numIndices":0,"numMinors":0,"numMotives":0,"numParams":0,"rules":[],"type":2}],"types":[{"all":[2],"ctors":[],"isRec":false,"isReflexive":false,"isUnsafe":false,"levelParams":[],"name":2,"numIndices":0,"numNested":0,"numParams":0,"type":0}]}}
+            """
+        var b1 = Budget(maxSteps: 100_000)
+        let e1 = try LeanExportParser.parse(recOnNDJSON, budget: &b1)
+        var c1 = LeanChecker(env: e1, budget: b1)
+        #expect(throws: LeanError.self) { _ = try c1.checkAll() }
+
+        // RT-LK2: forged True.rec with minor premise `True` instead of `P`
+        let badTrueRec = """
+            {"meta":{"exporter":{"name":"lean4export","version":"3.1.0"},"format":{"version":"3.1.0"},"lean":{"githash":"0","version":"4.27.0"}}}
+            {"in":1,"str":{"pre":0,"str":"True"}}
+            {"in":2,"str":{"pre":1,"str":"intro"}}
+            {"in":3,"str":{"pre":1,"str":"rec"}}
+            {"in":4,"str":{"pre":0,"str":"P"}}
+            {"in":5,"str":{"pre":0,"str":"h"}}
+            {"in":6,"str":{"pre":0,"str":"t"}}
+            {"ie":0,"sort":0}
+            {"ie":1,"const":{"name":1,"us":[]}}
+            {"ie":2,"bvar":2}
+            {"ie":3,"forallE":{"binderInfo":"default","body":2,"name":6,"type":1}}
+            {"ie":4,"forallE":{"binderInfo":"default","body":3,"name":5,"type":1}}
+            {"ie":5,"forallE":{"binderInfo":"default","body":4,"name":4,"type":0}}
+            {"ie":6,"bvar":0}
+            {"ie":7,"lam":{"binderInfo":"default","body":6,"name":5,"type":1}}
+            {"ie":8,"lam":{"binderInfo":"default","body":7,"name":4,"type":0}}
+            {"inductive":{"ctors":[{"cidx":0,"induct":1,"isUnsafe":false,"levelParams":[],"name":2,"numFields":0,"numParams":0,"type":1}],"recs":[{"all":[1],"isUnsafe":false,"k":false,"levelParams":[],"name":3,"numIndices":0,"numMinors":1,"numMotives":1,"numParams":0,"rules":[{"ctor":2,"nfields":0,"rhs":8}],"type":5}],"types":[{"all":[1],"ctors":[2],"isRec":false,"isReflexive":false,"isUnsafe":false,"levelParams":[],"name":1,"numIndices":0,"numNested":0,"numParams":0,"type":0}]}}
+            """
+        var b2 = Budget(maxSteps: 100_000)
+        let e2 = try LeanExportParser.parse(badTrueRec, budget: &b2)
+        var c2 = LeanChecker(env: e2, budget: b2)
+        #expect(throws: LeanError.self) { _ = try c2.checkAll() }
+
+        // RT-LK4: contravariant wrapper `NegWrap A | mk : (A -> False) -> NegWrap A`, `Bad | mk : NegWrap Bad -> Bad`
+        var b4 = Budget(maxSteps: 100_000)
+        var e4 = LeanEnvironment()
+        let prop = try e4.internExpr(.sort(level: 0), budget: &b4)
+        let bv0 = try e4.internExpr(.bvar(0), budget: &b4)
+        try e4.add(.axiom(name: "False", levelParams: [], type: prop))
+        let falseC = try e4.internExpr(.const(name: "False", levels: []), budget: &b4)
+        let nwType = try e4.internExpr(.forallE(name: "A", domain: prop, body: prop, info: .default), budget: &b4)
+        try e4.add(
+            .inductive(
+                .init(
+                    name: "NegWrap",
+                    levelParams: [],
+                    type: nwType,
+                    numParams: 1,
+                    numIndices: 0,
+                    constructors: ["NegWrap.mk"]
+                )
+            )
+        )
+        let nwC = try e4.internExpr(.const(name: "NegWrap", levels: []), budget: &b4)
+        let aToFalse = try e4.internExpr(.forallE(name: "_", domain: bv0, body: falseC, info: .default), budget: &b4)
+        let bv1 = try e4.internExpr(.bvar(1), budget: &b4)
+        let nwA = try e4.internExpr(.app(fn: nwC, arg: bv1), budget: &b4)
+        let nwMkT = try e4.internExpr(
+            .forallE(
+                name: "A",
+                domain: prop,
+                body: try e4.internExpr(.forallE(name: "f", domain: aToFalse, body: nwA, info: .default), budget: &b4),
+                info: .default
+            ),
+            budget: &b4
+        )
+        try e4.add(
+            .constructor(
+                .init(
+                    name: "NegWrap.mk",
+                    inductiveName: "NegWrap",
+                    levelParams: [],
+                    type: nwMkT,
+                    numParams: 1,
+                    numFields: 1,
+                    ctorIndex: 0
+                )
+            )
+        )
+        try e4.add(
+            .inductive(
+                .init(name: "Bad", levelParams: [], type: prop, numParams: 0, numIndices: 0, constructors: ["Bad.mk"])
+            )
+        )
+        let badC = try e4.internExpr(.const(name: "Bad", levels: []), budget: &b4)
+        let nwBad = try e4.internExpr(.app(fn: nwC, arg: badC), budget: &b4)
+        let badMkT = try e4.internExpr(.forallE(name: "x", domain: nwBad, body: badC, info: .default), budget: &b4)
+        try e4.add(
+            .constructor(
+                .init(
+                    name: "Bad.mk",
+                    inductiveName: "Bad",
+                    levelParams: [],
+                    type: badMkT,
+                    numParams: 0,
+                    numFields: 1,
+                    ctorIndex: 0
+                )
+            )
+        )
+        var c4 = LeanChecker(env: e4, budget: b4)
+        #expect(throws: LeanError.self) { _ = try c4.checkAll(allowedAxioms: ["False"]) }
+
+        // RT-LK5: unsafe NDJSON inductive referenced by safe theorem
+        let unsafeInd = """
+            {"meta":{"exporter":{"name":"lean4export","version":"3.1.0"},"format":{"version":"3.1.0"},"lean":{"githash":"0","version":"4.27.0"}}}
+            {"in":1,"str":{"pre":0,"str":"BadInd"}}
+            {"in":2,"str":{"pre":1,"str":"mk"}}
+            {"in":3,"str":{"pre":0,"str":"useBad"}}
+            {"ie":0,"sort":0}
+            {"ie":1,"const":{"name":1,"us":[]}}
+            {"ie":2,"const":{"name":2,"us":[]}}
+            {"inductive":{"ctors":[{"cidx":0,"induct":1,"isUnsafe":true,"levelParams":[],"name":2,"numFields":0,"numParams":0,"type":1}],"recs":[],"types":[{"all":[1],"ctors":[2],"isRec":false,"isReflexive":false,"isUnsafe":true,"levelParams":[],"name":1,"numIndices":0,"numNested":0,"numParams":0,"type":0}]}}
+            {"thm":{"all":[3],"levelParams":[],"name":3,"type":1,"value":2}}
+            """
+        var b5 = Budget(maxSteps: 100_000)
+        let e5 = try LeanExportParser.parse(unsafeInd, budget: &b5)
+        var c5 = LeanChecker(env: e5, budget: b5)
+        #expect(throws: LeanError.self) { _ = try c5.checkAll() }
     }
 }

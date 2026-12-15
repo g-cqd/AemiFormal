@@ -59,12 +59,14 @@ extension TLCChecker {
         }
 
         let constants = try resolveConstantsShared(config.constants, budget: &budget)
+        let constraints = try resolveConstraintsShared(config.constraints, in: module)
         var eval = TLAEvaluator(module: module, constants: constants, budget: budget)
         let graph = try buildFairGraph(
             initBody: initBody,
             nextBody: nextBody,
             propBody: propDef.body,
             propertyName: propertyName,
+            constraints: constraints,
             eval: &eval,
             budget: &budget
         )
@@ -176,11 +178,13 @@ extension TLCChecker {
         return nil
     }
 
+    // swiftlint:disable:next function_parameter_count
     private static func buildFairGraph(
         initBody: Int,
         nextBody: Int,
         propBody: Int,
         propertyName: String,
+        constraints: [(name: String, body: Int)],
         eval: inout TLAEvaluator,
         budget: inout Budget
     ) throws(TLAError) -> FairGraph {
@@ -203,14 +207,18 @@ extension TLCChecker {
             return idx
         }
 
-        for s in try eval.initialStates(predicate: initBody) { _ = try record(s, parent: nil, depth: 0) }
+        for s in try eval.initialStates(predicate: initBody)
+        where try satisfiesConstraints(constraints, on: s, evaluator: &eval) {
+            _ = try record(s, parent: nil, depth: 0)
+        }
         var head = 0
         while head < graph.nodes.count {
             do { try budget.consumeSteps(operation: "TLCChecker.fairnessBfs") } catch { throw .limit(error) }
             let cur = head
             head += 1
             graph.diameter = maxDiameter(current: graph.diameter, depth: graph.nodes[cur].depth)
-            for succ in try eval.nextStates(from: graph.nodes[cur].state, action: nextBody) {
+            for succ in try eval.nextStates(from: graph.nodes[cur].state, action: nextBody)
+            where try satisfiesConstraints(constraints, on: succ, evaluator: &eval) {
                 graph.transitions += 1
                 let succIdx = try record(succ, parent: cur, depth: graph.nodes[cur].depth + 1)
                 graph.adjacency[cur].append(succIdx)

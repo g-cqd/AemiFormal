@@ -1,0 +1,145 @@
+internal import FormalSupport
+
+extension LeanChecker {
+    /// Pins the canonical inductive definition of `Eq.{u} : {α : Sort u} → α → α → Prop`
+    /// with sole constructor `Eq.refl.{u} : ∀ {α : Sort u} (a : α), Eq.{u} α a a` (RT-LK3).
+    mutating func validateCanonicalEq() throws(LeanError) {
+        guard case .inductive(let eqInd) = env.declarations["Eq"],
+            eqInd.levelParams.count == 1, eqInd.numParams == 2, eqInd.numIndices == 1,
+            eqInd.constructors == ["Eq.refl"],
+            case .constructor(let reflCtor) = env.declarations["Eq.refl"],
+            reflCtor.inductiveName == "Eq", reflCtor.levelParams.count == 1,
+            reflCtor.numParams == 2, reflCtor.numFields == 0
+        else {
+            throw .typeMismatch(declaration: "Eq", detail: "forged or non-canonical Eq inductive declaration")
+        }
+        let u = try env.internLevel(.param(eqInd.levelParams[0]), budget: &budget)
+        let sortU = try env.internExpr(.sort(level: u), budget: &budget)
+        let prop = try env.internExpr(.sort(level: 0), budget: &budget)
+        let b0 = try env.internExpr(.bvar(0), budget: &budget)
+        let b1 = try env.internExpr(.bvar(1), budget: &budget)
+        let s2 = try env.internExpr(.forallE(name: "b", domain: b1, body: prop, info: .default), budget: &budget)
+        let s1 = try env.internExpr(.forallE(name: "a", domain: b0, body: s2, info: .default), budget: &budget)
+        let expectedIndType = try env.internExpr(
+            .forallE(name: "α", domain: sortU, body: s1, info: .implicit),
+            budget: &budget
+        )
+        guard try isDefEq(eqInd.type, expectedIndType) else {
+            throw .typeMismatch(declaration: "Eq", detail: "forged Eq inductive type")
+        }
+
+        let uR = try env.internLevel(.param(reflCtor.levelParams[0]), budget: &budget)
+        let sortUR = try env.internExpr(.sort(level: uR), budget: &budget)
+        let eqC = try env.internExpr(.const(name: "Eq", levels: [uR]), budget: &budget)
+        let eqAA = try env.internExpr(
+            .app(
+                fn: try env.internExpr(
+                    .app(fn: try env.internExpr(.app(fn: eqC, arg: b1), budget: &budget), arg: b0),
+                    budget: &budget
+                ),
+                arg: b0
+            ),
+            budget: &budget
+        )
+        let reflInner = try env.internExpr(.forallE(name: "a", domain: b0, body: eqAA, info: .default), budget: &budget)
+        let expectedReflType = try env.internExpr(
+            .forallE(name: "α", domain: sortUR, body: reflInner, info: .implicit),
+            budget: &budget
+        )
+        guard try isDefEq(reflCtor.type, expectedReflType) else {
+            throw .typeMismatch(declaration: "Eq.refl", detail: "forged Eq.refl constructor type")
+        }
+    }
+
+    /// Pins the canonical inductive definition of `Iff : Prop → Prop → Prop`
+    /// with sole constructor `Iff.intro : ∀ {a b : Prop}, (a → b) → (b → a) → Iff a b` (RT-LK3).
+    mutating func validateCanonicalIff() throws(LeanError) {
+        guard case .inductive(let iffInd) = env.declarations["Iff"],
+            iffInd.levelParams.isEmpty, iffInd.numParams == 2, iffInd.numIndices == 0,
+            iffInd.constructors == ["Iff.intro"],
+            case .constructor(let introCtor) = env.declarations["Iff.intro"],
+            introCtor.inductiveName == "Iff", introCtor.levelParams.isEmpty,
+            introCtor.numParams == 2, introCtor.numFields == 2
+        else {
+            throw .typeMismatch(declaration: "Iff", detail: "forged or non-canonical Iff inductive declaration")
+        }
+        let prop = try env.internExpr(.sort(level: 0), budget: &budget)
+        let s1 = try env.internExpr(.forallE(name: "b", domain: prop, body: prop, info: .default), budget: &budget)
+        let expectedIndType = try env.internExpr(
+            .forallE(name: "a", domain: prop, body: s1, info: .default),
+            budget: &budget
+        )
+        guard try isDefEq(iffInd.type, expectedIndType) else {
+            throw .typeMismatch(declaration: "Iff", detail: "forged Iff inductive type")
+        }
+
+        let b1 = try env.internExpr(.bvar(1), budget: &budget)
+        let b2 = try env.internExpr(.bvar(2), budget: &budget)
+        let b3 = try env.internExpr(.bvar(3), budget: &budget)
+        // under (a, b): a=b1, b=b0 -> (a -> b) has domain b1, body b1 (shifted +1)
+        let aToB = try env.internExpr(.forallE(name: "_", domain: b1, body: b1, info: .default), budget: &budget)
+        // under (a, b, mp): a=b2, b=b1 -> (b -> a) has domain b1, body b3 (shifted +1)
+        let bToA = try env.internExpr(.forallE(name: "_", domain: b1, body: b3, info: .default), budget: &budget)
+        // under (a, b, mp, mpr): a=b3, b=b2
+        let iffC = try env.internExpr(.const(name: "Iff", levels: []), budget: &budget)
+        let iffAB = try env.internExpr(
+            .app(fn: try env.internExpr(.app(fn: iffC, arg: b3), budget: &budget), arg: b2),
+            budget: &budget
+        )
+        let c3 = try env.internExpr(.forallE(name: "mpr", domain: bToA, body: iffAB, info: .default), budget: &budget)
+        let c2 = try env.internExpr(.forallE(name: "mp", domain: aToB, body: c3, info: .default), budget: &budget)
+        let c1 = try env.internExpr(.forallE(name: "b", domain: prop, body: c2, info: .implicit), budget: &budget)
+        let expectedIntroType = try env.internExpr(
+            .forallE(name: "a", domain: prop, body: c1, info: .implicit),
+            budget: &budget
+        )
+        guard try isDefEq(introCtor.type, expectedIntroType) else {
+            throw .typeMismatch(declaration: "Iff.intro", detail: "forged Iff.intro constructor type")
+        }
+    }
+
+    /// Pins the canonical inductive definition of `Nonempty.{u} : Sort u → Prop`
+    /// with sole constructor `Nonempty.intro.{u} : ∀ {α : Sort u}, α → Nonempty.{u} α` (RT-LK3).
+    mutating func validateCanonicalNonempty() throws(LeanError) {
+        guard case .inductive(let neInd) = env.declarations["Nonempty"],
+            neInd.levelParams.count == 1, neInd.numParams == 1, neInd.numIndices == 0,
+            neInd.constructors == ["Nonempty.intro"],
+            case .constructor(let introCtor) = env.declarations["Nonempty.intro"],
+            introCtor.inductiveName == "Nonempty", introCtor.levelParams.count == 1,
+            introCtor.numParams == 1, introCtor.numFields == 1
+        else {
+            throw .typeMismatch(
+                declaration: "Nonempty",
+                detail: "forged or non-canonical Nonempty inductive declaration"
+            )
+        }
+        let u = try env.internLevel(.param(neInd.levelParams[0]), budget: &budget)
+        let sortU = try env.internExpr(.sort(level: u), budget: &budget)
+        let prop = try env.internExpr(.sort(level: 0), budget: &budget)
+        let expectedIndType = try env.internExpr(
+            .forallE(name: "α", domain: sortU, body: prop, info: .default),
+            budget: &budget
+        )
+        guard try isDefEq(neInd.type, expectedIndType) else {
+            throw .typeMismatch(declaration: "Nonempty", detail: "forged Nonempty inductive type")
+        }
+
+        let uI = try env.internLevel(.param(introCtor.levelParams[0]), budget: &budget)
+        let sortUI = try env.internExpr(.sort(level: uI), budget: &budget)
+        let b0 = try env.internExpr(.bvar(0), budget: &budget)
+        let b1 = try env.internExpr(.bvar(1), budget: &budget)
+        let neC = try env.internExpr(.const(name: "Nonempty", levels: [uI]), budget: &budget)
+        let neA = try env.internExpr(.app(fn: neC, arg: b1), budget: &budget)
+        let introInner = try env.internExpr(
+            .forallE(name: "val", domain: b0, body: neA, info: .default),
+            budget: &budget
+        )
+        let expectedIntroType = try env.internExpr(
+            .forallE(name: "α", domain: sortUI, body: introInner, info: .implicit),
+            budget: &budget
+        )
+        guard try isDefEq(introCtor.type, expectedIntroType) else {
+            throw .typeMismatch(declaration: "Nonempty.intro", detail: "forged Nonempty.intro constructor type")
+        }
+    }
+}

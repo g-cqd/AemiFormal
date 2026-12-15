@@ -76,9 +76,10 @@ extension LeanChecker {
 
     /// `Quot.lift.{u, v} : {α : Sort u} → {r : α → α → Prop} → {β : Sort v} → (f : α → β) → (∀ a b, r a b → f a = f b) → Quot r → β`
     private mutating func validateQuotLiftType(levelParams: [String], type: Int) throws(LeanError) {
-        guard levelParams.count == 2, env.declarations["Quot"] != nil, env.declarations["Eq"] != nil else {
+        guard levelParams.count == 2, env.declarations["Quot"] != nil else {
             throw .typeMismatch(declaration: "Quot.lift", detail: "invalid Quot.lift declaration")
         }
+        try validateCanonicalEq()
         let u = try env.internLevel(.param(levelParams[0]), budget: &budget)
         let v = try env.internLevel(.param(levelParams[1]), budget: &budget)
         let sortU = try env.internExpr(.sort(level: u), budget: &budget)
