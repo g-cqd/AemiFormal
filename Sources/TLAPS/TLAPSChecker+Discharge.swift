@@ -141,28 +141,6 @@ extension TLAPSChecker {
         badTerms.append(contentsOf: concEnc.overflowChecks)
 
         let (refs0, refs1) = collectReferencedVariables(exprIDs: premises + [conclusion], module: module)
-        if try SymbolicEncoder.hasTruncatedIntegerPredicate(
-            exprIDs: premises,
-            module: module,
-            sorts: sorts,
-            config: config,
-            budget: &budget
-        ) {
-            return [
-                "_truncated_premise":
-                    "premise contains an integer predicate that is UNSAT in signed \(config.bitWidth)-bit domain"
-            ]
-        }
-        if try premisesVacuousInBitWidth(
-            premises: premises,
-            refs: refs0.union(refs1),
-            module: module,
-            sorts: sorts,
-            config: config,
-            budget: &budget
-        ) {
-            return ["_vacuous_premises": "premises are UNSAT in signed \(config.bitWidth)-bit domain"]
-        }
         appendBoundaryChecks(vars: refs0, sorts: sorts, step: 0, builder: &builder, into: &badTerms)
         appendBoundaryChecks(vars: refs1, sorts: sorts, step: 1, builder: &builder, into: &badTerms)
 
@@ -176,7 +154,17 @@ extension TLAPSChecker {
         if verdict != .unsat {
             return extractCounterexample(variables: module.variables, model: model)
         }
-        return nil
+        // Only when BV discharge succeeded (`unsat`) do we gate transfer to mathematical `Z`
+        // on finite Z-interval boundedness + non-vacuity of premises (Report #17 §5).
+        return try checkPremiseSoundnessOverZ(
+            premises: premises,
+            refs0: refs0,
+            refs1: refs1,
+            module: module,
+            sorts: sorts,
+            config: config,
+            budget: &budget
+        )
     }
 
     private static func encodeExpr(

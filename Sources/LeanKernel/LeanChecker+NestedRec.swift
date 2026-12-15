@@ -1,44 +1,162 @@
 internal import FormalSupport
 
 extension LeanChecker {
-    /// Ensures a multi-motive nested/mutual recursor's return type is headed by one of its motive
-    /// binders (preventing forged multi-motive recursors returning `False` or `∀A:Prop, A`).
+    /// Fully validates a multi-motive nested/mutual recursor's motives, minor premises, major
+    /// premise, return type, and every reduction rule RHS (closing Report #17 `r8` & `r9`!).
     mutating func validateNestedRecursorShape(_ rec: LeanDeclaration.RecursorInfo) throws(LeanError) {
         var cur = rec.type
-        for _ in 0 ..< rec.numParams {
-            guard case .forallE(let n, let d, let b, _) = try whnfExpr(cur) else {
-                throw .typeMismatch(declaration: rec.name, detail: "nested recursor `\(rec.name)` missing param")
-            }
-            let fv = try env.freshFVar(name: n, type: d, budget: &budget)
-            cur = try env.instantiate(b, with: fv, budget: &budget)
+        let paramFVars = try peelBinders(&cur, count: rec.numParams, recName: rec.name, label: "param")
+        let motiveFVars = try peelMotiveBinders(&cur, count: rec.numMotives, recName: rec.name)
+        let motiveSet = Set(motiveFVars)
+        let minorFVars = try peelMinorBinders(&cur, count: rec.numMinors, motives: motiveSet, recName: rec.name)
+        _ = try peelBinders(&cur, count: rec.numIndices, recName: rec.name, label: "index")
+        guard case .forallE(let majN, let majDom, let retBody, _) = try whnfExpr(cur) else {
+            throw .typeMismatch(declaration: rec.name, detail: "nested recursor `\(rec.name)` missing major premise")
         }
-        var motiveFVars: Set<Int> = []
-        for _ in 0 ..< rec.numMotives {
-            guard case .forallE(let n, let d, let b, _) = try whnfExpr(cur) else {
-                throw .typeMismatch(declaration: rec.name, detail: "nested recursor `\(rec.name)` missing motive")
-            }
-            let fv = try env.freshFVar(name: n, type: d, budget: &budget)
-            motiveFVars.insert(fv)
-            cur = try env.instantiate(b, with: fv, budget: &budget)
-        }
-        for _ in 0 ..< (rec.numMinors + rec.numIndices + 1) {
-            guard case .forallE(let n, let d, let b, _) = try whnfExpr(cur) else {
-                throw .typeMismatch(declaration: rec.name, detail: "nested recursor `\(rec.name)` missing binder")
-            }
-            let fv = try env.freshFVar(name: n, type: d, budget: &budget)
-            cur = try env.instantiate(b, with: fv, budget: &budget)
-        }
-        let (retHead, _) = try collectAppSpine(try whnf(cur))
-        guard motiveFVars.contains(retHead) else {
+        let majFV = try env.freshFVar(name: majN, type: majDom, budget: &budget)
+        let retType = try env.instantiate(retBody, with: majFV, budget: &budget)
+        let (retHead, _) = try collectAppSpine(try whnf(retType))
+        guard motiveSet.contains(retHead) else {
             throw .typeMismatch(
                 declaration: rec.name,
                 detail: "nested recursor `\(rec.name)` return type is not headed by a motive binder"
             )
         }
+        try validateNestedRecursorRules(
+            rec,
+            prefixFVars: paramFVars + motiveFVars + minorFVars,
+            minorSet: Set(minorFVars),
+            retHead: retHead
+        )
     }
 
-    /// Returns `true` iff any constructor of `indInfo` has a field that nests `indInfo.name`
-    /// inside another inductive constructor application (e.g. `Array Syntax` in `Lean.Syntax`).
+    private mutating func peelBinders(_ cur: inout Int, count: Int, recName: String, label: String) throws(LeanError)
+        -> [Int]
+    {
+        var out: [Int] = []
+        for idx in 0 ..< count {
+            guard case .forallE(let n, let d, let b, _) = try whnfExpr(cur) else {
+                throw .typeMismatch(
+                    declaration: recName,
+                    detail: "nested recursor `\(recName)` missing \(label) #\(idx)"
+                )
+            }
+            let fv = try env.freshFVar(name: n, type: d, budget: &budget)
+            out.append(fv)
+            cur = try env.instantiate(b, with: fv, budget: &budget)
+        }
+        return out
+    }
+
+    private mutating func peelMotiveBinders(_ cur: inout Int, count: Int, recName: String) throws(LeanError) -> [Int] {
+        var out: [Int] = []
+        for idx in 0 ..< count {
+            guard case .forallE(let n, let d, let b, _) = try whnfExpr(cur) else {
+                throw .typeMismatch(declaration: recName, detail: "nested recursor `\(recName)` missing motive #\(idx)")
+            }
+            var mCur = d
+            while case .forallE(let mn, let md, let mb, _) = try whnfExpr(mCur) {
+                mCur = try env.instantiate(
+                    mb,
+                    with: try env.freshFVar(name: mn, type: md, budget: &budget),
+                    budget: &budget
+                )
+            }
+            guard case .sort = try whnfExpr(mCur) else {
+                throw .typeMismatch(
+                    declaration: recName,
+                    detail: "nested recursor `\(recName)` motive #\(idx) not a Sort"
+                )
+            }
+            let fv = try env.freshFVar(name: n, type: d, budget: &budget)
+            out.append(fv)
+            cur = try env.instantiate(b, with: fv, budget: &budget)
+        }
+        return out
+    }
+
+    private mutating func peelMinorBinders(
+        _ cur: inout Int,
+        count: Int,
+        motives: Set<Int>,
+        recName: String
+    ) throws(LeanError) -> [Int] {
+        var out: [Int] = []
+        for idx in 0 ..< count {
+            guard case .forallE(let n, let d, let b, _) = try whnfExpr(cur) else {
+                throw .typeMismatch(declaration: recName, detail: "nested recursor `\(recName)` missing minor #\(idx)")
+            }
+            var minCur = d
+            while case .forallE(let fn, let fd, let fb, _) = try whnfExpr(minCur) {
+                minCur = try env.instantiate(
+                    fb,
+                    with: try env.freshFVar(name: fn, type: fd, budget: &budget),
+                    budget: &budget
+                )
+            }
+            let (minRetHead, _) = try collectAppSpine(try whnf(minCur))
+            guard motives.contains(minRetHead) else {
+                throw .typeMismatch(
+                    declaration: recName,
+                    detail: "nested recursor `\(recName)` minor #\(idx) return type is not headed by a motive"
+                )
+            }
+            let fv = try env.freshFVar(name: n, type: d, budget: &budget)
+            out.append(fv)
+            cur = try env.instantiate(b, with: fv, budget: &budget)
+        }
+        return out
+    }
+
+    private mutating func validateNestedRecursorRules(
+        _ rec: LeanDeclaration.RecursorInfo,
+        prefixFVars: [Int],
+        minorSet: Set<Int>,
+        retHead: Int
+    ) throws(LeanError) {
+        for (ctorName, ruleRHS) in rec.rules {
+            guard case .constructor(let ctorInfo) = env.declarations[ctorName] else { throw .unknownConstant(ctorName) }
+            _ = try inferType(ruleRHS)
+            var rCur = ruleRHS
+            for fv in prefixFVars {
+                guard case .lam(_, _, let body, _) = try whnfExpr(rCur) else {
+                    throw .typeMismatch(
+                        declaration: rec.name,
+                        detail: "nested recursor rule `\(ctorName)` missing prefix lam"
+                    )
+                }
+                rCur = try env.instantiate(body, with: fv, budget: &budget)
+            }
+            for _ in 0 ..< ctorInfo.numFields {
+                guard case .lam(let fn, let fd, let body, _) = try whnfExpr(rCur) else {
+                    throw .typeMismatch(
+                        declaration: rec.name,
+                        detail: "nested recursor rule `\(ctorName)` missing field lam"
+                    )
+                }
+                rCur = try env.instantiate(
+                    body,
+                    with: try env.freshFVar(name: fn, type: fd, budget: &budget),
+                    budget: &budget
+                )
+            }
+            let (bodyHead, _) = try collectAppSpine(try whnf(rCur))
+            guard minorSet.contains(bodyHead) else {
+                throw .typeMismatch(
+                    declaration: rec.name,
+                    detail: "nested recursor rule `\(ctorName)` not minor-headed"
+                )
+            }
+            let (bodyTypeHead, _) = try collectAppSpine(try whnf(try inferType(rCur)))
+            guard bodyTypeHead == retHead else {
+                throw .typeMismatch(
+                    declaration: rec.name,
+                    detail: "nested recursor rule `\(ctorName)` return motive mismatch"
+                )
+            }
+        }
+    }
+
     mutating func inductiveHasNestedConstructorField(_ indInfo: LeanDeclaration.InductiveInfo) throws(LeanError) -> Bool
     {
         for ctorName in indInfo.constructors {

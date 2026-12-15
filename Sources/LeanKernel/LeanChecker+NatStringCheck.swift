@@ -35,7 +35,7 @@ extension LeanChecker {
     }
 
     /// Structural check (zero `whnf`/`inferType` recursion!) that `String` is a legitimate `Type 0`
-    /// inductive whose sole constructor's fields live in `Type` (`n4`, `q3`).
+    /// inductive whose constructor fields are ALL structurally inhabited `Type`s (`n4`, `q3`, `q4`).
     mutating func validateCanonicalString() throws(LeanError) {
         if stringCanonicalValidated { return }
         guard case .inductive(let strInd) = env.declarations["String"],
@@ -56,10 +56,11 @@ extension LeanChecker {
             guard case .forallE(_, let dom, let body, _) = try env.expr(cur) else {
                 throw .typeMismatch(declaration: "String", detail: "malformed String constructor `\(ctorName)`")
             }
-            guard try isStructuralType0Expr(dom) else {
+            guard try isStructurallyInhabitedType(dom) else {
                 throw .typeMismatch(
                     declaration: "String",
-                    detail: "String constructor `\(ctorName)` has non-Type / Prop field (forged String)"
+                    detail:
+                        "String constructor `\(ctorName)` field is not a structurally inhabited Type (forged String)"
                 )
             }
             cur = body
@@ -67,7 +68,63 @@ extension LeanChecker {
         stringCanonicalValidated = true
     }
 
-    private func isStructuralType0Expr(_ exprID: Int) throws(LeanError) -> Bool {
+    /// Strictly iterative least-fixed-point inhabitance check over `Type`-level inductives (`q3`, `q4`).
+    private func isStructurallyInhabitedType(_ rootExprID: Int) throws(LeanError) -> Bool {
+        guard let rootHead = try typeLevelInductiveHead(of: rootExprID) else { return false }
+        let reachable = try collectReachableTypeInductives(from: rootHead)
+        var inhabited: Set<String> = []
+        for _ in 0 ..< reachable.count {
+            var changed = false
+            for indName in reachable where !inhabited.contains(indName) {
+                if try hasInhabitedConstructor(indName, inhabited: inhabited) {
+                    inhabited.insert(indName)
+                    changed = true
+                }
+            }
+            if !changed || inhabited.contains(rootHead) { break }
+        }
+        return inhabited.contains(rootHead)
+    }
+
+    private func collectReachableTypeInductives(from rootHead: String) throws(LeanError) -> [String] {
+        var reachable: [String] = [rootHead]
+        var seen: Set<String> = [rootHead]
+        var cursor = 0
+        while cursor < reachable.count && reachable.count < 64 {
+            let indName = reachable[cursor]
+            cursor += 1
+            guard case .inductive(let indInfo) = env.declarations[indName] else { continue }
+            for ctorName in indInfo.constructors {
+                guard case .constructor(let ctorInfo) = env.declarations[ctorName] else { continue }
+                for fieldDom in try constructorFieldDomains(ctorInfo) {
+                    if let dep = try typeLevelInductiveHead(of: fieldDom), seen.insert(dep).inserted {
+                        reachable.append(dep)
+                    }
+                }
+            }
+        }
+        return reachable
+    }
+
+    private func hasInhabitedConstructor(_ indName: String, inhabited: Set<String>) throws(LeanError) -> Bool {
+        guard case .inductive(let indInfo) = env.declarations[indName] else { return false }
+        for ctorName in indInfo.constructors {
+            guard case .constructor(let ctorInfo) = env.declarations[ctorName] else { continue }
+            let fieldDoms = try constructorFieldDomains(ctorInfo)
+            guard fieldDoms.count == ctorInfo.numFields else { continue }
+            var allOK = true
+            for dom in fieldDoms {
+                guard let dep = try typeLevelInductiveHead(of: dom), inhabited.contains(dep) else {
+                    allOK = false
+                    break
+                }
+            }
+            if allOK { return true }
+        }
+        return false
+    }
+
+    private func typeLevelInductiveHead(of exprID: Int) throws(LeanError) -> String? {
         var cur = exprID
         var steps = 0
         while case .app(let fn, _) = try env.expr(cur), steps < 32 {
@@ -75,69 +132,32 @@ extension LeanChecker {
             steps += 1
         }
         guard case .const(let headName, _) = try env.expr(cur),
-            case .inductive(let headInd) = env.declarations[headName]
-        else { return false }
+            case .inductive(let headInd) = env.declarations[headName],
+            !headInd.constructors.isEmpty
+        else { return nil }
         var tCur = headInd.type
         var tSteps = 0
         while case .forallE(_, _, let body, _) = try env.expr(tCur), tSteps < 32 {
             tCur = body
             tSteps += 1
         }
-        guard case .sort(let lvl) = try env.expr(tCur) else { return false }
-        if case .succ = try env.level(lvl) { return true }
-        return false
+        guard case .sort(let lvl) = try env.expr(tCur), case .succ = try env.level(lvl) else { return nil }
+        return headName
     }
 
-    /// Pre-verifies a binary `Nat.*` declaration at admission time (outside `whnf`, zero call-graph
-    /// cycle!) so `stepConstWhnf` only performs an O(1) lookup (`natOpAccelCache`) (Report #15 §3).
-    mutating func registerNatOpIfCanonical(_ name: String, decl: LeanDeclaration) throws(LeanError) {
-        guard Self.isBinaryNatOp(name) else { return }
-        guard try isCanonicalNatStructural() else {
-            natOpAccelCache[name] = false
-            return
+    private func constructorFieldDomains(_ ctorInfo: LeanDeclaration.ConstructorInfo) throws(LeanError) -> [Int] {
+        var cCur = ctorInfo.type
+        for _ in 0 ..< ctorInfo.numParams {
+            guard case .forallE(_, _, let body, _) = try env.expr(cCur) else { return [] }
+            cCur = body
         }
-        switch decl {
-            case .axiom(_, let params, _):
-                natOpAccelCache[name] = params.isEmpty
-            case .definition(_, let params, _, _):
-                guard params.isEmpty else {
-                    natOpAccelCache[name] = false
-                    return
-                }
-                natOpAccelCache[name] = false
-                natOpAccelCache[name] = try verifyNatOpDefinitionMatches(name)
-            default:
-                natOpAccelCache[name] = false
+        var doms: [Int] = []
+        doms.reserveCapacity(ctorInfo.numFields)
+        for _ in 0 ..< ctorInfo.numFields {
+            guard case .forallE(_, let dom, let body, _) = try env.expr(cCur) else { return [] }
+            doms.append(dom)
+            cCur = body
         }
-    }
-
-    func canAccelerateNatOp(_ name: String) throws(LeanError) -> Bool {
-        if let cached = natOpAccelCache[name] { return cached }
-        guard case .axiom(_, let params, _) = env.declarations[name], params.isEmpty else { return false }
-        return try isCanonicalNatStructural()
-    }
-
-    private mutating func verifyNatOpDefinitionMatches(_ name: String) throws(LeanError) -> Bool {
-        let probes: [(UInt64, UInt64)] = [(0, 0), (0, 1), (1, 0), (1, 1), (2, 1), (1, 2), (2, 3), (3, 2)]
-        let opConst = try env.internExpr(.const(name: name, levels: []), budget: &budget)
-        for (a, b) in probes {
-            guard let expected = try evalBinaryNatOp(name, lhs: BigNat(a), rhs: BigNat(b)) else { return false }
-            let app = try env.internExpr(
-                .app(
-                    fn: try env.internExpr(.app(fn: opConst, arg: try makePeanoNat(a)), budget: &budget),
-                    arg: try makePeanoNat(b)
-                ),
-                budget: &budget
-            )
-            if !(try isDefEq(try whnf(app), expected)) { return false }
-        }
-        return true
-    }
-
-    private mutating func makePeanoNat(_ value: UInt64) throws(LeanError) -> Int {
-        var acc = try env.internExpr(.const(name: "Nat.zero", levels: []), budget: &budget)
-        let succ = try env.internExpr(.const(name: "Nat.succ", levels: []), budget: &budget)
-        for _ in 0 ..< value { acc = try env.internExpr(.app(fn: succ, arg: acc), budget: &budget) }
-        return acc
+        return doms
     }
 }

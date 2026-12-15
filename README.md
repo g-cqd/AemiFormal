@@ -6,7 +6,7 @@ Pure-Swift 6 formal verification, model checking, SMT solving, and Lean 4 proof-
 
 - **Zero recursion & strict memory safety:** Built in Swift 6 language mode with `.strictMemorySafety()`, warnings-as-errors, typed `throws(E)`, and `InternalImportsByDefault`. Every parser, evaluator, checker, and solver is strictly iterative and bounded by an explicit `Budget` (ADR-0003).
 - **100M-line & 100M-state scale:** Streams multi-gigabyte Lean 4 proof exports in bounded RAM (`aformal lean-check --stream`), runs compiled dense-slot explicit-state TLA+ BFS with inline `SIMD16<UInt8>` `FingerprintSet`, frontier-only BFS (`--frontier-only`), and mmap-backed disk spilling (`--disk-spill`).
-- **Pure-Swift, zero-Z3 self-verification:** Verifies its own 35 SMT-LIB 2 & Lean 4 contracts, TLA+ / PlusCal / TLAPS / IC3 self-models, and native Lean 4 `.olean` proofs end-to-end in CI with pinned `fcheck` and zero external Z3 binary.
+- **Pure-Swift, zero-Z3 self-verification:** Verifies its own 35 SMT-LIB 2 & Lean 4 contracts, TLA+ / PlusCal / TLAPS / IC3 self-models, and Lean 4 `.olean` definitions/inductives/recursors plus full `lean4export` NDJSON theorem proofs in CI with pinned `fcheck` and zero external Z3 binary.
 
 ## Libraries
 
@@ -47,10 +47,10 @@ aformal lsp
 
 | Workload | Result |
 |---|---|
-| **Lean 4.21.0 `Init/Core.olean` + `SizeOf` + `Prelude`** (9,494 decls, 106k exprs) | `0.25 s` (`--workers 4`) |
+| **Lean 4.21.0 `Init/Core.olean` + `SizeOf` + `Prelude`** (public defs/inductives/recursors; private theorem bodies are stored in `.olean.private` and verified via `lean4export` NDJSON) | `~0.25–0.35 s` (`--workers 4`) |
 | **100,000,013-line (2.2 GB) Lean 4 export** (`--stream`) | `19.99 s` (`5.0M lines/s`), `77.2 MB` peak RSS |
-| **TLC 1,048,576 states / 4,063,232 transitions** (`--frontier-only`) | `1.45 s` (`~723k states/s`), `73.8 MB` peak RSS |
-| **All 35 self-verification SMT-LIB 2 VCs** (`Proofs/smt/*.smt2`) | Faster than Z3 5.4.1 with 100% verdict agreement |
+| **TLC 1,048,576 states / 4,063,232 transitions** (4-counter 32⁴ grid, `--frontier-only`) | `~2.1 s` (`~490k states/s`), `~77 MB` peak RSS |
+| **All 35 self-verification SMT-LIB 2 VCs** (`Proofs/smt/*.smt2`, 35 process launches) | `~0.4–0.5 s` total vs `~4.2–4.5 s` for Z3 5.3.1 (100% verdict agreement) |
 
 ## Trusted Computing Base & Scope (H9)
 
