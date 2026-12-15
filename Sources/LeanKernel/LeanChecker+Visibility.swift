@@ -1,6 +1,40 @@
 internal import FormalSupport
 
 extension LeanChecker {
+    /// Computes same-block mutual visibility (only inductive types & their constructors/recursors
+    /// may refer to each other within the same inductive declaration block).
+    func sameBlockVisibility(for decl: LeanDeclaration) -> Set<String> {
+        let rootInd: String
+        var set: Set<String> = []
+        switch decl {
+            case .inductive(let info): rootInd = info.name
+            case .constructor(let info):
+                rootInd = info.inductiveName
+                set.insert(info.name)
+            case .recursor(let info):
+                rootInd = info.inductiveName
+                set.insert(info.name)
+            default: return []
+        }
+        let siblings = env.mutualInductives[rootInd] ?? [rootInd]
+        for sib in siblings {
+            set.insert(sib)
+            if case .inductive(let indInfo) = env.declarations[sib] { set.formUnion(indInfo.constructors) }
+            if case .recursor = decl {
+                set.insert("\(sib).rec")
+                for n in 1 ... 16 {
+                    let cand = "\(sib).rec_\(n)"
+                    if case .recursor(let rInfo) = env.declarations[cand], rInfo.inductiveName == sib {
+                        set.insert(cand)
+                    } else if n > 2 {
+                        break
+                    }
+                }
+            }
+        }
+        return set
+    }
+
     /// Rejects duplicate universe parameter names in a declaration header (Report #12 `d2`).
     func validateDeclaredLevelParams(_ decl: LeanDeclaration) throws(LeanError) {
         let params = decl.levelParams

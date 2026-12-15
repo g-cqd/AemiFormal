@@ -9,33 +9,6 @@ extension LeanChecker {
         return map
     }
 
-    /// Computes same-block mutual visibility (only inductive types & their constructors/recursors
-    /// may refer to each other within the same inductive declaration block).
-    func sameBlockVisibility(for decl: LeanDeclaration) -> Set<String> {
-        let rootInd: String
-        var set: Set<String> = []
-        switch decl {
-            case .inductive(let info):
-                rootInd = info.name
-            case .constructor(let info):
-                rootInd = info.inductiveName
-                set.insert(info.name)
-            case .recursor(let info):
-                rootInd = info.inductiveName
-                set.insert(info.name)
-            default:
-                return []
-        }
-        let siblings = env.mutualInductives[rootInd] ?? [rootInd]
-        for sib in siblings {
-            set.insert(sib)
-            if case .inductive(let indInfo) = env.declarations[sib] {
-                set.formUnion(indInfo.constructors)
-            }
-        }
-        return set
-    }
-
     /// Verifies a slice of declarations from `env.declarationOrder` (used by both serial and parallel paths).
     // swiftlint:disable:next cyclomatic_complexity function_body_length
     mutating func checkRange(

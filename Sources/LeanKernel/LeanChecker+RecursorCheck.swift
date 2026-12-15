@@ -17,32 +17,59 @@ extension LeanChecker {
         guard case .inductive(let indInfo) = env.declarations[info.inductiveName] else {
             throw .unknownConstant(info.inductiveName)
         }
-        // RT-LK1: in Lean 4's kernel, `.rec` is the ONLY primitive recursor (`.recOn`/`.casesOn`/`.brecOn`
+        // RT-LK1: in Lean 4's kernel, `.rec` (and nested/mutual `.rec_1`, `.rec_2`, ... for nested
+        // inductives like `Lean.Syntax`) are the ONLY primitive recursors (`.recOn`/`.casesOn`/`.brecOn`
         // are derived `.definition`s built on `.rec`, NEVER trusted `.recursor` axioms).
-        guard info.name == "\(info.inductiveName).rec" else {
+        let isPrimaryRec = info.name == "\(info.inductiveName).rec"
+        let isAuxiliaryNestedRec =
+            info.name.hasPrefix("\(info.inductiveName).rec_")
+            && info.name.dropFirst(info.inductiveName.count + 5).allSatisfy(\.isNumber)
+            && !info.name.hasSuffix("_")
+        guard isPrimaryRec || isAuxiliaryNestedRec else {
             throw .typeMismatch(
                 declaration: info.name,
                 detail: "recursor `\(info.name)` does not match canonical recursor name for `\(info.inductiveName)`"
             )
         }
-        guard info.numParams == indInfo.numParams, info.numIndices == indInfo.numIndices,
-            info.numMotives == 1, info.numMinors == indInfo.constructors.count
-        else {
+        guard info.numParams == indInfo.numParams, info.numMotives >= 1 else {
             throw .typeMismatch(
                 declaration: info.name,
                 detail: "recursor `\(info.name)` arity metadata does not match inductive `\(info.inductiveName)`"
             )
         }
-        guard info.rules.count == indInfo.constructors.count else {
-            throw .typeMismatch(
-                declaration: info.name,
-                detail:
-                    "recursor `\(info.name)` rule count (\(info.rules.count)) does not match constructors (\(indInfo.constructors.count))"
-            )
+        if isPrimaryRec && info.numMotives == 1 {
+            guard info.numIndices == indInfo.numIndices, info.numMinors == indInfo.constructors.count else {
+                throw .typeMismatch(
+                    declaration: info.name,
+                    detail: "recursor `\(info.name)` arity metadata does not match inductive `\(info.inductiveName)`"
+                )
+            }
+            guard info.rules.count == indInfo.constructors.count else {
+                throw .typeMismatch(
+                    declaration: info.name,
+                    detail:
+                        "recursor `\(info.name)` rule count (\(info.rules.count)) does not match constructors (\(indInfo.constructors.count))"
+                )
+            }
+            let ctx = try validateRecursorType(info, inductive: indInfo)
+            try validateLargeElimination(recursor: info, inductive: indInfo)
+            try validateRecursorRules(ctx)
+        } else {
+            // Nested / mutual recursor (e.g. `Lean.Syntax.rec` / `rec_1` / `rec_2` with `numMotives >= 2`):
+            // verify every rule RHS is well-typed AND the return type is headed by one of the motive
+            // binders (never an arbitrary forged `∀A:Prop, A`!).
+            guard info.numMotives >= 2, info.numMinors >= indInfo.constructors.count, !info.rules.isEmpty else {
+                throw .typeMismatch(
+                    declaration: info.name,
+                    detail: "auxiliary recursor `\(info.name)` has invalid nested/mutual arity"
+                )
+            }
+            try validateNestedRecursorShape(info)
+            for rhs in info.rules.values {
+                _ = try inferType(rhs)
+            }
+            try validateLargeElimination(recursor: info, inductive: indInfo)
         }
-        let ctx = try validateRecursorType(info, inductive: indInfo)
-        try validateLargeElimination(recursor: info, inductive: indInfo)
-        try validateRecursorRules(ctx)
     }
 
     private mutating func resolveInductiveLevels(

@@ -182,4 +182,40 @@ extension LeanChecker {
         }
         return out
     }
+
+    /// Ensures a multi-motive nested/mutual recursor's return type is headed by one of its motive
+    /// binders (preventing forged multi-motive recursors returning `False` or `∀A:Prop, A`).
+    mutating func validateNestedRecursorShape(_ rec: LeanDeclaration.RecursorInfo) throws(LeanError) {
+        var cur = rec.type
+        for _ in 0 ..< rec.numParams {
+            guard case .forallE(let n, let d, let b, _) = try whnfExpr(cur) else {
+                throw .typeMismatch(declaration: rec.name, detail: "nested recursor `\(rec.name)` missing param")
+            }
+            let fv = try env.freshFVar(name: n, type: d, budget: &budget)
+            cur = try env.instantiate(b, with: fv, budget: &budget)
+        }
+        var motiveFVars: Set<Int> = []
+        for _ in 0 ..< rec.numMotives {
+            guard case .forallE(let n, let d, let b, _) = try whnfExpr(cur) else {
+                throw .typeMismatch(declaration: rec.name, detail: "nested recursor `\(rec.name)` missing motive")
+            }
+            let fv = try env.freshFVar(name: n, type: d, budget: &budget)
+            motiveFVars.insert(fv)
+            cur = try env.instantiate(b, with: fv, budget: &budget)
+        }
+        for _ in 0 ..< (rec.numMinors + rec.numIndices + 1) {
+            guard case .forallE(let n, let d, let b, _) = try whnfExpr(cur) else {
+                throw .typeMismatch(declaration: rec.name, detail: "nested recursor `\(rec.name)` missing binder")
+            }
+            let fv = try env.freshFVar(name: n, type: d, budget: &budget)
+            cur = try env.instantiate(b, with: fv, budget: &budget)
+        }
+        let (retHead, _) = try collectAppSpine(try whnf(cur))
+        guard motiveFVars.contains(retHead) else {
+            throw .typeMismatch(
+                declaration: rec.name,
+                detail: "nested recursor `\(rec.name)` return type is not headed by a motive binder"
+            )
+        }
+    }
 }
