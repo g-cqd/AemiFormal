@@ -103,6 +103,14 @@ extension LeanExportParser {
         let ctorsNode = ind["ctors"].isArray ? ind["ctors"] : ind["constructorVals"]
         let recsNode = ind["recs"].isArray ? ind["recs"] : ind["recursorVals"]
 
+        let blockID = state.env.nextInductiveBlockID
+        state.env.nextInductiveBlockID += 1
+        var blockTypeNames: Set<String> = []
+        for obj in typesNode.array ?? [] {
+            if let nameIdx = obj["name"].int, let name = state.name(nameIdx) {
+                blockTypeNames.insert(name)
+            }
+        }
         for obj in typesNode.array ?? [] {
             guard let nameIdx = obj["name"].int, let name = state.name(nameIdx),
                 let type = obj["type"].int.flatMap({ state.expr($0) }),
@@ -111,6 +119,7 @@ extension LeanExportParser {
             else { throw .parseError(line: line, message: "malformed NDJSON InductiveVal") }
             let params = try parseNDJSONNames(obj["levelParams"], line: line, state: state)
             let ctors = try parseNDJSONNames(obj["ctors"], line: line, state: state)
+            let allNames = try parseNDJSONNames(obj["all"], line: line, state: state)
             try state.env.add(
                 .inductive(
                     .init(
@@ -123,6 +132,8 @@ extension LeanExportParser {
                     )
                 )
             )
+            state.env.inductiveBlockID[name] = blockID
+            state.env.mutualInductives[name] = blockTypeNames.union(allNames).union([name])
             if obj["isUnsafe"].bool == true { state.env.unsafeDeclarations.insert(name) }
         }
         for obj in ctorsNode.array ?? [] {
@@ -147,16 +158,18 @@ extension LeanExportParser {
                     )
                 )
             )
+            state.env.inductiveBlockID[name] = blockID
             if obj["isUnsafe"].bool == true { state.env.unsafeDeclarations.insert(name) }
         }
         for obj in recsNode.array ?? [] {
-            try parseNDJSONRecursor(obj, line: line, state: &state)
+            try parseNDJSONRecursor(obj, line: line, blockID: blockID, state: &state)
         }
     }
 
     private static func parseNDJSONRecursor(
         _ obj: JSON,
         line: Int,
+        blockID: Int,
         state: inout ParseState
     ) throws(LeanError) {
         guard let nameIdx = obj["name"].int, let name = state.name(nameIdx),
@@ -191,6 +204,7 @@ extension LeanExportParser {
                 )
             )
         )
+        state.env.inductiveBlockID[name] = blockID
         if obj["isUnsafe"].bool == true { state.env.unsafeDeclarations.insert(name) }
     }
 

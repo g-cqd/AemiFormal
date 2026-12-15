@@ -39,13 +39,18 @@ extension BitBlaster {
         return try bvsub(zero, a, budget: &budget)
     }
 
-    /// Unsigned less-than `a < b` (exact borrow out of `a - b`).
+    /// Unsigned less-than `a < b` (exact borrow out of `a - b`, trimming equal upper MSBs).
     public mutating func bvult(_ a: [SATLiteral], _ b: [SATLiteral], budget: inout Budget) throws(SATError)
         -> SATLiteral
     {
         try checkSameWidth(a, b)
+        var eff = a.count
+        while eff > 0 && a[eff - 1] == b[eff - 1] { eff -= 1 }
+        if eff == 0 { return aig.falseLit }
+        let aSlice = eff == a.count ? a : Array(a[0 ..< eff])
+        let bSlice = eff == b.count ? b : Array(b[0 ..< eff])
         // a < b iff carryOut(a + ~b + 1) == false
-        let (_, carryOut) = try bvaddWithCarry(a, bvnot(b), carryIn: aig.trueLit, budget: &budget)
+        let (_, carryOut) = try bvaddWithCarry(aSlice, bvnot(bSlice), carryIn: aig.trueLit, budget: &budget)
         return aig.not(carryOut)
     }
 
@@ -73,18 +78,32 @@ extension BitBlaster {
         aig.not(try bvslt(b, a, budget: &budget))
     }
 
-    /// Multiplication with constant-bit skipping (constant powers of two emit 0 gates!).
+    /// Multiplication with constant-bit skipping on BOTH operands (shorter active operand drives loop!).
     public mutating func bvmul(_ a: [SATLiteral], _ b: [SATLiteral], budget: inout Budget) throws(SATError)
         -> [SATLiteral]
     {
         try checkSameWidth(a, b)
         let w = a.count
+        var effA = w
+        while effA > 0 && a[effA - 1] == aig.falseLit { effA -= 1 }
+        var effB = w
+        while effB > 0 && b[effB - 1] == aig.falseLit { effB -= 1 }
+        if effA == 0 || effB == 0 {
+            return [SATLiteral](repeating: aig.falseLit, count: w)
+        }
+        // Put the operand with fewer non-zero bits on the outer loop!
+        var nzA = 0
+        for i in 0 ..< effA where a[i] != aig.falseLit { nzA += 1 }
+        var nzB = 0
+        for i in 0 ..< effB where b[i] != aig.falseLit { nzB += 1 }
+        let (x, y, effX, effY) = nzA < nzB ? (b, a, effB, effA) : (a, b, effA, effB)
         var acc = [SATLiteral](repeating: aig.falseLit, count: w)
-        for i in 0 ..< w {
-            if b[i] == aig.falseLit { continue }
+        for i in 0 ..< effY {
+            if y[i] == aig.falseLit { continue }
+            let hi = min(w, i + effX)
             var partial = [SATLiteral](repeating: aig.falseLit, count: w)
-            for j in 0 ..< (w - i) {
-                partial[i + j] = try aig.and(a[j], b[i], budget: &budget)
+            for j in 0 ..< (hi - i) {
+                partial[i + j] = try aig.and(x[j], y[i], budget: &budget)
             }
             acc = try bvadd(acc, partial, budget: &budget)
         }

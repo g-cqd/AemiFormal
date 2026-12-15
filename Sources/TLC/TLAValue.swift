@@ -43,17 +43,63 @@ public enum TLAValue: Hashable, Sendable, CustomStringConvertible {
         return .set(unique)
     }
 
-    /// Constructs a canonical record with fields sorted by key name.
+    /// Returns `(key, value)` entries if this value is any TLA+ function (`.function`, `.tuple`, or `.record`).
+    public var functionEntries: [Entry]? {
+        switch self {
+            case .function(let entries):
+                return entries
+            case .tuple(let elems):
+                return elems.enumerated().map { Entry(key: .int($0.offset + 1), value: $0.element) }
+            case .record(let fields):
+                return fields.map { Entry(key: .string($0.key), value: $0.value) }
+            default:
+                return nil
+        }
+    }
+    /// Constructs a canonical record with fields sorted by key name (empty record canonicalizes to `<<>>`).
     public static func makeRecord(_ pairs: [(String, TLAValue)]) -> TLAValue {
+        if pairs.isEmpty { return .tuple([]) }
         var map: [String: TLAValue] = [:]
         for (k, v) in pairs { map[k] = v }
         return .record(map.keys.sorted().compactMap { key in map[key].map { Field(key: key, value: $0) } })
     }
 
     /// Constructs a canonical finite function sorted by key.
+    /// In TLA+, tuples (`1..n`), records (string domains), and finite functions are all functions!
+    /// Canonicalizing `1..n`-keyed functions to `.tuple` and all-string-keyed functions to `.record`
+    /// guarantees `<<1, 2>> = [i \in 1..2 |-> i]`, `[a |-> 1] = [k \in {"a"} |-> 1]`,
+    /// `<<>> = [x \in {} |-> x]`, and exact set deduplication / `funcSet` membership (Report #14 B).
     public static func makeFunction(_ pairs: [(TLAValue, TLAValue)]) -> TLAValue {
+        if pairs.isEmpty { return .tuple([]) }
         var map: [TLAValue: TLAValue] = [:]
+        map.reserveCapacity(pairs.count)
         for (k, v) in pairs { map[k] = v }
+        let n = map.count
+        var allContiguousInts = true
+        var tupleVals = [TLAValue](repeating: .bool(false), count: n)
+        var allStrings = true
+        for (k, v) in map {
+            if case .int(let idx) = k, idx >= 1, idx <= n {
+                tupleVals[idx - 1] = v
+                allStrings = false
+            } else {
+                allContiguousInts = false
+                if case .string = k {
+                    // keep checking allStrings
+                } else {
+                    allStrings = false
+                }
+            }
+        }
+        if allContiguousInts { return .tuple(tupleVals) }
+        if allStrings {
+            var strPairs: [(String, TLAValue)] = []
+            strPairs.reserveCapacity(n)
+            for (k, v) in map {
+                if case .string(let s) = k { strPairs.append((s, v)) }
+            }
+            return .makeRecord(strPairs)
+        }
         let entries = map.map { Entry(key: $0.key, value: $0.value) }
             .sorted { compare($0.key, $1.key) < 0 }
         return .function(entries)

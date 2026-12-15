@@ -55,7 +55,7 @@ extension TLAParser {
         while true {
             do {
                 try budget.consumeSteps(operation: "TLAParser.parseExpression")
-                try budget.checkDepth(st.containers.count + st.ops.count, operation: "TLAParser.parseExpression")
+                try budget.checkNodes(st.containers.count + st.ops.count, operation: "TLAParser.parseExpression")
             } catch { throw .limit(error) }
 
             if st.expectingValue {

@@ -11,19 +11,27 @@ extension LeanOLeanReader {
         }
         let entries = try readArray(at: constsArrOff, budget: &budget)
         var state = DecodeState(env: env)
-        var loaded = 0
+        var decoded: [(decl: LeanDeclaration, isUnsafe: Bool)] = []
+        decoded.reserveCapacity(entries.count)
 
         for entry in entries {
             guard case .object(let infoOff) = entry else {
                 throw .parseError(line: 0, message: "unexpected scalar in ModuleData.constants")
             }
             let (decl, isUnsafeOrPartial) = try decodeConstantInfo(at: infoOff, state: &state, budget: &budget)
-            try state.env.add(decl, allowDuplicate: true)
-            if isUnsafeOrPartial { state.env.unsafeDeclarations.insert(decl.name) }
-            loaded += 1
+            decoded.append((decl, isUnsafeOrPartial))
+        }
+        // `.olean` `ModuleData.constants` is stored in Lean's `HashMap` bucket order rather than
+        // declaration admission order. Sort this module's newly loaded declarations topologically
+        // (treating mutual inductive blocks as atomic groups) while preserving strict F04 rejection
+        // of any self-reference or dependency cycle!
+        let ordered = try Self.topologicallyOrderModuleDecls(decoded, in: state.env, budget: &budget)
+        for item in ordered {
+            try state.env.add(item.decl, allowDuplicate: true)
+            if item.isUnsafe { state.env.unsafeDeclarations.insert(item.decl.name) }
         }
         env = state.env
-        return loaded
+        return ordered.count
     }
 
     /// Loads this `.olean` module into a fresh `LeanEnvironment`.

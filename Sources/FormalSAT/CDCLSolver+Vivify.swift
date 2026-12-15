@@ -29,6 +29,11 @@ extension CDCLSolver {
         }
         if !recordProof && learntCount >= learntLimit {
             reduceDB()
+        } else if recordProof && learntCount >= learntLimit {
+            // Even when recording a RUP proof, deleting unused high-LBD learnt clauses from the
+            // solver's watch lists keeps BCP fast without invalidating RUP: `rupProof` retains every
+            // learnt clause in order, so later clauses remain RUP-implied by the accumulated proof!
+            reduceDB()
         }
         if !recordProof && restartStep % 4 == 0 {
             vivifyLearntClauses(maxClauses: 48)

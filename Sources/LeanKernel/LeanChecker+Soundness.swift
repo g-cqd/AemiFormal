@@ -1,65 +1,6 @@
 internal import FormalSupport
 
 extension LeanChecker {
-    /// Checks that `exprID` only references constants admitted BEFORE `declIndex` (strictly `< declIndex`),
-    /// and never references any declaration in `env.unsafeDeclarations` (F04, L2).
-    /// Also checks that `.const` declarations have valid visibility during serial, parallel, and streaming checking.
-    mutating func checkVisibilityAndSafety(
-        rootExprID: Int,
-        declName: String,
-        declIndex: Int,
-        orderMap: [String: Int],
-        allowSameBlock: Set<String> = []
-    ) throws(LeanError) {
-        var stack: [Int] = [rootExprID]
-        var visited: Set<Int> = []
-        while let id = stack.popLast() {
-            if !visited.insert(id).inserted { continue }
-            do { try budget.consumeSteps(operation: "LeanChecker.checkVisibility") } catch { throw .limit(error) }
-            switch try env.expr(id) {
-                case .const(let refName, _):
-                    if env.unsafeDeclarations.contains(refName) {
-                        throw .typeMismatch(
-                            declaration: declName,
-                            detail: "safe declaration `\(declName)` references unsafe/partial `\(refName)`"
-                        )
-                    }
-                    if allowSameBlock.contains(refName) { continue }
-                    guard let refIdx = orderMap[refName] else {
-                        throw .unknownConstant(refName)
-                    }
-                    guard refIdx < declIndex else {
-                        throw .unknownConstant(refName)
-                    }
-                case .app(let fn, let arg):
-                    stack.append(fn)
-                    stack.append(arg)
-                case .lam(_, let domain, let body, _), .forallE(_, let domain, let body, _):
-                    stack.append(domain)
-                    stack.append(body)
-                case .letE(_, let type, let value, let body):
-                    stack.append(type)
-                    stack.append(value)
-                    stack.append(body)
-                case .proj(let typeName, _, let structExpr):
-                    if env.unsafeDeclarations.contains(typeName) {
-                        throw .typeMismatch(
-                            declaration: declName,
-                            detail: "safe declaration `\(declName)` projects unsafe inductive `\(typeName)`"
-                        )
-                    }
-                    if !allowSameBlock.contains(typeName) {
-                        guard let refIdx = orderMap[typeName], refIdx < declIndex else {
-                            throw .unknownConstant(typeName)
-                        }
-                    }
-                    stack.append(structExpr)
-                case .bvar, .fvar, .sort, .litNat, .litStr:
-                    break
-            }
-        }
-    }
-
     /// Verifies that an axiom whose name is one of Lean's three standard axioms (`propext`,
     /// `Classical.choice`, `Quot.sound`) actually has the exact expected universe parameters and type (F14).
     mutating func validateStandardAxiom(name: String, levelParams: [String], type: Int) throws(LeanError) {
@@ -153,34 +94,31 @@ extension LeanChecker {
             .forallE(name: "_", domain: b0, body: rTypeInner, info: .default),
             budget: &budget
         )
+        // Under (α, r, a, b): α=b3, r=b2, a=b1, b=b0
         let rAB = try env.internExpr(
             .app(fn: try env.internExpr(.app(fn: b2, arg: b1), budget: &budget), arg: b0),
             budget: &budget
         )
+        // Under (α, r, a, b, h): α=b4, r=b3, a=b2, b=b1, h=b0
         let quotC = try env.internExpr(.const(name: "Quot", levels: [u]), budget: &budget)
         let quotAR = try env.internExpr(
             .app(fn: try env.internExpr(.app(fn: quotC, arg: b4), budget: &budget), arg: b3),
             budget: &budget
         )
         let mkC = try env.internExpr(.const(name: "Quot.mk", levels: [u]), budget: &budget)
-        let mkAR = try env.internExpr(
+        let mkR = try env.internExpr(
             .app(fn: try env.internExpr(.app(fn: mkC, arg: b4), budget: &budget), arg: b3),
             budget: &budget
         )
-        let mkA = try env.internExpr(.app(fn: mkAR, arg: b2), budget: &budget)
-        let mkB = try env.internExpr(.app(fn: mkAR, arg: b1), budget: &budget)
+        let mkA = try env.internExpr(.app(fn: mkR, arg: b2), budget: &budget)
+        let mkB = try env.internExpr(.app(fn: mkR, arg: b1), budget: &budget)
         let eqC = try env.internExpr(.const(name: "Eq", levels: [u]), budget: &budget)
-        let eqRet = try env.internExpr(
-            .app(
-                fn: try env.internExpr(
-                    .app(fn: try env.internExpr(.app(fn: eqC, arg: quotAR), budget: &budget), arg: mkA),
-                    budget: &budget
-                ),
-                arg: mkB
-            ),
+        let eqQuot = try env.internExpr(.app(fn: eqC, arg: quotAR), budget: &budget)
+        let eqMk = try env.internExpr(
+            .app(fn: try env.internExpr(.app(fn: eqQuot, arg: mkA), budget: &budget), arg: mkB),
             budget: &budget
         )
-        let s4 = try env.internExpr(.forallE(name: "h", domain: rAB, body: eqRet, info: .default), budget: &budget)
+        let s4 = try env.internExpr(.forallE(name: "h", domain: rAB, body: eqMk, info: .default), budget: &budget)
         let s3 = try env.internExpr(.forallE(name: "b", domain: b2, body: s4, info: .implicit), budget: &budget)
         let s2 = try env.internExpr(.forallE(name: "a", domain: b1, body: s3, info: .implicit), budget: &budget)
         let s1 = try env.internExpr(.forallE(name: "r", domain: rType, body: s2, info: .implicit), budget: &budget)

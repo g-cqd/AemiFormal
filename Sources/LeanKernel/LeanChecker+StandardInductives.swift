@@ -142,4 +142,65 @@ extension LeanChecker {
             throw .typeMismatch(declaration: "Nonempty.intro", detail: "forged Nonempty.intro constructor type")
         }
     }
+
+    /// Structural check (zero `whnf`/`isDefEq` recursion!) that `Nat` is the canonical inductive
+    /// `inductive Nat : Type 0 | zero : Nat | succ : Nat → Nat` (Report #12 `n1`, `n2`, `x10`).
+    func isCanonicalNatStructural() throws(LeanError) -> Bool {
+        guard case .inductive(let natInd) = env.declarations["Nat"],
+            natInd.levelParams.isEmpty, natInd.numParams == 0, natInd.numIndices == 0,
+            natInd.constructors == ["Nat.zero", "Nat.succ"],
+            case .constructor(let zeroCtor) = env.declarations["Nat.zero"],
+            zeroCtor.inductiveName == "Nat", zeroCtor.levelParams.isEmpty,
+            zeroCtor.numParams == 0, zeroCtor.numFields == 0, zeroCtor.ctorIndex == 0,
+            case .constructor(let succCtor) = env.declarations["Nat.succ"],
+            succCtor.inductiveName == "Nat", succCtor.levelParams.isEmpty,
+            succCtor.numParams == 0, succCtor.numFields == 1, succCtor.ctorIndex == 1
+        else {
+            return false
+        }
+        guard case .sort(let indLvl) = try env.expr(natInd.type),
+            case .succ(let innerLvl) = try env.level(indLvl),
+            case .zero = try env.level(innerLvl)
+        else { return false }
+        guard case .const("Nat", let zLvls) = try env.expr(zeroCtor.type), zLvls.isEmpty else { return false }
+        guard case .forallE(_, let dom, let body, _) = try env.expr(succCtor.type),
+            case .const("Nat", let dLvls) = try env.expr(dom), dLvls.isEmpty,
+            case .const("Nat", let bLvls) = try env.expr(body), bLvls.isEmpty
+        else { return false }
+        return true
+    }
+
+    mutating func validateCanonicalNat() throws(LeanError) {
+        if natCanonicalValidated { return }
+        guard try isCanonicalNatStructural() else {
+            throw .typeMismatch(declaration: "Nat", detail: "forged or non-canonical Nat inductive declaration")
+        }
+        natCanonicalValidated = true
+    }
+
+    /// Structural check (zero `whnf`/`isDefEq` recursion!) that `String` is a legitimate `Type 0` inductive
+    /// with 1 constructor before typing `.litStr` (Report #12 `n4`).
+    mutating func validateCanonicalString() throws(LeanError) {
+        if stringCanonicalValidated { return }
+        guard case .inductive(let strInd) = env.declarations["String"],
+            strInd.levelParams.isEmpty, strInd.numParams == 0, strInd.numIndices == 0,
+            strInd.constructors.count == 1,
+            case .sort(let indLvl) = try env.expr(strInd.type),
+            case .succ(let innerLvl) = try env.level(indLvl),
+            case .zero = try env.level(innerLvl)
+        else {
+            throw .typeMismatch(declaration: "String", detail: "forged or non-canonical String inductive declaration")
+        }
+        stringCanonicalValidated = true
+    }
+
+    /// Returns `true` iff `name` may soundly be accelerated by `evalBinaryNatOp` without disagreeing
+    /// with its environment declaration (Report #12 `n3-forged-Nat.add-accel-vs-delta`).
+    mutating func canAccelerateNatOp(_ name: String) throws(LeanError) -> Bool {
+        guard case .axiom(_, let params, _) = env.declarations[name], params.isEmpty else {
+            return false
+        }
+        try validateCanonicalNat()
+        return true
+    }
 }

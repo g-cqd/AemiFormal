@@ -179,7 +179,7 @@ struct AFormalCLI {
             var finalResult = result
             if !opts.simulate && result.verdict == .ok {
                 for prop in config.properties {
-                    let live = try TLCChecker.checkEventually(
+                    let live = try TLCChecker.checkProperty(
                         module: module,
                         config: config,
                         property: prop,

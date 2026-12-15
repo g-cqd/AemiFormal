@@ -2,15 +2,24 @@ internal import FormalSupport
 
 extension LeanChecker {
     /// Validates an inductive declaration's constructors (membership, parameter count & uniformity,
-    /// universe predicativity, return head & levels, and strict positivity — L1, RT-LK4, RT2-LK1, RT2-LK2).
+    /// universe predicativity, return head & levels, and mutual-block strict positivity —
+    /// L1, RT-LK4, RT2-LK1, RT2-LK2, Report #12 `p1`, `i2`).
     mutating func validateInductive(_ info: LeanDeclaration.InductiveInfo) throws(LeanError) {
+        guard info.numParams >= 0, info.numIndices >= 0 else {
+            throw .typeMismatch(declaration: info.name, detail: "negative param/index count on `\(info.name)`")
+        }
+        guard Set(info.constructors).count == info.constructors.count else {
+            throw .typeMismatch(declaration: info.name, detail: "duplicate constructor name in `\(info.name)`")
+        }
         let indResultLevel = try extractInductiveResultLevel(info)
-        for ctorName in info.constructors {
+        let mutualTargets = env.mutualInductives[info.name] ?? [info.name]
+        for (cidx, ctorName) in info.constructors.enumerated() {
             guard case .constructor(let ctorInfo) = env.declarations[ctorName] else {
                 throw .unknownConstant(ctorName)
             }
             guard ctorInfo.inductiveName == info.name,
                 ctorInfo.numParams == info.numParams,
+                ctorInfo.ctorIndex == cidx,
                 ctorInfo.levelParams.count == info.levelParams.count
             else {
                 throw .typeMismatch(
@@ -18,7 +27,12 @@ extension LeanChecker {
                     detail: "constructor `\(ctorName)` metadata does not match inductive `\(info.name)`"
                 )
             }
-            try validateConstructorType(ctorInfo, inductive: info, indResultLevel: indResultLevel)
+            try validateConstructorType(
+                ctorInfo,
+                inductive: info,
+                indResultLevel: indResultLevel,
+                mutualTargets: mutualTargets
+            )
         }
     }
 
@@ -26,14 +40,21 @@ extension LeanChecker {
         _ info: LeanDeclaration.InductiveInfo
     ) throws(LeanError) -> Int {
         var cur = info.type
-        while case .forallE(let name, let dom, let body, _) = try whnfExpr(cur) {
+        let expectedBinders = info.numParams + info.numIndices
+        for idx in 0 ..< expectedBinders {
+            guard case .forallE(let name, let dom, let body, _) = try whnfExpr(cur) else {
+                throw .typeMismatch(
+                    declaration: info.name,
+                    detail: "inductive `\(info.name)` missing param/index binder #\(idx) (expected \(expectedBinders))"
+                )
+            }
             let fvar = try env.freshFVar(name: name, type: dom, budget: &budget)
             cur = try env.instantiate(body, with: fvar, budget: &budget)
         }
         guard case .sort(let lvl) = try whnfExpr(cur) else {
             throw .typeMismatch(
                 declaration: info.name,
-                detail: "inductive `\(info.name)` does not target a Sort"
+                detail: "inductive `\(info.name)` does not target a Sort after \(expectedBinders) binder(s)"
             )
         }
         return lvl
@@ -42,7 +63,8 @@ extension LeanChecker {
     private mutating func validateConstructorType(
         _ ctor: LeanDeclaration.ConstructorInfo,
         inductive info: LeanDeclaration.InductiveInfo,
-        indResultLevel: Int
+        indResultLevel: Int,
+        mutualTargets: Set<String>
     ) throws(LeanError) {
         let ctorLevels = try ctor.levelParams.map { name throws(LeanError) in
             try env.internLevel(.param(name), budget: &budget)
@@ -94,7 +116,7 @@ extension LeanChecker {
                     )
                 }
             }
-            try checkStrictPositivity(domain, target: .constName(info.name), ctorName: ctor.name)
+            try checkStrictPositivity(domain, target: .constNames(mutualTargets), ctorName: ctor.name)
             let fvar = try env.freshFVar(name: name, type: domain, budget: &budget)
             cur = try env.instantiate(body, with: fvar, budget: &budget)
             fieldsSeen += 1

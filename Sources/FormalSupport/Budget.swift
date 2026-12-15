@@ -13,7 +13,7 @@ public struct Budget: Hashable, Sendable {
 
     public init(
         maxSteps: Int = 1_000_000,
-        maxDepth: Int = 256,
+        maxDepth: Int = 65_536,
         maxBytes: Int = 16 * 1024 * 1024,
         maxNodes: Int = 250_000,
         maxStates: Int = 250_000

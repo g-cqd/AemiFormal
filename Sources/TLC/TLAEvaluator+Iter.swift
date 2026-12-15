@@ -10,7 +10,7 @@ extension TLAEvaluator {
                 case .forall: results.append(.bool(true))
                 case .choose: throw .evalError("CHOOSE over empty domain")
                 case .setFilter: results.append(.set([]))
-                case .funcBuild: results.append(.function([]))
+                case .funcBuild: results.append(.tuple([]))
             }
             return
         }

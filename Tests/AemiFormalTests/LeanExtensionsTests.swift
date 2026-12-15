@@ -29,15 +29,50 @@ struct LeanExtensionsTests {
         var budget = Budget(maxSteps: 50_000)
         var env = LeanEnvironment()
         let type0 = try env.internExpr(.sort(level: try env.internLevel(.succ(0), budget: &budget)), budget: &budget)
-        try env.add(.axiom(name: "Nat", levelParams: [], type: type0))
+        try env.add(
+            .inductive(
+                .init(
+                    name: "Nat",
+                    levelParams: [],
+                    type: type0,
+                    numParams: 0,
+                    numIndices: 0,
+                    constructors: ["Nat.zero", "Nat.succ"]
+                )
+            )
+        )
         let nat = try env.internExpr(.const(name: "Nat", levels: []), budget: &budget)
         let natToNat = try env.internExpr(.forallE(name: "n", domain: nat, body: nat, info: .default), budget: &budget)
         let natBin = try env.internExpr(
             .forallE(name: "m", domain: nat, body: natToNat, info: .default),
             budget: &budget
         )
-        try env.add(.axiom(name: "Nat.zero", levelParams: [], type: nat))
-        try env.add(.axiom(name: "Nat.succ", levelParams: [], type: natToNat))
+        try env.add(
+            .constructor(
+                .init(
+                    name: "Nat.zero",
+                    inductiveName: "Nat",
+                    levelParams: [],
+                    type: nat,
+                    numParams: 0,
+                    numFields: 0,
+                    ctorIndex: 0
+                )
+            )
+        )
+        try env.add(
+            .constructor(
+                .init(
+                    name: "Nat.succ",
+                    inductiveName: "Nat",
+                    levelParams: [],
+                    type: natToNat,
+                    numParams: 0,
+                    numFields: 1,
+                    ctorIndex: 1
+                )
+            )
+        )
         try env.add(.axiom(name: "Nat.add", levelParams: [], type: natBin))
 
         let two64 = try env.internExpr(.litNat(BigNat(decimalString: "18446744073709551616")!), budget: &budget)

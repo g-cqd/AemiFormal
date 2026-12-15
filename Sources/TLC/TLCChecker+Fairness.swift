@@ -58,7 +58,7 @@ extension TLCChecker {
             fairBodies.append((f.kind, def.body))
         }
 
-        let constants = try resolveConstantsShared(config.constants, budget: &budget)
+        let constants = try resolveConstantsShared(config.constants, in: module, budget: &budget)
         let constraints = try resolveConstraintsShared(config.constraints, in: module)
         var eval = TLAEvaluator(module: module, constants: constants, budget: budget)
         let graph = try buildFairGraph(

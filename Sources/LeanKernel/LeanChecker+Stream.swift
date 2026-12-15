@@ -16,7 +16,7 @@ extension LeanChecker {
         var checker: LeanChecker
         let effectiveAllowed: Set<String>
         let reclaimTheoremProofs: Bool
-        var verifiedSortTypes: Set<Int> = []
+        var verifiedSortTypes: [Int: Int] = [:]
         var checkedDecls = 0
         var peakExprs = 0
         var reclaimedExprs = 0
@@ -148,37 +148,51 @@ extension LeanChecker {
         swap(&state.checker.env, &state.parseState.env)
     }
 
+    // swiftlint:disable:next function_body_length
     private mutating func verifySingleStreamedDeclaration(
         named name: String,
         effectiveAllowed: Set<String>,
-        verifiedSortTypes: inout Set<Int>
+        verifiedSortTypes: inout [Int: Int]
     ) throws(LeanError) {
         if env.unsafeDeclarations.contains(name) { return }
         guard let decl = env.declarations[name] else { throw .unknownConstant(name) }
         let declIndex = env.declarationOrder.count - 1
         let orderMap = Self.buildOrderMap(order: env.declarationOrder)
         let allowBlock = sameBlockVisibility(for: decl)
+        let allowedLevels = Set(decl.levelParams)
         currentDeclName = name
         let checkpoint = env.scratchCheckpoint()
+        try validateDeclaredLevelParams(decl)
         let declType = decl.type
         let baseExprCount = env.exprs.count
+        let baseLevelCount = env.levels.count
         try checkVisibilityAndSafety(
             rootExprID: declType,
             declName: name,
             declIndex: declIndex,
             orderMap: orderMap,
+            allowedLevelParams: allowedLevels,
             allowSameBlock: allowBlock
         )
-        if !verifiedSortTypes.contains(declType) {
+        let typeSortLvl: Int
+        if let cachedLvl = verifiedSortTypes[declType] {
+            typeSortLvl = cachedLvl
+        } else {
             let typeOfType = try inferType(declType)
             let whnfSort = try whnf(typeOfType)
-            guard case .sort = try env.expr(whnfSort) else {
+            guard case .sort(let lvl) = try env.expr(whnfSort) else {
                 throw .expectedSort("declaration `\(name)` type is not a Sort")
             }
-            if declType < baseExprCount,
+            typeSortLvl = lvl
+            if declType < baseExprCount, lvl < baseLevelCount,
                 (env.meta(declType) & (LeanEnvironment.looseBVarMask | LeanEnvironment.hasFVarBit)) == 0
             {
-                verifiedSortTypes.insert(declType)
+                verifiedSortTypes[declType] = lvl
+            }
+        }
+        if case .theorem = decl {
+            guard try env.isLevelEquiv(typeSortLvl, 0, budget: &budget) else {
+                throw .typeMismatch(declaration: name, detail: "theorem `\(name)` type must live in Prop (Sort 0)")
             }
         }
         switch decl {
@@ -188,7 +202,19 @@ extension LeanChecker {
                 try validateQuotient(name: qName, levelParams: qParams, type: qType)
             case .inductive(let indInfo):
                 try validateInductive(indInfo)
+            case .constructor(let ctorInfo):
+                try validateConstructorAdmission(ctorInfo, declIndex: declIndex, orderMap: orderMap)
             case .recursor(let recInfo):
+                for rhs in recInfo.rules.values {
+                    try checkVisibilityAndSafety(
+                        rootExprID: rhs,
+                        declName: name,
+                        declIndex: declIndex,
+                        orderMap: orderMap,
+                        allowedLevelParams: allowedLevels,
+                        allowSameBlock: allowBlock
+                    )
+                }
                 try validateRecursor(recInfo)
             default:
                 break
@@ -199,6 +225,7 @@ extension LeanChecker {
                 declName: name,
                 declIndex: declIndex,
                 orderMap: orderMap,
+                allowedLevelParams: allowedLevels,
                 allowSameBlock: allowBlock
             )
             let inferred = try inferType(value)

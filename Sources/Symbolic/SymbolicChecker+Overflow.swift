@@ -17,6 +17,15 @@ extension SymbolicChecker {
         let widths = baseWidth >= 64 ? [baseWidth] : [baseWidth, min(64, baseWidth + 4)]
         for width in widths {
             let wSpec = widenSpec(spec, to: width)
+            if try SymbolicEncoder.hasTruncatedIntegerPredicate(
+                exprIDs: [wSpec.initExpr, wSpec.nextExpr] + (wSpec.typeExpr.map { [$0] } ?? []),
+                module: wSpec.module,
+                sorts: wSpec.sorts,
+                config: wSpec.config,
+                budget: &budget
+            ) {
+                return true
+            }
             if try checkInitOverflowOrUnbounded(spec: wSpec, budget: &budget) { return true }
             if try checkInductiveOverflowOrUnbounded(
                 spec: wSpec,

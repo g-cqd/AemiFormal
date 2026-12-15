@@ -124,12 +124,16 @@ extension LeanChecker {
             return true
         }
         if name == "Nat.succ", let arg = args.popLast() {
-            conts.append(.natSucc(savedArgs: args))
-            args = []
-            current = arg
-            return true
+            if case .constructor(let c) = env.declarations["Nat.succ"], c.inductiveName == "Nat" {
+                try validateCanonicalNat()
+                conts.append(.natSucc(savedArgs: args))
+                args = []
+                current = arg
+                return true
+            }
+            args.append(arg)
         }
-        if Self.isBinaryNatOp(name), args.count >= 2 {
+        if Self.isBinaryNatOp(name), args.count >= 2, try canAccelerateNatOp(name) {
             let lhs = args.removeLast()
             let rhs = args.removeLast()
             conts.append(.natBinLhs(name: name, rhs: rhs, savedArgs: args))

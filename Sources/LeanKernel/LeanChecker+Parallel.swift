@@ -12,28 +12,28 @@ extension LeanChecker {
     /// Computes same-block mutual visibility (only inductive types & their constructors/recursors
     /// may refer to each other within the same inductive declaration block).
     func sameBlockVisibility(for decl: LeanDeclaration) -> Set<String> {
+        let rootInd: String
+        var set: Set<String> = []
         switch decl {
             case .inductive(let info):
-                var set: Set<String> = [info.name]
-                set.formUnion(info.constructors)
-                return set
+                rootInd = info.name
             case .constructor(let info):
-                if case .inductive(let indInfo) = env.declarations[info.inductiveName] {
-                    var set: Set<String> = [indInfo.name]
-                    set.formUnion(indInfo.constructors)
-                    return set
-                }
-                return [info.inductiveName, info.name]
+                rootInd = info.inductiveName
+                set.insert(info.name)
             case .recursor(let info):
-                if case .inductive(let indInfo) = env.declarations[info.inductiveName] {
-                    var set: Set<String> = [indInfo.name, info.name]
-                    set.formUnion(indInfo.constructors)
-                    return set
-                }
-                return [info.inductiveName, info.name]
+                rootInd = info.inductiveName
+                set.insert(info.name)
             default:
                 return []
         }
+        let siblings = env.mutualInductives[rootInd] ?? [rootInd]
+        for sib in siblings {
+            set.insert(sib)
+            if case .inductive(let indInfo) = env.declarations[sib] {
+                set.formUnion(indInfo.constructors)
+            }
+        }
+        return set
     }
 
     /// Verifies a slice of declarations from `env.declarationOrder` (used by both serial and parallel paths).
@@ -49,8 +49,9 @@ extension LeanChecker {
         var axiomsMap: [String: [String]] = [:]
         if collectAxiomReport { axiomsMap.reserveCapacity(range.count) }
         var axiomScratch = LeanEnvironment.AxiomScratch()
-        var verifiedSortTypes: Set<Int> = []
+        var verifiedSortTypes: [Int: Int] = [:]
         let baseExprCount = env.exprs.count
+        let baseLevelCount = env.levels.count
 
         for idx in range {
             let name = env.declarationOrder[idx]
@@ -60,25 +61,39 @@ extension LeanChecker {
             }
             currentDeclName = name
             let checkpoint = env.scratchCheckpoint()
+            try validateDeclaredLevelParams(decl)
             let declType = decl.type
             let allowBlock = sameBlockVisibility(for: decl)
+            let allowedLevels = Set(decl.levelParams)
             try checkVisibilityAndSafety(
                 rootExprID: declType,
                 declName: name,
                 declIndex: idx,
                 orderMap: orderMap,
+                allowedLevelParams: allowedLevels,
                 allowSameBlock: allowBlock
             )
-            if !verifiedSortTypes.contains(declType) {
+            let typeSortLvl: Int
+            if let cachedLvl = verifiedSortTypes[declType] {
+                typeSortLvl = cachedLvl
+            } else {
                 let typeOfType = try inferType(declType)
                 let whnfSort = try whnf(typeOfType)
-                guard case .sort = try env.expr(whnfSort) else {
+                guard case .sort(let lvl) = try env.expr(whnfSort) else {
                     throw .expectedSort("declaration `\(name)` type is not a Sort")
                 }
-                if declType < baseExprCount,
+                typeSortLvl = lvl
+                // Only cache base-level indices (< baseLevelCount) so scratch levels reclaimed by
+                // `restoreScratch(checkpoint)` are never reused across declarations!
+                if declType < baseExprCount, lvl < baseLevelCount,
                     (env.meta(declType) & (LeanEnvironment.looseBVarMask | LeanEnvironment.hasFVarBit)) == 0
                 {
-                    verifiedSortTypes.insert(declType)
+                    verifiedSortTypes[declType] = lvl
+                }
+            }
+            if case .theorem = decl {
+                guard try env.isLevelEquiv(typeSortLvl, 0, budget: &budget) else {
+                    throw .typeMismatch(declaration: name, detail: "theorem `\(name)` type must live in Prop (Sort 0)")
                 }
             }
             switch decl {
@@ -88,7 +103,17 @@ extension LeanChecker {
                     try validateQuotient(name: qName, levelParams: qParams, type: qType)
                 case .inductive(let indInfo):
                     try validateInductive(indInfo)
+                case .constructor(let ctorInfo):
+                    try validateConstructorAdmission(ctorInfo, declIndex: idx, orderMap: orderMap)
                 case .recursor(let recInfo):
+                    try checkRecursorRulesVisibility(
+                        recInfo,
+                        declName: name,
+                        declIndex: idx,
+                        orderMap: orderMap,
+                        allowedLevels: allowedLevels,
+                        allowBlock: allowBlock
+                    )
                     try validateRecursor(recInfo)
                 default:
                     break
@@ -99,6 +124,7 @@ extension LeanChecker {
                     declName: name,
                     declIndex: idx,
                     orderMap: orderMap,
+                    allowedLevelParams: allowedLevels,
                     allowSameBlock: allowBlock
                 )
                 let inferred = try inferType(value)

@@ -10,8 +10,9 @@ extension TLCChecker {
         var diameter = 0
     }
 
-    /// Checks a liveness property `<>propertyName` (via iterative ``TarjanSCC``) or a box-action
-    /// property `[][Action]_vars` over every reachable transition.
+    /// Checks a liveness property `<>propertyName` (via iterative ``TarjanSCC``) under non-stuttering
+    /// progress (or explicit fairness via `checkEventually(fairness:)`), or a box-action property
+    /// `[][Action]_vars` over every reachable transition.
     public static func checkEventually(
         module: TLAModule,
         config: TLAConfig,
@@ -97,7 +98,7 @@ extension TLCChecker {
         config: TLAConfig,
         budget: inout Budget
     ) throws(TLAError) -> StateGraph {
-        let constants = try resolveConstantsShared(config.constants, budget: &budget)
+        let constants = try resolveConstantsShared(config.constants, in: module, budget: &budget)
         let constraints = try resolveConstraintsShared(config.constraints, in: module)
         var eval = TLAEvaluator(module: module, constants: constants, budget: budget)
         var stateToIndex: [TLAState: Int] = [:]
@@ -140,14 +141,14 @@ extension TLCChecker {
         return graph
     }
 
-    private static func checkBoxActionProperty(
+    static func checkBoxActionProperty(
         name: String,
         bodies: (initBody: Int, nextBody: Int, actionBody: Int),
         module: TLAModule,
         config: TLAConfig,
         budget: inout Budget
     ) throws(TLAError) -> TLCResult {
-        let constants = try resolveConstantsShared(config.constants, budget: &budget)
+        let constants = try resolveConstantsShared(config.constants, in: module, budget: &budget)
         let constraints = try resolveConstraintsShared(config.constraints, in: module)
         var eval = TLAEvaluator(module: module, constants: constants, budget: budget)
         var visited: Set<TLAState> = []

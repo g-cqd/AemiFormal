@@ -79,6 +79,13 @@ extension TLAEvaluator {
                 var updated = fields
                 updated[idx] = TLAValue.Field(key: name, value: value)
                 return .record(updated)
+            case .tuple(let elems):
+                guard case .int(let idx) = key, idx >= 1, idx <= elems.count else {
+                    throw .evalError("EXCEPT index `\(key)` out of bounds 1..\(elems.count)")
+                }
+                var updated = elems
+                updated[idx - 1] = value
+                return .tuple(updated)
             default:
                 throw .evalError("EXCEPT requires a function or record")
         }
@@ -161,11 +168,24 @@ extension TLAEvaluator {
             case .set(let elems):
                 return elems.contains(elem)
             case .funcSet(let domain, let codomain):
-                guard case .function(let entries) = elem else { return false }
                 let domSet = Set(domain)
                 let codSet = Set(codomain)
-                guard entries.count == domSet.count else { return false }
-                return entries.allSatisfy { domSet.contains($0.key) && codSet.contains($0.value) }
+                switch elem {
+                    case .function(let entries):
+                        guard entries.count == domSet.count else { return false }
+                        return entries.allSatisfy { domSet.contains($0.key) && codSet.contains($0.value) }
+                    case .tuple(let elems):
+                        guard elems.count == domSet.count else { return false }
+                        for (i, v) in elems.enumerated() where !domSet.contains(.int(i + 1)) || !codSet.contains(v) {
+                            return false
+                        }
+                        return true
+                    case .record(let fields):
+                        guard fields.count == domSet.count else { return false }
+                        return fields.allSatisfy { domSet.contains(.string($0.key)) && codSet.contains($0.value) }
+                    default:
+                        return false
+                }
             default:
                 throw .evalError("`\\in` expects a set or function space on RHS")
         }

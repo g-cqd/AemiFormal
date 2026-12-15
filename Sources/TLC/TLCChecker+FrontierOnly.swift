@@ -14,8 +14,11 @@ extension TLCChecker {
         config: TLAConfig,
         budget: inout Budget
     ) throws(TLAError) -> TLCResult {
+        if config.viewName != nil || config.symmetryName != nil {
+            return try check(module: module, config: config, budget: &budget)
+        }
         let (initBody, nextBody) = try resolveInitNext(in: module, config: config)
-        let constants = try resolveConstantsShared(config.constants, budget: &budget)
+        let constants = try resolveConstantsShared(config.constants, in: module, budget: &budget)
         let invariants = try resolveInvariantsShared(config.invariants, in: module)
         let constraints = try resolveConstraintsShared(config.constraints, in: module)
         let compiledInvs = try compilePredicates(invariants, in: module, constants: constants, budget: &budget)

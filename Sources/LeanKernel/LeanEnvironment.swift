@@ -26,6 +26,11 @@ public struct LeanEnvironment: Sendable {
     public var unsafeDeclarations: Set<String>
     /// Reducibility hint height per `.definition` (`0` = opaque, `1...` = regular(h), `Int32.max` = abbrev).
     public var definitionHeights: [String: Int32]
+    /// Mutual inductive sibling names per inductive type (for cross-type strict positivity, RT-LK12 `p1`).
+    public var mutualInductives: [String: Set<String>] = [:]
+    /// Monotonic block ID assigned per inductive declaration group (prevents late/unlisted constructor injection).
+    public var inductiveBlockID: [String: Int] = [:]
+    var nextInductiveBlockID: Int = 1
     private var levelIndex: [LeanLevel: Int]
     private var exprIndex: [LeanExpr: Int]
     private var scratchLevels: [LeanLevel]

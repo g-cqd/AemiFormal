@@ -1,0 +1,177 @@
+internal import FormalSupport
+
+extension LeanChecker {
+    /// Rejects duplicate universe parameter names in a declaration header (Report #12 `d2`).
+    func validateDeclaredLevelParams(_ decl: LeanDeclaration) throws(LeanError) {
+        let params = decl.levelParams
+        if params.count > 1, Set(params).count != params.count {
+            throw .typeMismatch(
+                declaration: decl.name,
+                detail: "duplicate universe parameter in declaration `\(decl.name)`"
+            )
+        }
+    }
+
+    /// Verifies that every `.constructor` belongs to its inductive's constructor list at `ctorIndex`
+    /// AND was admitted in the same inductive block (blocks `c1`, `c3`, `j2`, `i5`).
+    func validateConstructorAdmission(
+        _ info: LeanDeclaration.ConstructorInfo,
+        declIndex: Int,
+        orderMap: [String: Int]
+    ) throws(LeanError) {
+        guard case .inductive(let indInfo) = env.declarations[info.inductiveName] else {
+            throw .unknownConstant(info.inductiveName)
+        }
+        guard info.ctorIndex >= 0, info.ctorIndex < indInfo.constructors.count,
+            indInfo.constructors[info.ctorIndex] == info.name
+        else {
+            throw .typeMismatch(
+                declaration: info.name,
+                detail: "constructor `\(info.name)` is not listed at index \(info.ctorIndex) of `\(info.inductiveName)`"
+            )
+        }
+        if let ctorBlock = env.inductiveBlockID[info.name] {
+            guard env.inductiveBlockID[info.inductiveName] == ctorBlock else {
+                throw .typeMismatch(
+                    declaration: info.name,
+                    detail: "constructor `\(info.name)` declared outside inductive block of `\(info.inductiveName)`"
+                )
+            }
+        } else if let indIdx = orderMap[info.inductiveName], indIdx < declIndex {
+            for between in (indIdx + 1) ..< declIndex {
+                let betweenName = env.declarationOrder[between]
+                switch env.declarations[betweenName] {
+                    case .inductive, .constructor, .recursor: continue
+                    default:
+                        throw .typeMismatch(
+                            declaration: info.name,
+                            detail: "late constructor `\(info.name)` declared after `\(info.inductiveName)` block"
+                        )
+                }
+            }
+        }
+    }
+
+    /// Checks that `exprID` only references constants admitted BEFORE `declIndex`, never references
+    /// `env.unsafeDeclarations` (F04, L2), and only mentions universe parameters in `allowedLevelParams` (`u2`).
+    // swiftlint:disable:next function_parameter_count cyclomatic_complexity
+    mutating func checkVisibilityAndSafety(
+        rootExprID: Int,
+        declName: String,
+        declIndex: Int,
+        orderMap: [String: Int],
+        allowedLevelParams: Set<String>,
+        allowSameBlock: Set<String> = []
+    ) throws(LeanError) {
+        var stack: [Int] = [rootExprID]
+        var visited: Set<Int> = []
+        var checkedLevels: Set<Int> = []
+        while let id = stack.popLast() {
+            if !visited.insert(id).inserted { continue }
+            do { try budget.consumeSteps(operation: "LeanChecker.checkVisibility") } catch { throw .limit(error) }
+            switch try env.expr(id) {
+                case .sort(let lvl):
+                    try checkLevelParamsDeclared(
+                        lvl,
+                        allowed: allowedLevelParams,
+                        declName: declName,
+                        checked: &checkedLevels
+                    )
+                case .const(let refName, let lvls):
+                    for lvl in lvls {
+                        try checkLevelParamsDeclared(
+                            lvl,
+                            allowed: allowedLevelParams,
+                            declName: declName,
+                            checked: &checkedLevels
+                        )
+                    }
+                    if env.unsafeDeclarations.contains(refName) {
+                        throw .typeMismatch(
+                            declaration: declName,
+                            detail: "safe declaration `\(declName)` references unsafe/partial `\(refName)`"
+                        )
+                    }
+                    if allowSameBlock.contains(refName) { continue }
+                    guard let refIdx = orderMap[refName], refIdx < declIndex else {
+                        throw .unknownConstant(refName)
+                    }
+                case .app(let fn, let arg):
+                    stack.append(fn)
+                    stack.append(arg)
+                case .lam(_, let domain, let body, _), .forallE(_, let domain, let body, _):
+                    stack.append(domain)
+                    stack.append(body)
+                case .letE(_, let type, let value, let body):
+                    stack.append(type)
+                    stack.append(value)
+                    stack.append(body)
+                case .proj(let typeName, _, let structExpr):
+                    if env.unsafeDeclarations.contains(typeName) {
+                        throw .typeMismatch(
+                            declaration: declName,
+                            detail: "safe declaration `\(declName)` projects unsafe inductive `\(typeName)`"
+                        )
+                    }
+                    if !allowSameBlock.contains(typeName) {
+                        guard let refIdx = orderMap[typeName], refIdx < declIndex else {
+                            throw .unknownConstant(typeName)
+                        }
+                    }
+                    stack.append(structExpr)
+                case .bvar, .fvar, .litNat, .litStr:
+                    break
+            }
+        }
+    }
+
+    // swiftlint:disable:next function_parameter_count
+    mutating func checkRecursorRulesVisibility(
+        _ recInfo: LeanDeclaration.RecursorInfo,
+        declName: String,
+        declIndex: Int,
+        orderMap: [String: Int],
+        allowedLevels: Set<String>,
+        allowBlock: Set<String>
+    ) throws(LeanError) {
+        for rhs in recInfo.rules.values {
+            try checkVisibilityAndSafety(
+                rootExprID: rhs,
+                declName: declName,
+                declIndex: declIndex,
+                orderMap: orderMap,
+                allowedLevelParams: allowedLevels,
+                allowSameBlock: allowBlock
+            )
+        }
+    }
+
+    private mutating func checkLevelParamsDeclared(
+        _ levelID: Int,
+        allowed: Set<String>,
+        declName: String,
+        checked: inout Set<Int>
+    ) throws(LeanError) {
+        if !env.hasLevelParam(levelID) || checked.contains(levelID) { return }
+        var stack = [levelID]
+        while let id = stack.popLast() {
+            if !env.hasLevelParam(id) || !checked.insert(id).inserted { continue }
+            do { try budget.consumeSteps(operation: "LeanChecker.checkLevelParams") } catch { throw .limit(error) }
+            switch try env.level(id) {
+                case .zero: break
+                case .param(let p):
+                    guard allowed.contains(p) else {
+                        throw .typeMismatch(
+                            declaration: declName,
+                            detail: "undeclared universe parameter `\(p)` in `\(declName)`"
+                        )
+                    }
+                case .succ(let inner):
+                    stack.append(inner)
+                case .max(let l, let r), .imax(let l, let r):
+                    stack.append(l)
+                    stack.append(r)
+            }
+        }
+    }
+}

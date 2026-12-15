@@ -137,9 +137,8 @@ public enum SMTLibParser {
             do { try budget.consumeSteps(operation: "SMTLibParser.parseSExprs") } catch { throw .limit(error) }
             switch tok {
                 case .lParen:
-                    do { try budget.checkDepth(stack.count, operation: "SMTLibParser.depth") } catch {
-                        throw .limit(error)
-                    }
+                    // Strictly iterative (heap array stack, zero host recursion): bounded by step/node
+                    // budget so arbitrary parenthesis depth works in O(N) linear time (Report #13)!
                     stack.append([])
                 case .rParen:
                     guard stack.count > 1, let finished = stack.popLast() else {

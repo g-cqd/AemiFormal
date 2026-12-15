@@ -43,6 +43,7 @@ public struct TLAConfig: Hashable, Sendable {
         self.checkDeadlock = checkDeadlock
     }
 
+    // swiftlint:disable:next cyclomatic_complexity
     public static func parse(_ text: String, budget: inout Budget) throws(TLAError) -> TLAConfig {
         do { try budget.checkBytes(text.utf8.count, operation: "TLAConfig.parse") } catch { throw .limit(error) }
         var config = TLAConfig()
@@ -93,8 +94,12 @@ public struct TLAConfig: Hashable, Sendable {
                     for name in parts.dropFirst() { config.invariants.append(name) }
                 case "CONSTANT", "CONSTANTS":
                     section = .constants
-                    if parts.count >= 4, parts[2] == "=" {
-                        config.constants[parts[1]] = parts.dropFirst(3).joined(separator: " ")
+                    if parts.count >= 2 {
+                        let rest = parts.dropFirst().joined(separator: " ")
+                        guard let (k, v) = parseConstantBinding(rest) else {
+                            throw .configError(line: lineNo, message: "expected `Name = Value` under CONSTANT")
+                        }
+                        config.constants[k] = v
                     }
                 case "CHECK_DEADLOCK":
                     guard parts.count >= 2 else {
@@ -111,16 +116,33 @@ public struct TLAConfig: Hashable, Sendable {
                         case .constraints:
                             config.constraints.append(parts[0])
                         case .constants:
-                            guard parts.count >= 3, parts[1] == "=" else {
+                            let joined = parts.joined(separator: " ")
+                            guard let (k, v) = parseConstantBinding(joined) else {
                                 throw .configError(line: lineNo, message: "expected `Name = Value` under CONSTANTS")
                             }
-                            config.constants[parts[0]] = parts.dropFirst(2).joined(separator: " ")
+                            config.constants[k] = v
                         case .none:
                             throw .configError(line: lineNo, message: "unexpected directive `\(parts[0])`")
                     }
             }
         }
         return config
+    }
+
+    /// Parses `Name = Value` or `Name=Value` (with or without whitespace around `=`).
+    private static func parseConstantBinding(_ text: String) -> (String, String)? {
+        guard let eqIdx = text.firstIndex(of: "=") else { return nil }
+        let lhs = trimWhitespace(text[..<eqIdx])
+        let rhs = trimWhitespace(text[text.index(after: eqIdx)...])
+        guard !lhs.isEmpty, !rhs.isEmpty, !lhs.contains(where: \.isWhitespace) else { return nil }
+        return (lhs, rhs)
+    }
+
+    private static func trimWhitespace(_ slice: Substring) -> String {
+        var s = slice
+        while let f = s.first, f.isWhitespace { s = s.dropFirst() }
+        while let l = s.last, l.isWhitespace { s = s.dropLast() }
+        return String(s)
     }
 
     private static func stripLineComment(_ line: String) -> String {

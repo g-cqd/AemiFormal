@@ -70,7 +70,7 @@ extension TLABytecodeVM {
                 case .forall: valueStack.append(.bool(true))
                 case .choose: throw .evalError("CHOOSE over empty domain")
                 case .setFilter: valueStack.append(.set([]))
-                case .funcBuild: valueStack.append(.function([]))
+                case .funcBuild: valueStack.append(.tuple([]))
             }
             ip = endTarget
             return

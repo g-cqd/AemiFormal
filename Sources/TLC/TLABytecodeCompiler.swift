@@ -111,7 +111,7 @@ public enum TLABytecodeCompiler {
         while let item = stack.popLast() {
             do {
                 try budget.consumeSteps(operation: "TLABytecodeCompiler.compile")
-                try budget.checkDepth(stack.count, operation: "TLABytecodeCompiler.compile")
+                try budget.checkNodes(stack.count, operation: "TLABytecodeCompiler.compile")
             } catch { throw .limit(error) }
             try processWorkItem(item, state: &state, stack: &stack)
         }

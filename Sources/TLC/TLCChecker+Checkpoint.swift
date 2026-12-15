@@ -30,7 +30,7 @@ extension TLCChecker {
         budget: inout Budget
     ) throws(TLAError) -> TLCCheckpointOutcome {
         let (initBody, nextBody) = try resolveInitNext(in: module, config: config)
-        let constants = try resolveConstantsShared(config.constants, budget: &budget)
+        let constants = try resolveConstantsShared(config.constants, in: module, budget: &budget)
         let invariants = try resolveInvariantsShared(config.invariants, in: module)
         let constraints = try resolveConstraintsShared(config.constraints, in: module)
         let viewBody = try resolveViewShared(config.viewName, in: module)

@@ -2,7 +2,7 @@ internal import FormalSupport
 
 extension LeanChecker {
     enum PositivityTarget {
-        case constName(String)
+        case constNames(Set<String>)
         case fvarID(Int)
     }
 
@@ -137,7 +137,7 @@ extension LeanChecker {
 
     private func matchesHead(_ exprID: Int, target: PositivityTarget) throws(LeanError) -> Bool {
         switch (target, try env.expr(exprID)) {
-            case (.constName(let name), .const(let headName, _)): return name == headName
+            case (.constNames(let names), .const(let headName, _)): return names.contains(headName)
             case (.fvarID(let targetID), _): return exprID == targetID
             default: return false
         }
@@ -152,7 +152,7 @@ extension LeanChecker {
             if case .fvarID(let targetID) = target, id == targetID { return true }
             switch try env.expr(id) {
                 case .const(let constName, _):
-                    if case .constName(let targetName) = target, constName == targetName { return true }
+                    if case .constNames(let targetNames) = target, targetNames.contains(constName) { return true }
                 case .app(let fn, let arg):
                     stack.append(fn)
                     stack.append(arg)

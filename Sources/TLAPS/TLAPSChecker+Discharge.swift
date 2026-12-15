@@ -141,6 +141,18 @@ extension TLAPSChecker {
         badTerms.append(contentsOf: concEnc.overflowChecks)
 
         let (refs0, refs1) = collectReferencedVariables(exprIDs: premises + [conclusion], module: module)
+        if try SymbolicEncoder.hasTruncatedIntegerPredicate(
+            exprIDs: premises,
+            module: module,
+            sorts: sorts,
+            config: config,
+            budget: &budget
+        ) {
+            return [
+                "_truncated_premise":
+                    "premise contains an integer predicate that is UNSAT in signed \(config.bitWidth)-bit domain"
+            ]
+        }
         if try premisesVacuousInBitWidth(
             premises: premises,
             refs: refs0.union(refs1),

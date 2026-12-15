@@ -33,6 +33,8 @@ public struct LeanChecker: Sendable {
     public var env: LeanEnvironment
     public var budget: Budget
     var currentDeclName: String = ""
+    var natCanonicalValidated = false
+    var stringCanonicalValidated = false
     var whnfCache: [Int: Int] = [:]
     var whnfCoreCache: [Int: Int] = [:]
     var inferCache: [Int: Int] = [:]
@@ -137,10 +139,10 @@ public struct LeanChecker: Sendable {
                 stack.append(.finishProj(typeName: typeName, fieldIndex: index, structExpr: structExpr))
                 stack.append(.infer(structExpr))
             case .litNat:
-                guard env.declarations["Nat"] != nil else { throw .unknownConstant("Nat") }
+                try validateCanonicalNat()
                 results.append(try env.internExpr(.const(name: "Nat", levels: []), budget: &budget))
             case .litStr:
-                guard env.declarations["String"] != nil else { throw .unknownConstant("String") }
+                try validateCanonicalString()
                 results.append(try env.internExpr(.const(name: "String", levels: []), budget: &budget))
         }
     }

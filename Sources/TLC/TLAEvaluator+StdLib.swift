@@ -75,16 +75,16 @@ extension TLAEvaluator {
     private func applyBagsBuiltin(name: String, args: [TLAValue]) throws(TLAError) -> TLAValue? {
         switch (name, args.count) {
             case ("IsABag", 1):
-                guard case .function(let entries) = args[0] else { return .bool(false) }
+                guard let entries = args[0].functionEntries else { return .bool(false) }
                 return .bool(entries.allSatisfy { if case .int(let n) = $0.value { n > 0 } else { false } })
             case ("BagToSet", 1):
-                guard case .function(let entries) = args[0] else { throw .evalError("BagToSet expects a bag") }
+                guard let entries = args[0].functionEntries else { throw .evalError("BagToSet expects a bag") }
                 return .makeSet(entries.map(\.key))
             case ("SetToBag", 1):
                 guard case .set(let elems) = args[0] else { throw .evalError("SetToBag expects a set") }
                 return .makeFunction(elems.map { ($0, .int(1)) })
             case ("BagCardinality", 1):
-                guard case .function(let entries) = args[0] else { throw .evalError("BagCardinality expects a bag") }
+                guard let entries = args[0].functionEntries else { throw .evalError("BagCardinality expects a bag") }
                 var total = 0
                 for entry in entries {
                     guard case .int(let n) = entry.value, n > 0 else { throw .evalError("invalid bag multiplicity") }
@@ -94,10 +94,10 @@ extension TLAEvaluator {
                 }
                 return .int(total)
             case ("BagIn", 2):
-                guard case .function(let entries) = args[1] else { throw .evalError("BagIn expects (elem, bag)") }
+                guard let entries = args[1].functionEntries else { throw .evalError("BagIn expects (elem, bag)") }
                 return .bool(entries.contains { $0.key == args[0] })
             case ("CopiesIn", 2):
-                guard case .function(let entries) = args[1] else { throw .evalError("CopiesIn expects (elem, bag)") }
+                guard let entries = args[1].functionEntries else { throw .evalError("CopiesIn expects (elem, bag)") }
                 if let hit = entries.first(where: { $0.key == args[0] }), case .int(let n) = hit.value {
                     return .int(n)
                 }

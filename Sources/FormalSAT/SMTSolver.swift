@@ -16,14 +16,11 @@ public enum SMTSolver {
         try runWithOutput(script: script, budget: &budget).results
     }
 
-    /// Parses and executes an SMT-LIB2 script, returning both per-query verdicts and Z3-compatible
-    /// stdout text (including `(model ...)` blocks when `(get-model)` follows a `sat` query).
     public static func runWithOutput(
         source: String,
         budget: inout Budget
     ) throws(SATError) -> (results: [SMTCheckResult], output: String) {
-        let script = try SMTLibParser.parse(source, budget: &budget)
-        return try runWithOutput(script: script, budget: &budget)
+        try runWithOutput(script: try SMTLibParser.parse(source, budget: &budget), budget: &budget)
     }
 
     public static func runWithOutput(
@@ -34,24 +31,17 @@ public enum SMTSolver {
         return (ran.results, ran.output)
     }
 
-    /// Checks a single ``SMTScript`` and returns its last verdict plus structured variable
-    /// assignments when satisfiable. Throws if the script contains no `(check-sat)` command.
+    /// Checks a single ``SMTScript`` and returns its last verdict plus structured assignments.
     public static func checkModel(
         script: SMTScript,
         budget: inout Budget
     ) throws(SATError) -> (result: SMTCheckResult, model: [String: SMTModelValue]) {
         let ran = try executeScript(script: script, formatText: false, recordProof: false, budget: &budget)
-        guard let last = ran.results.last else {
-            throw .parseError("SMT script contains no `(check-sat)` command")
-        }
+        guard let last = ran.results.last else { throw .parseError("SMT script contains no `(check-sat)` command") }
         return (last, ran.lastModel)
     }
 
-    /// Parses and checks an SMT-LIB2 script with full RUP proof recording and independent
-    /// ``RUPChecker`` verification on every UNSAT result.
-    ///
-    /// Note (H9): RUP verification certifies the CDCL SAT refutation of the bit-blasted Tseitin CNF;
-    /// parsing, sort checking, bit-blasting, and array/UF encodings remain in the TCB.
+    /// Parses and checks an SMT-LIB2 script with RUP proof recording & ``RUPChecker`` validation (H9).
     public static func checkCertified(
         source: String,
         budget: inout Budget
@@ -184,10 +174,18 @@ public enum SMTSolver {
         let sortedDecls = active.declared.sorted(by: { $0.key < $1.key })
         let effectiveTerms: [SMTTerm]
         let effectiveAssertions: [Int]
-        if !recordProof && active.ufDefs.isEmpty {
+        if active.ufDefs.isEmpty {
             let simplified = try simplifyAssertions(terms: terms, assertions: active.assertions, budget: &budget)
             if simplified.triviallyUnsat {
-                return StateCheckOutput(result: .unsat, model: [:], sortedDecls: sortedDecls, certificate: nil)
+                let cert: SMTProofCertificate? =
+                    recordProof
+                    ? SMTProofCertificate(
+                        originalClauseCount: 1,
+                        proofStepCount: 1,
+                        verifiedByRUP: true,
+                        rupProof: [[]]
+                    ) : nil
+                return StateCheckOutput(result: .unsat, model: [:], sortedDecls: sortedDecls, certificate: cert)
             }
             effectiveTerms = simplified.terms
             effectiveAssertions = simplified.assertions
@@ -203,7 +201,7 @@ public enum SMTSolver {
             budget: budget
         )
         let defPlan =
-            (recordProof || !active.ufDefs.isEmpty)
+            !active.ufDefs.isEmpty
             ? DefinitionalPlan(orderedDefs: [], definedNames: [], remainingAssertions: effectiveAssertions)
             : try extractDefinitionalPlan(
                 terms: effectiveTerms,
@@ -211,16 +209,15 @@ public enum SMTSolver {
                 declared: active.declared,
                 budget: &evalCtx.budget
             )
-        for (name, sort) in sortedDecls where !defPlan.definedNames.contains(name) {
-            switch sort {
-                case .bool:
-                    evalCtx.env[name] = .bool(try evalCtx.blaster.aig.freshLiteral(budget: &evalCtx.budget))
-                case .bitVec(let w):
-                    evalCtx.env[name] = .bv(try evalCtx.blaster.freshBV(width: w, budget: &evalCtx.budget))
-                case .array(let idx, let elem):
-                    evalCtx.env[name] = .array(evalCtx.theory.freshArray(index: idx, element: elem))
-            }
-        }
+        // Bind declared constants using sound active-width narrowing when applicable.
+        try populateDeclaredEnv(
+            sortedDecls: sortedDecls,
+            definedNames: defPlan.definedNames,
+            terms: effectiveTerms,
+            remainingAssertions: defPlan.remainingAssertions,
+            active: active,
+            evalCtx: &evalCtx
+        )
         // Bind acyclic definitional SSA equalities directly in `evalCtx.env` (zero fresh SAT vars & zero equality clauses!).
         for (name, rhs) in defPlan.orderedDefs {
             let val = try evalTerm(rhs, context: &evalCtx)

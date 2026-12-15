@@ -29,7 +29,7 @@ extension TLCChecker {
             return try check(module: module, config: config, budget: &budget)
         }
         let (initBody, nextBody) = try resolveInitNext(in: module, config: config)
-        let constants = try resolveConstantsShared(config.constants, budget: &budget)
+        let constants = try resolveConstantsShared(config.constants, in: module, budget: &budget)
         let invDefs = try resolveInvariantsShared(config.invariants, in: module)
         let compiledInvs = try compilePredicates(invDefs, in: module, constants: constants, budget: &budget)
         let sortedVars = module.variables.sorted()

@@ -20,7 +20,7 @@ extension TLCChecker {
         var perms: [[TLAValue: TLAValue]] = []
         perms.reserveCapacity(funcs.count)
         for fn in funcs {
-            guard case .function(let entries) = fn else {
+            guard let entries = fn.functionEntries else {
                 throw .evalError("SYMMETRY `\(symmetryName)` element is not a function")
             }
             var map: [TLAValue: TLAValue] = [:]

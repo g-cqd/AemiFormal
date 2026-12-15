@@ -26,7 +26,7 @@ extension AFormalCLI {
             fail("cannot read SMT-LIB2 file `\(positional[0])`", code: 66)
         }
         do {
-            var budget = Budget(maxSteps: 50_000_000, maxNodes: 5_000_000)
+            var budget = Budget(maxSteps: 50_000_000, maxNodes: 500_000)
             let results = try SMTSolver.run(source: source, budget: &budget)
             if jsonOutput {
                 let items = results.map { "\"\($0.rawValue)\"" }.joined(separator: ",")
