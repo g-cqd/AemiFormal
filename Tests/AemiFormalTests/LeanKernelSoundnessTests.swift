@@ -783,4 +783,74 @@ struct LeanKernelSoundnessTests {
         var c2 = LeanChecker(env: e2, budget: b2)
         #expect(throws: LeanError.self) { _ = try c2.checkAll() }
     }
+
+    @Test("RT3-LK1 & RT3-LK2: rejects Sort u large elimination and unsound imax 2 u == max 2 u equivalence")
+    func redTeamRound3UniverseSoundnessRegressions() throws {
+        // RT3-LK2: `imax 2 u` MUST NOT be equivalent to `max 2 u`, nor `>= 1` (fails at u = 0!)
+        var b = Budget(maxSteps: 100_000)
+        var env = LeanEnvironment()
+        let l1 = try env.internLevel(.succ(0), budget: &b)
+        let l2 = try env.internLevel(.succ(l1), budget: &b)
+        let lu = try env.internLevel(.param("u"), budget: &b)
+        let imax2u = try env.internLevel(.imax(l2, lu), budget: &b)
+        let max2u = try env.internLevel(.max(l2, lu), budget: &b)
+        let imax1u = try env.internLevel(.imax(l1, lu), budget: &b)
+        let imaxu1 = try env.internLevel(.imax(lu, l1), budget: &b)
+        let maxu1 = try env.internLevel(.max(lu, l1), budget: &b)
+
+        #expect(!(try env.isLevelEquiv(imax2u, max2u, budget: &b)))
+        #expect(!(try env.isLevelLeq(l1, imax2u, budget: &b)))
+        #expect(!(try env.isLevelNonZero(lu, budget: &b)))
+        #expect(!(try env.isLevelNonZero(imax2u, budget: &b)))
+        #expect(try env.isLevelLeq(imax2u, max2u, budget: &b))
+        #expect(try env.isLevelEquiv(imax1u, lu, budget: &b))
+        #expect(try env.isLevelEquiv(imaxu1, maxu1, budget: &b))
+        #expect(try env.isLevelNonZero(l1, budget: &b))
+        #expect(try env.isLevelNonZero(max2u, budget: &b))
+
+        // RT3-LK1: `inductive Bad.{u} : Sort u | mk1 : Bad.{u} | mk2 : Bad.{u}` with `Bad.rec.{v, u}`
+        // eliminating into `Sort v` must be rejected because `u` can instantiate to `0` (`Prop`)!
+        let badRecNDJSON = """
+            {"meta":{"exporter":{"name":"lean4export","version":"3.1.0"},"format":{"version":"3.1.0"},"lean":{"githash":"0","version":"4.27.0"}}}
+            {"in":1,"str":{"pre":0,"str":"u"}}
+            {"in":2,"str":{"pre":0,"str":"v"}}
+            {"in":3,"str":{"pre":0,"str":"Bad"}}
+            {"in":4,"str":{"pre":3,"str":"mk1"}}
+            {"in":5,"str":{"pre":3,"str":"mk2"}}
+            {"in":6,"str":{"pre":3,"str":"rec"}}
+            {"in":7,"str":{"pre":0,"str":"motive"}}
+            {"in":8,"str":{"pre":0,"str":"m1"}}
+            {"in":9,"str":{"pre":0,"str":"m2"}}
+            {"in":10,"str":{"pre":0,"str":"t"}}
+            {"il":1,"param":1}
+            {"il":2,"param":2}
+            {"ie":0,"sort":1}
+            {"ie":1,"sort":2}
+            {"ie":2,"const":{"name":3,"us":[1]}}
+            {"ie":3,"forallE":{"binderInfo":"default","body":1,"name":10,"type":2}}
+            {"ie":4,"bvar":0}
+            {"ie":5,"const":{"name":4,"us":[1]}}
+            {"ie":6,"app":{"arg":5,"fn":4}}
+            {"ie":7,"bvar":1}
+            {"ie":8,"const":{"name":5,"us":[1]}}
+            {"ie":9,"app":{"arg":8,"fn":7}}
+            {"ie":10,"bvar":3}
+            {"ie":11,"app":{"arg":4,"fn":10}}
+            {"ie":12,"forallE":{"binderInfo":"default","body":11,"name":10,"type":2}}
+            {"ie":13,"forallE":{"binderInfo":"default","body":12,"name":9,"type":9}}
+            {"ie":14,"forallE":{"binderInfo":"default","body":13,"name":8,"type":6}}
+            {"ie":15,"forallE":{"binderInfo":"default","body":14,"name":7,"type":3}}
+            {"ie":16,"lam":{"binderInfo":"default","body":7,"name":9,"type":9}}
+            {"ie":17,"lam":{"binderInfo":"default","body":16,"name":8,"type":6}}
+            {"ie":18,"lam":{"binderInfo":"default","body":17,"name":7,"type":3}}
+            {"ie":19,"lam":{"binderInfo":"default","body":4,"name":9,"type":9}}
+            {"ie":20,"lam":{"binderInfo":"default","body":19,"name":8,"type":6}}
+            {"ie":21,"lam":{"binderInfo":"default","body":20,"name":7,"type":3}}
+            {"inductive":{"ctors":[{"cidx":0,"induct":3,"isUnsafe":false,"levelParams":[1],"name":4,"numFields":0,"numParams":0,"type":2},{"cidx":1,"induct":3,"isUnsafe":false,"levelParams":[1],"name":5,"numFields":0,"numParams":0,"type":2}],"recs":[{"all":[3],"isUnsafe":false,"k":false,"levelParams":[2,1],"name":6,"numIndices":0,"numMinors":2,"numMotives":1,"numParams":0,"rules":[{"ctor":4,"nfields":0,"rhs":18},{"ctor":5,"nfields":0,"rhs":21}],"type":15}],"types":[{"all":[3],"ctors":[4,5],"isRec":false,"isReflexive":false,"isUnsafe":false,"levelParams":[1],"name":3,"numIndices":0,"numNested":0,"numParams":0,"type":0}]}}
+            """
+        var b3 = Budget(maxSteps: 100_000)
+        let e3 = try LeanExportParser.parse(badRecNDJSON, budget: &b3)
+        var c3 = LeanChecker(env: e3, budget: b3)
+        #expect(throws: LeanError.self) { _ = try c3.checkAll() }
+    }
 }

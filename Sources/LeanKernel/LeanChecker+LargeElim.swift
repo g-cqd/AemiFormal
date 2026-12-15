@@ -25,6 +25,8 @@ extension LeanChecker {
         }
     }
 
+    /// Returns `true` iff the inductive's resulting universe CAN evaluate to `Prop` (`Sort 0`)
+    /// under some universe parameter assignment (`!isLevelNonZero`, matching Lean 4 `is_not_zero`, RT3-LK1).
     private mutating func isInductiveInProp(_ ind: LeanDeclaration.InductiveInfo) throws(LeanError) -> Bool {
         var cur = ind.type
         while case .forallE(let name, let dom, let body, _) = try whnfExpr(cur) {
@@ -32,7 +34,7 @@ extension LeanChecker {
             cur = try env.instantiate(body, with: fvar, budget: &budget)
         }
         guard case .sort(let lvl) = try whnfExpr(cur) else { return false }
-        return try env.isLevelEquiv(lvl, 0, budget: &budget)
+        return !(try env.isLevelNonZero(lvl, budget: &budget))
     }
 
     private mutating func recursorEliminatesOutOfProp(
