@@ -671,4 +671,116 @@ struct LeanKernelSoundnessTests {
         var c5 = LeanChecker(env: e5, budget: b5)
         #expect(throws: LeanError.self) { _ = try c5.checkAll() }
     }
+
+    @Test(
+        "RT2-LK1 & RT2-LK2: rejects non-uniform constructor parameter return args and impredicative Type 0 inductives"
+    )
+    func redTeamRound2LeanKernelRegressions() throws {
+        // RT2-LK1: `inductive Swap (A B : Prop) : Prop | mk : A -> Swap B A`
+        var b1 = Budget(maxSteps: 100_000)
+        var e1 = LeanEnvironment()
+        let prop = try e1.internExpr(.sort(level: 0), budget: &b1)
+        let bv1 = try e1.internExpr(.bvar(1), budget: &b1)
+        let bv2 = try e1.internExpr(.bvar(2), budget: &b1)
+        let swapT = try e1.internExpr(
+            .forallE(
+                name: "A",
+                domain: prop,
+                body: try e1.internExpr(.forallE(name: "B", domain: prop, body: prop, info: .default), budget: &b1),
+                info: .default
+            ),
+            budget: &b1
+        )
+        try e1.add(
+            .inductive(
+                .init(
+                    name: "Swap",
+                    levelParams: [],
+                    type: swapT,
+                    numParams: 2,
+                    numIndices: 0,
+                    constructors: ["Swap.mk"]
+                )
+            )
+        )
+        let swapC = try e1.internExpr(.const(name: "Swap", levels: []), budget: &b1)
+        // under (A, B, a): A=bv2, B=bv1, a=bv0 -> Swap B A
+        let swapBA = try e1.internExpr(
+            .app(fn: try e1.internExpr(.app(fn: swapC, arg: bv1), budget: &b1), arg: bv2),
+            budget: &b1
+        )
+        let mkT = try e1.internExpr(
+            .forallE(
+                name: "A",
+                domain: prop,
+                body: try e1.internExpr(
+                    .forallE(
+                        name: "B",
+                        domain: prop,
+                        body: try e1.internExpr(
+                            .forallE(name: "a", domain: bv1, body: swapBA, info: .default),
+                            budget: &b1
+                        ),
+                        info: .default
+                    ),
+                    budget: &b1
+                ),
+                info: .default
+            ),
+            budget: &b1
+        )
+        try e1.add(
+            .constructor(
+                .init(
+                    name: "Swap.mk",
+                    inductiveName: "Swap",
+                    levelParams: [],
+                    type: mkT,
+                    numParams: 2,
+                    numFields: 1,
+                    ctorIndex: 0
+                )
+            )
+        )
+        var c1 = LeanChecker(env: e1, budget: b1)
+        #expect(throws: LeanError.self) { _ = try c1.checkAll() }
+
+        // RT2-LK2: `inductive U : Type 0 | mk : (A : Type 0) -> (A -> U) -> U` (impredicative!)
+        var b2 = Budget(maxSteps: 100_000)
+        var e2 = LeanEnvironment()
+        let lvl1 = try e2.internLevel(.succ(0), budget: &b2)
+        let type0 = try e2.internExpr(.sort(level: lvl1), budget: &b2)
+        let u0 = try e2.internExpr(.bvar(0), budget: &b2)
+        try e2.add(
+            .inductive(
+                .init(name: "U", levelParams: [], type: type0, numParams: 0, numIndices: 0, constructors: ["U.mk"])
+            )
+        )
+        let uC = try e2.internExpr(.const(name: "U", levels: []), budget: &b2)
+        let aToU = try e2.internExpr(.forallE(name: "_", domain: u0, body: uC, info: .default), budget: &b2)
+        let uMkT = try e2.internExpr(
+            .forallE(
+                name: "A",
+                domain: type0,
+                body: try e2.internExpr(.forallE(name: "f", domain: aToU, body: uC, info: .default), budget: &b2),
+                info: .default
+            ),
+            budget: &b2
+        )
+        try e2.add(
+            .constructor(
+                .init(
+                    name: "U.mk",
+                    inductiveName: "U",
+                    levelParams: [],
+                    type: uMkT,
+                    numParams: 0,
+                    numFields: 2,
+                    ctorIndex: 0
+                )
+            )
+        )
+        var c2 = LeanChecker(env: e2, budget: b2)
+        #expect(throws: LeanError.self) { _ = try c2.checkAll() }
+    }
 }

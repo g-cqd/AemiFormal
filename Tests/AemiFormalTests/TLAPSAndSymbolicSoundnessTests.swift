@@ -259,4 +259,55 @@ struct TLAPSAndSymbolicSoundnessTests {
         let rep = try TLAPSChecker.check(source: tlapsFalseDiv, bitWidth: 16, budget: &bt)
         #expect(!rep.allProved)
     }
+
+    @Test("RT2-TLAPS1 & RT2-SYM1: finite-range premise/Init vacuity cannot prove FALSE over Z")
+    func redTeamRound2VacuousPremiseRegressions() throws {
+        let tlapsVac = """
+            ---- MODULE M ----
+            EXTENDS Integers
+            VARIABLES x
+            THEOREM Boom == ((x \\div 16) > 32767) => FALSE
+            PROOF OBVIOUS
+            ====
+            """
+        var bt = Budget(maxSteps: 2_000_000)
+        let rep = try TLAPSChecker.check(source: tlapsVac, bitWidth: 16, budget: &bt)
+        #expect(!rep.allProved)
+
+        let symVac = """
+            ---- MODULE M ----
+            EXTENDS Integers
+            VARIABLES x
+            Init == (x \\div 16) > 32767
+            Next == x' = x
+            Inv == FALSE
+            ====
+            """
+        var bp = Budget(maxSteps: 500_000)
+        let mod = try TLAParser.parse(symVac, budget: &bp)
+        var b1 = Budget(maxSteps: 2_000_000)
+        if case .proved = try SymbolicChecker.checkInductive(
+            module: mod,
+            config: SymbolicConfig(bitWidth: 16),
+            budget: &b1
+        ) {
+            Issue.record("vacuous Init at 16-bit must NOT be proved by inductive")
+        }
+        var b2 = Budget(maxSteps: 2_000_000)
+        if case .proved = try SymbolicChecker.checkKInduction(
+            module: mod,
+            config: SymbolicConfig(bitWidth: 16, maxDepth: 2),
+            budget: &b2
+        ) {
+            Issue.record("vacuous Init at 16-bit must NOT be proved by k-induction")
+        }
+        var b3 = Budget(maxSteps: 2_000_000)
+        if case .proved = try SymbolicChecker.checkIC3(
+            module: mod,
+            config: SymbolicConfig(bitWidth: 16, maxDepth: 2),
+            budget: &b3
+        ) {
+            Issue.record("vacuous Init at 16-bit must NOT be proved by IC3")
+        }
+    }
 }

@@ -185,4 +185,40 @@ extension TLAPSChecker {
         }
         return (s0, s1)
     }
+
+    // swiftlint:disable:next function_parameter_count
+    static func premisesVacuousInBitWidth(
+        premises: [Int],
+        refs: Set<String>,
+        module: TLAModule,
+        sorts: [String: SymbolicSort],
+        config: SymbolicConfig,
+        budget: inout Budget
+    ) throws(SymbolicError) -> Bool {
+        guard !premises.isEmpty else { return false }
+        let hasInt = refs.contains {
+            if case .signedBV = sorts[$0] { return true }
+            return false
+        }
+        guard hasInt else { return false }
+        var b = SymbolicTermBuilder()
+        b.declareStepVariables(variables: module.variables, sorts: sorts, step: 0)
+        b.declareStepVariables(variables: module.variables, sorts: sorts, step: 1)
+        for prem in premises {
+            let req = SymbolicEncoder.Request(
+                exprID: prem,
+                module: module,
+                sorts: sorts,
+                config: config,
+                currentStep: 0,
+                nextStep: 1
+            )
+            b.assertTerm(try SymbolicEncoder.encodeChecked(req, builder: &b, budget: &budget).formula)
+        }
+        do {
+            return try SMTSolver.checkModel(script: b.buildCheckSat(), budget: &budget).0 != .sat
+        } catch {
+            throw .solverFailed(error)
+        }
+    }
 }

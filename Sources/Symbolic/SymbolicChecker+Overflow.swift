@@ -62,6 +62,21 @@ extension SymbolicChecker {
         spec: ResolvedSpec,
         budget: inout Budget
     ) throws(SymbolicError) -> Bool {
+        // RT2-SYM1: verify Init (with TypeOK if present) is non-vacuously SAT at this width;
+        // if Init is UNSAT inside the finite signed bit-vector domain, we cannot claim PROVED over Z!
+        var satBuilder = SymbolicTermBuilder()
+        satBuilder.declareStepVariables(variables: spec.module.variables, sorts: spec.sorts, step: 0)
+        satBuilder.assertTerm(
+            try encodeFormula(spec.initExpr, spec: spec, step: 0, builder: &satBuilder, budget: &budget)
+        )
+        if let typeExpr = spec.typeExpr {
+            satBuilder.assertTerm(
+                try encodeFormula(typeExpr, spec: spec, step: 0, builder: &satBuilder, budget: &budget)
+            )
+        }
+        let (initSat, _) = try runSolver(script: satBuilder.buildCheckSat(), budget: &budget)
+        if initSat != .sat { return true }
+
         var builder = SymbolicTermBuilder()
         builder.declareStepVariables(variables: spec.module.variables, sorts: spec.sorts, step: 0)
         var badTerms: [Int] = []

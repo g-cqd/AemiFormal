@@ -1,40 +1,79 @@
 internal import FormalSupport
 
 extension LeanChecker {
-    /// Validates an inductive declaration's constructors (membership, parameter count, return head,
-    /// and strict positivity — rejecting direct, nested, and contravariant-wrapper paradoxes, L1 / RT-LK4).
+    /// Validates an inductive declaration's constructors (membership, parameter count & uniformity,
+    /// universe predicativity, return head & levels, and strict positivity — L1, RT-LK4, RT2-LK1, RT2-LK2).
     mutating func validateInductive(_ info: LeanDeclaration.InductiveInfo) throws(LeanError) {
+        let indResultLevel = try extractInductiveResultLevel(info)
         for ctorName in info.constructors {
             guard case .constructor(let ctorInfo) = env.declarations[ctorName] else {
                 throw .unknownConstant(ctorName)
             }
-            guard ctorInfo.inductiveName == info.name, ctorInfo.numParams == info.numParams else {
+            guard ctorInfo.inductiveName == info.name,
+                ctorInfo.numParams == info.numParams,
+                ctorInfo.levelParams.count == info.levelParams.count
+            else {
                 throw .typeMismatch(
                     declaration: info.name,
                     detail: "constructor `\(ctorName)` metadata does not match inductive `\(info.name)`"
                 )
             }
-            try validateConstructorType(ctorInfo, inductiveName: info.name)
+            try validateConstructorType(ctorInfo, inductive: info, indResultLevel: indResultLevel)
         }
+    }
+
+    private mutating func extractInductiveResultLevel(
+        _ info: LeanDeclaration.InductiveInfo
+    ) throws(LeanError) -> Int {
+        var cur = info.type
+        while case .forallE(let name, let dom, let body, _) = try whnfExpr(cur) {
+            let fvar = try env.freshFVar(name: name, type: dom, budget: &budget)
+            cur = try env.instantiate(body, with: fvar, budget: &budget)
+        }
+        guard case .sort(let lvl) = try whnfExpr(cur) else {
+            throw .typeMismatch(
+                declaration: info.name,
+                detail: "inductive `\(info.name)` does not target a Sort"
+            )
+        }
+        return lvl
     }
 
     private mutating func validateConstructorType(
         _ ctor: LeanDeclaration.ConstructorInfo,
-        inductiveName: String
+        inductive info: LeanDeclaration.InductiveInfo,
+        indResultLevel: Int
     ) throws(LeanError) {
+        let ctorLevels = try ctor.levelParams.map { name throws(LeanError) in
+            try env.internLevel(.param(name), budget: &budget)
+        }
+        let levelSubst = Dictionary(uniqueKeysWithValues: zip(info.levelParams, ctorLevels))
+        let expectedIndLevel = try env.instantiateLevel(indResultLevel, subst: levelSubst, budget: &budget)
+        let indIsProp = try env.isLevelEquiv(expectedIndLevel, 0, budget: &budget)
+
         var cur = ctor.type
-        var peeledParams = 0
-        while peeledParams < ctor.numParams {
-            let reduced = try whnf(cur)
-            guard case .forallE(let name, let domain, let body, _) = try env.expr(reduced) else {
+        var indCur = try env.instantiateExprLevels(info.type, subst: levelSubst, budget: &budget)
+        var paramFVars: [Int] = []
+        paramFVars.reserveCapacity(ctor.numParams)
+        for idx in 0 ..< ctor.numParams {
+            guard case .forallE(let name, let domain, let body, _) = try whnfExpr(cur),
+                case .forallE(_, let indDom, let indBody, _) = try whnfExpr(indCur)
+            else {
                 throw .typeMismatch(
                     declaration: ctor.name,
                     detail: "constructor `\(ctor.name)` has fewer parameter binders than `numParams`"
                 )
             }
+            guard try isDefEq(domain, indDom) else {
+                throw .typeMismatch(
+                    declaration: ctor.name,
+                    detail: "constructor `\(ctor.name)` parameter #\(idx) domain mismatch"
+                )
+            }
             let fvar = try env.freshFVar(name: name, type: domain, budget: &budget)
+            paramFVars.append(fvar)
             cur = try env.instantiate(body, with: fvar, budget: &budget)
-            peeledParams += 1
+            indCur = try env.instantiate(indBody, with: fvar, budget: &budget)
         }
 
         var fieldsSeen = 0
@@ -44,7 +83,18 @@ extension LeanChecker {
                 cur = reduced
                 break
             }
-            try checkStrictPositivity(domain, target: .constName(inductiveName), ctorName: ctor.name)
+            if !indIsProp {
+                let domType = try whnf(try inferType(domain))
+                guard case .sort(let fieldLevel) = try env.expr(domType),
+                    try env.isLevelLeq(fieldLevel, expectedIndLevel, budget: &budget)
+                else {
+                    throw .typeMismatch(
+                        declaration: ctor.name,
+                        detail: "constructor `\(ctor.name)` field #\(fieldsSeen) violates universe predicativity"
+                    )
+                }
+            }
+            try checkStrictPositivity(domain, target: .constName(info.name), ctorName: ctor.name)
             let fvar = try env.freshFVar(name: name, type: domain, budget: &budget)
             cur = try env.instantiate(body, with: fvar, budget: &budget)
             fieldsSeen += 1
@@ -52,184 +102,48 @@ extension LeanChecker {
         guard fieldsSeen == ctor.numFields else {
             throw .typeMismatch(declaration: ctor.name, detail: "constructor `\(ctor.name)` field count mismatch")
         }
+        try validateConstructorReturn(
+            cur,
+            ctor: ctor,
+            inductive: info,
+            ctorLevels: ctorLevels,
+            paramFVars: paramFVars
+        )
+    }
 
-        let (retHead, _) = try collectAppSpine(cur)
-        guard case .const(let retName, _) = try env.expr(retHead), retName == inductiveName else {
+    private mutating func validateConstructorReturn(
+        _ retExpr: Int,
+        ctor: LeanDeclaration.ConstructorInfo,
+        inductive info: LeanDeclaration.InductiveInfo,
+        ctorLevels: [Int],
+        paramFVars: [Int]
+    ) throws(LeanError) {
+        let (retHead, retArgs) = try collectAppSpine(retExpr)
+        guard case .const(let retName, let retLevels) = try env.expr(retHead),
+            retName == info.name,
+            retArgs.count == info.numParams + info.numIndices,
+            retLevels.count == ctorLevels.count
+        else {
             throw .typeMismatch(
                 declaration: ctor.name,
-                detail: "constructor `\(ctor.name)` does not return `\(inductiveName)`"
+                detail: "constructor `\(ctor.name)` does not return `\(info.name)` with expected arity/levels"
             )
         }
-    }
-
-    private enum PositivityTarget {
-        case constName(String)
-        case fvarID(Int)
-    }
-
-    /// Iteratively verifies strict positivity of `target` in `fieldType`, including verifying that
-    /// any outer nested inductive uses its parameter strictly positively across all constructors (RT-LK4).
-    private mutating func checkStrictPositivity(
-        _ fieldType: Int,
-        target: PositivityTarget,
-        ctorName: String
-    ) throws(LeanError) {
-        var paramQueue: [(indName: String, paramIndex: Int)] = []
-        var checkedParams: Set<String> = []
-        try checkSingleFieldPositivity(fieldType, target: target, ctorName: ctorName, enqueueParams: &paramQueue)
-
-        while let (indName, paramIndex) = paramQueue.popLast() {
-            let key = "\(indName)#\(paramIndex)"
-            if !checkedParams.insert(key).inserted { continue }
-            do { try budget.consumeSteps(operation: "LeanChecker.nestedParamPositivity") } catch { throw .limit(error) }
-            guard case .inductive(let indInfo) = env.declarations[indName], paramIndex < indInfo.numParams else {
+        for (lActual, lExpected) in zip(retLevels, ctorLevels) {
+            guard try env.isLevelEquiv(lActual, lExpected, budget: &budget) else {
                 throw .typeMismatch(
-                    declaration: ctorName,
-                    detail: "nested inductive `\(indName)` parameter #\(paramIndex) is not strictly positive"
+                    declaration: ctor.name,
+                    detail: "constructor `\(ctor.name)` return universe level mismatch"
                 )
             }
-            for outerCtorName in indInfo.constructors {
-                guard case .constructor(let outerCtor) = env.declarations[outerCtorName] else {
-                    throw .unknownConstant(outerCtorName)
-                }
-                var cur = outerCtor.type
-                var paramFVar: Int = -1
-                for idx in 0 ..< outerCtor.numParams {
-                    guard case .forallE(let name, let dom, let body, _) = try whnfExpr(cur) else {
-                        throw .typeMismatch(declaration: ctorName, detail: "malformed nested inductive `\(indName)`")
-                    }
-                    let fv = try env.freshFVar(name: name, type: dom, budget: &budget)
-                    if idx == paramIndex { paramFVar = fv }
-                    cur = try env.instantiate(body, with: fv, budget: &budget)
-                }
-                for _ in 0 ..< outerCtor.numFields {
-                    guard case .forallE(let name, let dom, let body, _) = try whnfExpr(cur) else {
-                        throw .typeMismatch(declaration: ctorName, detail: "malformed nested inductive `\(indName)`")
-                    }
-                    try checkSingleFieldPositivity(
-                        dom,
-                        target: .fvarID(paramFVar),
-                        ctorName: ctorName,
-                        enqueueParams: &paramQueue
-                    )
-                    let fv = try env.freshFVar(name: name, type: dom, budget: &budget)
-                    cur = try env.instantiate(body, with: fv, budget: &budget)
-                }
-            }
         }
-    }
-
-    private mutating func checkSingleFieldPositivity(
-        _ fieldType: Int,
-        target: PositivityTarget,
-        ctorName: String,
-        enqueueParams: inout [(indName: String, paramIndex: Int)]
-    ) throws(LeanError) {
-        var cur = fieldType
-        while true {
-            do { try budget.consumeSteps(operation: "LeanChecker.checkStrictPositivity") } catch { throw .limit(error) }
-            let reduced = try whnf(cur)
-            if case .forallE(let name, let domain, let body, _) = try env.expr(reduced) {
-                if try mentions(domain, target: target) {
-                    throw .typeMismatch(
-                        declaration: ctorName,
-                        detail: "negative occurrence in constructor `\(ctorName)`"
-                    )
-                }
-                let fvar = try env.freshFVar(name: name, type: domain, budget: &budget)
-                cur = try env.instantiate(body, with: fvar, budget: &budget)
-                continue
-            }
-            if try mentions(reduced, target: target) {
-                try checkNestedPositiveApp(reduced, target: target, ctorName: ctorName, enqueueParams: &enqueueParams)
-            }
-            return
-        }
-    }
-
-    private mutating func checkNestedPositiveApp(
-        _ root: Int,
-        target: PositivityTarget,
-        ctorName: String,
-        enqueueParams: inout [(indName: String, paramIndex: Int)]
-    ) throws(LeanError) {
-        var stack: [Int] = [root]
-        var visited: Set<Int> = []
-        while let cur = stack.popLast() {
-            if !visited.insert(cur).inserted { continue }
-            do { try budget.consumeSteps(operation: "LeanChecker.checkNestedPositive") } catch { throw .limit(error) }
-            let reduced = try whnf(cur)
-            if case .forallE = try env.expr(reduced) {
+        for idx in 0 ..< info.numParams {
+            guard try isDefEq(retArgs[idx], paramFVars[idx]) else {
                 throw .typeMismatch(
-                    declaration: ctorName,
-                    detail: "nested arrow occurrence in constructor `\(ctorName)`"
+                    declaration: ctor.name,
+                    detail: "constructor `\(ctor.name)` non-uniform parameter #\(idx) in return type"
                 )
             }
-            let (head, args) = try collectAppSpine(reduced)
-            if try matchesHead(head, target: target) {
-                for arg in args where try mentions(arg, target: target) {
-                    throw .typeMismatch(
-                        declaration: ctorName,
-                        detail: "non-strictly-positive index occurrence in `\(ctorName)`"
-                    )
-                }
-                continue
-            }
-            guard case .const(let outerName, _) = try env.expr(head),
-                case .inductive(let outerInd) = env.declarations[outerName]
-            else {
-                throw .typeMismatch(
-                    declaration: ctorName,
-                    detail: "non-strictly-positive nested occurrence in `\(ctorName)`"
-                )
-            }
-            for (idx, arg) in args.enumerated() where try mentions(arg, target: target) {
-                guard idx < outerInd.numParams else {
-                    throw .typeMismatch(
-                        declaration: ctorName,
-                        detail: "occurrence in index #\(idx) of nested inductive `\(outerName)` in `\(ctorName)`"
-                    )
-                }
-                enqueueParams.append((outerName, idx))
-                stack.append(arg)
-            }
         }
-    }
-
-    private func matchesHead(_ exprID: Int, target: PositivityTarget) throws(LeanError) -> Bool {
-        switch (target, try env.expr(exprID)) {
-            case (.constName(let name), .const(let headName, _)): return name == headName
-            case (.fvarID(let targetID), _): return exprID == targetID
-            default: return false
-        }
-    }
-
-    private mutating func mentions(_ exprID: Int, target: PositivityTarget) throws(LeanError) -> Bool {
-        var stack = [exprID]
-        var visited: Set<Int> = []
-        while let id = stack.popLast() {
-            if !visited.insert(id).inserted { continue }
-            do { try budget.consumeSteps(operation: "LeanChecker.mentions") } catch { throw .limit(error) }
-            if case .fvarID(let targetID) = target, id == targetID { return true }
-            switch try env.expr(id) {
-                case .const(let constName, _):
-                    if case .constName(let targetName) = target, constName == targetName { return true }
-                case .app(let fn, let arg):
-                    stack.append(fn)
-                    stack.append(arg)
-                case .lam(_, let domain, let body, _), .forallE(_, let domain, let body, _):
-                    stack.append(domain)
-                    stack.append(body)
-                case .letE(_, let type, let value, let body):
-                    stack.append(type)
-                    stack.append(value)
-                    stack.append(body)
-                case .proj(_, _, let structExpr):
-                    stack.append(structExpr)
-                case .bvar, .fvar, .sort, .litNat, .litStr:
-                    break
-            }
-        }
-        return false
     }
 }

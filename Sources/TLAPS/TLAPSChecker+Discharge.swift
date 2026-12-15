@@ -140,10 +140,17 @@ extension TLAPSChecker {
         badTerms.append(builder.not(concEnc.formula))
         badTerms.append(contentsOf: concEnc.overflowChecks)
 
-        // RT-TLAPS1: every referenced integer variable (step 0 or step 1) MUST be bounded strictly
-        // inside the inner half `(-2^(w-2), 2^(w-2))` under `premises` so unbounded Z theorems
-        // like `(x \div 16) <= 8192` can never be falsely proved via finite bit-vector bounds!
         let (refs0, refs1) = collectReferencedVariables(exprIDs: premises + [conclusion], module: module)
+        if try premisesVacuousInBitWidth(
+            premises: premises,
+            refs: refs0.union(refs1),
+            module: module,
+            sorts: sorts,
+            config: config,
+            budget: &budget
+        ) {
+            return ["_vacuous_premises": "premises are UNSAT in signed \(config.bitWidth)-bit domain"]
+        }
         appendBoundaryChecks(vars: refs0, sorts: sorts, step: 0, builder: &builder, into: &badTerms)
         appendBoundaryChecks(vars: refs1, sorts: sorts, step: 1, builder: &builder, into: &badTerms)
 

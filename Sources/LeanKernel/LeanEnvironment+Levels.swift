@@ -131,6 +131,18 @@ extension LeanEnvironment {
         return normA == normB
     }
 
+    /// Returns `true` iff `lhs <= rhs` universally across all assignments to universe parameters (RT2-LK2).
+    public func isLevelLeq(_ lhs: Int, _ rhs: Int, budget: inout Budget) throws(LeanError) -> Bool {
+        if lhs == rhs { return true }
+        let normA = try normalizeLevel(lhs, budget: &budget)
+        let normB = try normalizeLevel(rhs, budget: &budget)
+        if normA.constant > normB.constant { return false }
+        for (p, offA) in normA.params {
+            guard let offB = normB.params[p], offA <= offB else { return false }
+        }
+        return true
+    }
+
     /// Iteratively substitutes universe parameters in `levelID`.
     public mutating func instantiateLevel(
         _ levelID: Int,
