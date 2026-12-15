@@ -28,11 +28,14 @@ extension LeanChecker {
 
         // Pre-verify any binary `Nat.*` primitive definitions before checking this range so `whnf`
         // performs only O(1) lookup (`natOpAccelCache`) with zero call-graph cycle (Report #15 §3)!
+        let preCkpt = env.scratchCheckpoint()
         for natOp in ["Nat.add", "Nat.sub", "Nat.mul", "Nat.div", "Nat.mod", "Nat.ble", "Nat.beq"] {
             if let opDecl = env.declarations[natOp], let opIdx = orderMap[natOp], opIdx < range.lowerBound {
                 try registerNatOpIfCanonical(natOp, decl: opDecl)
             }
         }
+        clearCaches()
+        env.restoreScratch(preCkpt)
 
         for idx in range {
             let name = env.declarationOrder[idx]
@@ -126,10 +129,10 @@ extension LeanChecker {
                     axiomsMap[name] = []
                 }
             }
-            clearCaches()
             if Self.isBinaryNatOp(name) {
                 try registerNatOpIfCanonical(name, decl: decl)
             }
+            clearCaches()
             env.restoreScratch(checkpoint)
         }
         return axiomsMap
