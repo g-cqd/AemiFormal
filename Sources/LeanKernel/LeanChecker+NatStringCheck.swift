@@ -26,6 +26,29 @@ extension LeanChecker {
         return true
     }
 
+    /// Structural check that `Bool` is the canonical inductive
+    /// `inductive Bool : Type 0 | false : Bool | true : Bool` (for `Nat.ble` / `Nat.beq` acceleration).
+    func isCanonicalBoolStructural() throws(LeanError) -> Bool {
+        guard case .inductive(let boolInd) = env.declarations["Bool"],
+            boolInd.levelParams.isEmpty, boolInd.numParams == 0, boolInd.numIndices == 0,
+            boolInd.constructors == ["Bool.false", "Bool.true"],
+            case .constructor(let falseCtor) = env.declarations["Bool.false"],
+            falseCtor.inductiveName == "Bool", falseCtor.levelParams.isEmpty,
+            falseCtor.numParams == 0, falseCtor.numFields == 0, falseCtor.ctorIndex == 0,
+            case .constructor(let trueCtor) = env.declarations["Bool.true"],
+            trueCtor.inductiveName == "Bool", trueCtor.levelParams.isEmpty,
+            trueCtor.numParams == 0, trueCtor.numFields == 0, trueCtor.ctorIndex == 1
+        else { return false }
+        guard case .sort(let indLvl) = try env.expr(boolInd.type),
+            case .succ(let innerLvl) = try env.level(indLvl),
+            case .zero = try env.level(innerLvl)
+        else { return false }
+        guard case .const("Bool", let fLvls) = try env.expr(falseCtor.type), fLvls.isEmpty,
+            case .const("Bool", let tLvls) = try env.expr(trueCtor.type), tLvls.isEmpty
+        else { return false }
+        return true
+    }
+
     mutating func validateCanonicalNat() throws(LeanError) {
         if natCanonicalValidated { return }
         guard try isCanonicalNatStructural() else {

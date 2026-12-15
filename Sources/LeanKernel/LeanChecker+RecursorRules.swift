@@ -73,7 +73,8 @@ extension LeanChecker {
             minorCur = try env.instantiate(minorBody, with: ihFVar, budget: &budget)
         }
 
-        let (_, ctorRetArgs) = try collectAppSpine(try whnf(ctorCur))
+        let reducedCtor = try whnf(ctorCur)
+        let (_, ctorRetArgs) = try collectAppSpine(reducedCtor)
         guard ctorRetArgs.count == inductive.numParams + inductive.numIndices else {
             throw .typeMismatch(declaration: recName, detail: "constructor `\(ctor.name)` return arity mismatch")
         }

@@ -15,7 +15,8 @@ extension LeanChecker {
         }
         let majFV = try env.freshFVar(name: majN, type: majDom, budget: &budget)
         let retType = try env.instantiate(retBody, with: majFV, budget: &budget)
-        let (retHead, _) = try collectAppSpine(try whnf(retType))
+        let reducedRet = try whnf(retType)
+        let (retHead, _) = try collectAppSpine(reducedRet)
         guard motiveSet.contains(retHead) else {
             throw .typeMismatch(
                 declaration: rec.name,
@@ -94,7 +95,8 @@ extension LeanChecker {
                     budget: &budget
                 )
             }
-            let (minRetHead, _) = try collectAppSpine(try whnf(minCur))
+            let reducedMin = try whnf(minCur)
+            let (minRetHead, _) = try collectAppSpine(reducedMin)
             guard motives.contains(minRetHead) else {
                 throw .typeMismatch(
                     declaration: recName,
@@ -140,14 +142,17 @@ extension LeanChecker {
                     budget: &budget
                 )
             }
-            let (bodyHead, _) = try collectAppSpine(try whnf(rCur))
+            let reducedBody = try whnf(rCur)
+            let (bodyHead, _) = try collectAppSpine(reducedBody)
             guard minorSet.contains(bodyHead) else {
                 throw .typeMismatch(
                     declaration: rec.name,
                     detail: "nested recursor rule `\(ctorName)` not minor-headed"
                 )
             }
-            let (bodyTypeHead, _) = try collectAppSpine(try whnf(try inferType(rCur)))
+            let inferredBodyType = try inferType(rCur)
+            let reducedBodyType = try whnf(inferredBodyType)
+            let (bodyTypeHead, _) = try collectAppSpine(reducedBodyType)
             guard bodyTypeHead == retHead else {
                 throw .typeMismatch(
                     declaration: rec.name,
@@ -180,7 +185,8 @@ extension LeanChecker {
                         budget: &budget
                     )
                 }
-                let (head, args) = try collectAppSpine(try whnf(fCur))
+                let reducedField = try whnf(fCur)
+                let (head, args) = try collectAppSpine(reducedField)
                 if case .const(let outerName, _) = try env.expr(head), outerName != indInfo.name,
                     case .inductive = env.declarations[outerName],
                     args.contains(where: { (try? mentionsConst($0, name: indInfo.name)) == true })

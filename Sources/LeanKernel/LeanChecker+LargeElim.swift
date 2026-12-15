@@ -156,7 +156,8 @@ extension LeanChecker {
             binders.append(RecFieldBinder(name: name, dom: dom, fvar: fvar, info: info))
             cur = try env.instantiate(body, with: fvar, budget: &budget)
         }
-        let (head, args) = try collectAppSpine(try whnf(cur))
+        let reducedCur = try whnf(cur)
+        let (head, args) = try collectAppSpine(reducedCur)
         guard case .const(let headName, _) = try env.expr(head), headName == inductive.name,
             args.count == inductive.numParams + inductive.numIndices
         else { return nil }
