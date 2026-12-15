@@ -197,10 +197,50 @@ extension LeanChecker {
     /// Returns `true` iff `name` may soundly be accelerated by `evalBinaryNatOp` without disagreeing
     /// with its environment declaration (Report #12 `n3-forged-Nat.add-accel-vs-delta`).
     mutating func canAccelerateNatOp(_ name: String) throws(LeanError) -> Bool {
-        guard case .axiom(_, let params, _) = env.declarations[name], params.isEmpty else {
-            return false
+        // Report #12 (`n3-forged-Nat.add-accel-vs-delta`): only accelerate binary `Nat.*` when
+        // `Nat` is canonical AND the declaration is either an opaque kernel `.axiom` OR a legitimate
+        // recursive `Nat.rec`-based definition (never a forged constant-zero body like `fun _ _ => 0`!).
+        guard try isCanonicalNatStructural() else { return false }
+        switch env.declarations[name] {
+            case .axiom(_, let params, _):
+                return params.isEmpty
+            case .definition(_, let params, _, let val):
+                guard params.isEmpty else { return false }
+                let allowedRefs: Set<String> = [
+                    "Nat.rec", "Nat.casesOn", "Nat.brecOn",
+                    "Nat.add", "Nat.sub", "Nat.mul", "Nat.div", "Nat.mod", "Nat.ble", "Nat.beq"
+                ]
+                return try exprContainsAnyConstant(val, in: allowedRefs)
+            default:
+                return false
         }
-        try validateCanonicalNat()
-        return true
+    }
+
+    private mutating func exprContainsAnyConstant(_ root: Int, in targets: Set<String>) throws(LeanError) -> Bool {
+        var stack = [root]
+        var visited: Set<Int> = []
+        while let id = stack.popLast() {
+            if !visited.insert(id).inserted { continue }
+            do { try budget.consumeSteps(operation: "LeanChecker.exprContainsConstant") } catch { throw .limit(error) }
+            switch try env.expr(id) {
+                case .const(let n, _):
+                    if targets.contains(n) { return true }
+                case .app(let f, let a):
+                    stack.append(f)
+                    stack.append(a)
+                case .lam(_, let d, let b, _), .forallE(_, let d, let b, _):
+                    stack.append(d)
+                    stack.append(b)
+                case .letE(_, let t, let v, let b):
+                    stack.append(t)
+                    stack.append(v)
+                    stack.append(b)
+                case .proj(_, _, let s):
+                    stack.append(s)
+                case .bvar, .fvar, .sort, .litNat, .litStr:
+                    break
+            }
+        }
+        return false
     }
 }

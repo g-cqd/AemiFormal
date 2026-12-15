@@ -31,7 +31,7 @@ extension AFormalCLI {
         do {
             var budget = Budget(
                 maxSteps: options.maxSteps,
-                maxDepth: 4096,
+                maxDepth: 65_536,
                 maxBytes: options.maxBytes,
                 maxNodes: options.maxNodes
             )
