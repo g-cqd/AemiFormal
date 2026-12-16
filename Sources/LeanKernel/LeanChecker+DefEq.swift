@@ -171,13 +171,13 @@ extension LeanChecker {
         guard argsA.count == argsB.count else { return false }
         switch (try env.expr(headA), try env.expr(headB)) {
             case (.const(let n1, let l1), .const(let n2, let l2)):
-                guard n1 == n2, try levelsEquiv(l1, l2) else { return false }
+                guard leanExactStringEquals(n1, n2), try levelsEquiv(l1, l2) else { return false }
             case (.fvar(let i, _, _), .fvar(let j, _, _)):
                 guard i == j else { return false }
             case (.bvar(let i), .bvar(let j)):
                 guard i == j else { return false }
             case (.proj(let t1, let i1, let s1), .proj(let t2, let i2, let s2)):
-                guard t1 == t2 && i1 == i2 else { return false }
+                guard leanExactStringEquals(t1, t2) && i1 == i2 else { return false }
                 worklist.append((s1, s2))
             default:
                 return false
@@ -208,12 +208,12 @@ extension LeanChecker {
             case (.litNat(let n1), .litNat(let n2)): return n1 == n2
             case (.litNat(let n), _): return try matchNatLit(n, against: b, worklist: &worklist)
             case (_, .litNat(let n)): return try matchNatLit(n, against: a, worklist: &worklist)
-            case (.litStr(let s1), .litStr(let s2)): return s1 == s2
+            case (.litStr(let s1), .litStr(let s2)): return leanExactStringEquals(s1, s2)
             case (.litStr(let s), _): return try matchStringLit(s, against: b, worklist: &worklist)
             case (_, .litStr(let s)): return try matchStringLit(s, against: a, worklist: &worklist)
             case (.sort(let l1), .sort(let l2)): return try env.isLevelEquiv(l1, l2, budget: &budget)
             case (.const(let n1, let l1), .const(let n2, let l2)):
-                guard n1 == n2 else { return false }
+                guard leanExactStringEquals(n1, n2) else { return false }
                 return try levelsEquiv(l1, l2)
             case (.app, .app):
                 return try matchAppSpines(a, b, worklist: &worklist)
@@ -232,7 +232,7 @@ extension LeanChecker {
                 worklist.append((lhsApp, try env.instantiate(body, with: fvar, budget: &budget)))
                 return true
             case (.proj(let t1, let i1, let s1), .proj(let t2, let i2, let s2)):
-                guard t1 == t2 && i1 == i2 else { return false }
+                guard leanExactStringEquals(t1, t2) && i1 == i2 else { return false }
                 worklist.append((s1, s2))
                 return true
             default: return false
