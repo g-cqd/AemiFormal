@@ -119,8 +119,14 @@ extension LeanChecker {
             lamFVars.append(fv)
             cur = try env.instantiate(b, with: fv, budget: &budget)
         }
-        let reduced = try whnf(cur)
-        let (head, args) = try collectAppSpine(reduced)
+        // Syntactic shape first: Lean emits `Rec params motives minors idx field` literally. `whnf` must not be
+        // applied to the IH call, because structure-eta on a one-constructor major (`B1.mk a.1`) would unfold it
+        // into a minor application and hide the recursor head (mutual blocks like `A1`/`B1`).
+        var (head, args) = try collectAppSpine(cur)
+        if case .const(let direct, _) = try env.expr(head), case .recursor = env.declaration(direct) {
+        } else {
+            (head, args) = try collectAppSpine(try whnf(cur))
+        }
         guard case .const(let recFnName, _) = try env.expr(head),
             case .recursor = env.declaration(recFnName),
             let majorArg = args.last

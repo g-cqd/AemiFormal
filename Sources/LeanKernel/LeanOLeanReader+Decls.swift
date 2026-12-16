@@ -25,7 +25,13 @@ extension LeanOLeanReader {
         // declaration admission order. Sort this module's newly loaded declarations topologically
         // (treating mutual inductive blocks as atomic groups) while preserving strict F04 rejection
         // of any self-reference or dependency cycle!
-        let ordered = try Self.topologicallyOrderModuleDecls(decoded, in: state.env, budget: &budget)
+        let ordered = try Self.topologicallyOrderModuleDecls(
+            decoded,
+            inductiveAll: state.inductiveAll,
+            in: state.env,
+            budget: &budget
+        )
+        Self.registerBlocks(ordered, state: &state)
         for item in ordered {
             try state.env.add(item.decl, allowDuplicate: true)
             if item.isUnsafe { state.env.markUnsafe(item.decl.name) }
@@ -94,6 +100,9 @@ extension LeanOLeanReader {
                 return (.quotient(name: base.name, levelParams: base.levelParams, type: base.type), false)
             case 5:
                 let isUnsafe = val.scalarBytes.count > 1 && val.scalarBytes[1] != 0
+                if val.fields.count >= 4 {
+                    state.inductiveAll[LeanExactName(base.name)] = try decodeNameList(val.fields[3], budget: &budget)
+                }
                 return (try decodeInductiveVal(val, base: base, budget: &budget), isUnsafe)
             case 6:
                 let isUnsafe = val.scalarBytes.first.map { $0 != 0 } ?? false
@@ -184,7 +193,7 @@ extension LeanOLeanReader {
         return .recursor(
             .init(
                 name: base.name,
-                inductiveName: allNames.first ?? base.name,
+                inductiveName: Self.recursorInductiveName(base.name) ?? allNames.first ?? base.name,
                 levelParams: base.levelParams,
                 type: base.type,
                 numParams: try readSmallNat(val.fields[2], budget: &budget),

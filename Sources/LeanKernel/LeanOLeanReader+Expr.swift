@@ -5,6 +5,8 @@ extension LeanOLeanReader {
         var env: LeanEnvironment
         var levelMemo: [Int: Int] = [:]
         var exprMemo: [Int: Int] = [:]
+        /// `InductiveVal.all` per inductive (mutual block members), keyed byte-exactly.
+        var inductiveAll: [LeanExactName: [String]] = [:]
     }
 
     private enum ExprFrame {

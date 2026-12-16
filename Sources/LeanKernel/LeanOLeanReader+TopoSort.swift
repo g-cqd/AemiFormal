@@ -8,6 +8,7 @@ extension LeanOLeanReader {
     // swiftlint:disable:next cyclomatic_complexity function_body_length
     static func topologicallyOrderModuleDecls(
         _ items: [(decl: LeanDeclaration, isUnsafe: Bool)],
+        inductiveAll: [LeanExactName: [String]],
         in env: LeanEnvironment,
         budget: inout Budget
     ) throws(LeanError) -> [(decl: LeanDeclaration, isUnsafe: Bool)] {
@@ -19,9 +20,12 @@ extension LeanOLeanReader {
         blockKeyOf.reserveCapacity(items.count)
         for item in items {
             switch item.decl {
-                case .inductive(let info): blockKeyOf[LeanExactName(info.name)] = LeanExactName(info.name)
-                case .constructor(let info): blockKeyOf[LeanExactName(info.name)] = LeanExactName(info.inductiveName)
-                case .recursor(let info): blockKeyOf[LeanExactName(info.name)] = LeanExactName(info.inductiveName)
+                case .inductive(let info):
+                    blockKeyOf[LeanExactName(info.name)] = blockKey(of: info.name, inductiveAll: inductiveAll)
+                case .constructor(let info):
+                    blockKeyOf[LeanExactName(info.name)] = blockKey(of: info.inductiveName, inductiveAll: inductiveAll)
+                case .recursor(let info):
+                    blockKeyOf[LeanExactName(info.name)] = blockKey(of: info.inductiveName, inductiveAll: inductiveAll)
                 default: blockKeyOf[LeanExactName(item.decl.name)] = LeanExactName(item.decl.name)
             }
         }
@@ -121,6 +125,13 @@ extension LeanOLeanReader {
             for idx in sortedMembers { result.append(items[idx]) }
         }
         return result
+    }
+
+    /// Block key of an inductive: the first member of its mutual `all` list (so every member, constructor and
+    /// recursor of one mutual block collapses into a single atomic block), else the inductive itself.
+    static func blockKey(of inductive: String, inductiveAll: [LeanExactName: [String]]) -> LeanExactName {
+        if let first = inductiveAll[LeanExactName(inductive)]?.first { return LeanExactName(first) }
+        return LeanExactName(inductive)
     }
 
     private static func declKindRank(_ decl: LeanDeclaration) -> Int {
