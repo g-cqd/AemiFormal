@@ -9,10 +9,10 @@ extension LeanChecker {
         structExpr: Int,
         structType: Int
     ) throws(LeanError) -> (fieldDomain: Int, requiredPropFields: [Int]) {
-        guard case .inductive(let indInfo) = env.declarations[typeName],
+        guard case .inductive(let indInfo) = env.declaration(typeName),
             indInfo.constructors.count == 1,
             let ctorName = indInfo.constructors.first,
-            case .constructor(let ctorInfo) = env.declarations[ctorName],
+            case .constructor(let ctorInfo) = env.declaration(ctorName),
             fieldIndex >= 0, fieldIndex < ctorInfo.numFields
         else {
             throw .typeMismatch(declaration: "proj", detail: "invalid structure projection `\(typeName).\(fieldIndex)`")

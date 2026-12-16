@@ -19,9 +19,10 @@ public struct LeanEnvironment: Sendable {
     /// Per-expression packed metadata (`looseBVarRange | hasFVar | hasLevelParam`) for O(1) rewrite pruning.
     public internal(set) var exprMeta: [UInt32]
     public internal(set) var declarations: [String: LeanDeclaration]
-    public private(set) var declarationOrder: [String]
+    var exactDeclarations: [LeanExactName: LeanDeclaration] = [:]
+    public internal(set) var declarationOrder: [String]
     /// Number of `.axiom` declarations present in `declarations`.
-    public private(set) var axiomCount: Int
+    public internal(set) var axiomCount: Int
     /// Names of `unsafe` or `partial` declarations (skipped during safe replay, forbidden from safe declarations).
     public var unsafeDeclarations: Set<String>
     /// Reducibility hint height per `.definition` (`0` = opaque, `1...` = regular(h), `Int32.max` = abbrev).
@@ -218,17 +219,6 @@ public struct LeanEnvironment: Sendable {
         exprs.append(fvarExpr)
         exprMeta.append(fvarMeta)
         return id
-    }
-
-    public mutating func add(_ declaration: LeanDeclaration, allowDuplicate: Bool = false) throws(LeanError) {
-        let key = declaration.name
-        if let existing = declarations.updateValue(declaration, forKey: key) {
-            declarations[key] = existing
-            if allowDuplicate { return }
-            throw .duplicateDeclaration(key)
-        }
-        if case .axiom = declaration { axiomCount += 1 }
-        declarationOrder.append(key)
     }
 
     public func level(_ id: Int) throws(LeanError) -> LeanLevel {

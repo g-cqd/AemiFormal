@@ -3,7 +3,7 @@ public import FormalSupport
 extension LeanEnvironment {
     /// Reusable scratch storage for `collectAxioms`, eliminating 5 collection allocations per declaration.
     public struct AxiomScratch: Sendable {
-        var visitedDecls: Set<String> = []
+        var visitedDecls: Set<LeanExactName> = []
         var visitedExprs: Set<Int> = []
         var declStack: [String] = []
         var exprStack: [Int] = []
@@ -29,7 +29,7 @@ extension LeanEnvironment {
         budget: inout Budget
     ) throws(LeanError) -> [String] {
         if let cached = cache[declarationName] { return cached }
-        guard declarations[declarationName] != nil else { throw .unknownConstant(declarationName) }
+        guard declaration(declarationName) != nil else { throw .unknownConstant(declarationName) }
         scratch.reset()
         scratch.declStack.append(declarationName)
 
@@ -43,8 +43,8 @@ extension LeanEnvironment {
                     if !known.isEmpty { scratch.axioms.formUnion(known) }
                     continue
                 }
-                if !scratch.visitedDecls.insert(name).inserted { continue }
-                guard let decl = declarations[name] else { throw .unknownConstant(name) }
+                if !scratch.visitedDecls.insert(LeanExactName(name)).inserted { continue }
+                guard let decl = declaration(name) else { throw .unknownConstant(name) }
                 if case .axiom(let axName, _, _) = decl { scratch.axioms.insert(axName) }
                 scratch.exprStack.append(decl.type)
                 if let value = decl.value { scratch.exprStack.append(value) }
@@ -64,7 +64,7 @@ extension LeanEnvironment {
             case .const(let name, _):
                 if let known = cache[name] {
                     if !known.isEmpty { scratch.axioms.formUnion(known) }
-                } else if !scratch.visitedDecls.contains(name) {
+                } else if !scratch.visitedDecls.contains(LeanExactName(name)) {
                     scratch.declStack.append(name)
                 }
             case .app(let fn, let arg):
@@ -85,7 +85,7 @@ extension LeanEnvironment {
                 for dep in ["Nat", "Nat.zero", "Nat.succ"] {
                     if let known = cache[dep] {
                         if !known.isEmpty { scratch.axioms.formUnion(known) }
-                    } else if declarations[dep] != nil && !scratch.visitedDecls.contains(dep) {
+                    } else if declaration(dep) != nil && !scratch.visitedDecls.contains(LeanExactName(dep)) {
                         scratch.declStack.append(dep)
                     }
                 }
@@ -96,7 +96,7 @@ extension LeanEnvironment {
                 for dep in ["String", "String.mk", "List", "List.nil", "List.cons", "Char", "Char.ofNat", "Nat"] {
                     if let known = cache[dep] {
                         if !known.isEmpty { scratch.axioms.formUnion(known) }
-                    } else if declarations[dep] != nil && !scratch.visitedDecls.contains(dep) {
+                    } else if declaration(dep) != nil && !scratch.visitedDecls.contains(LeanExactName(dep)) {
                         scratch.declStack.append(dep)
                     }
                 }

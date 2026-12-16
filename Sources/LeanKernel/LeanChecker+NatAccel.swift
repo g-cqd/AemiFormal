@@ -37,7 +37,7 @@ extension LeanChecker {
 
     func canAccelerateNatOp(_ name: String) throws(LeanError) -> Bool {
         if let cached = natOpAccelCache[name] { return cached }
-        guard case .axiom(_, let params, _) = env.declarations[name], params.isEmpty else { return false }
+        guard case .axiom(_, let params, _) = env.declaration(name), params.isEmpty else { return false }
         return try isCanonicalNatStructural()
     }
 
@@ -106,7 +106,7 @@ extension LeanChecker {
     }
 
     private mutating func matchesSymbolicNatSub(value: Int, ctx: PeanoContext) throws(LeanError) -> Bool {
-        guard case .definition(_, let pParams, _, let predVal) = env.declarations["Nat.pred"],
+        guard case .definition(_, let pParams, _, let predVal) = env.declaration("Nat.pred"),
             pParams.isEmpty
         else { return false }
         let pred0 = try env.internExpr(.app(fn: predVal, arg: ctx.zeroC), budget: &budget)

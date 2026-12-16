@@ -124,7 +124,7 @@ extension LeanChecker {
             return true
         }
         if name == "Nat.succ", let arg = args.popLast() {
-            if case .constructor(let c) = env.declarations["Nat.succ"], c.inductiveName == "Nat" {
+            if case .constructor(let c) = env.declaration("Nat.succ"), c.inductiveName == "Nat" {
                 try validateCanonicalNat()
                 conts.append(.natSucc(savedArgs: args))
                 args = []
@@ -167,7 +167,7 @@ extension LeanChecker {
         rhs: Int,
         savedArgs: [Int]
     ) throws(LeanError) -> (current: Int, args: [Int])? {
-        guard case .definition(_, let params, _, let value) = env.declarations[name], params.isEmpty else {
+        guard case .definition(_, let params, _, let value) = env.declaration(name), params.isEmpty else {
             return nil
         }
         return (value, savedArgs + [rhs, lhs])
@@ -207,7 +207,7 @@ extension LeanChecker {
         }
         let (head, applied) = try collectAppSpine(targetExpr)
         guard case .const(let ctorName, _) = try env.expr(head),
-            case .constructor(let info) = env.declarations[ctorName]
+            case .constructor(let info) = env.declaration(ctorName)
         else { return nil }
         let target = info.numParams + fieldIndex
         guard fieldIndex >= 0, fieldIndex < info.numFields, target < applied.count else { return nil }

@@ -90,7 +90,7 @@ extension LeanExportParser {
             guard let parent = state.name(pre), let part else {
                 throw .parseError(line: line, message: "malformed NDJSON Name.str")
             }
-            state.setName(id, parent.isEmpty ? part : "\(parent).\(part)")
+            try state.setName(id, parent.isEmpty ? part : "\(parent).\(part)", line: line)
             return
         }
         if kind == .num, value.isObject {
@@ -102,7 +102,7 @@ extension LeanExportParser {
             guard let parent = state.name(pre), let num else {
                 throw .parseError(line: line, message: "malformed NDJSON Name.num")
             }
-            state.setName(id, parent.isEmpty ? "\(num)" : "\(parent).\(num)")
+            try state.setName(id, parent.isEmpty ? "\(num)" : "\(parent).\(num)", line: line)
             return
         }
         throw .parseError(line: line, message: "unknown NDJSON name record")
@@ -121,20 +121,21 @@ extension LeanExportParser {
                 guard let innerIdx = value.int, let inner = state.level(innerIdx) else {
                     throw .parseError(line: line, message: "unknown level index in succ")
                 }
-                state.setLevel(id, try state.env.appendParsedLevel(.succ(inner), budget: &budget))
+                try state.setLevel(id, try state.env.appendParsedLevel(.succ(inner), budget: &budget), line: line)
             case .param:
                 guard let nameIdx = value.int, let name = state.name(nameIdx) else {
                     throw .parseError(line: line, message: "unknown name index in level param")
                 }
-                state.setLevel(id, try state.env.appendParsedLevel(.param(name), budget: &budget))
+                try state.setLevel(id, try state.env.appendParsedLevel(.param(name), budget: &budget), line: line)
             case .max, .imax:
                 guard value.isArray, value.count == 2,
                     let a = value[index: 0].int.flatMap({ state.level($0) }),
                     let b = value[index: 1].int.flatMap({ state.level($0) })
                 else { throw .parseError(line: line, message: "malformed NDJSON Level.max/imax") }
-                state.setLevel(
+                try state.setLevel(
                     id,
-                    try state.env.appendParsedLevel(kind == .max ? .max(a, b) : .imax(a, b), budget: &budget)
+                    try state.env.appendParsedLevel(kind == .max ? .max(a, b) : .imax(a, b), budget: &budget),
+                    line: line
                 )
             default:
                 throw .parseError(line: line, message: "unknown NDJSON level record")

@@ -56,7 +56,7 @@ extension LeanChecker {
         let reducedCtorApp = try whnf(ctorAppExpr)
         let (ctorHead, ctorArgs) = try collectAppSpine(reducedCtorApp)
         guard case .const(let ctorName, _) = try env.expr(ctorHead),
-            case .constructor(let ctorInfo) = env.declarations[ctorName],
+            case .constructor(let ctorInfo) = env.declaration(ctorName),
             ctorInfo.inductiveName == motiveInfo.targetInd,
             ctorArgs.count == ctorInfo.numParams + ctorInfo.numFields
         else {
@@ -169,7 +169,7 @@ extension LeanChecker {
         let (head, args) = try collectAppSpine(reduced)
         guard case .const(let headName, _) = try env.expr(head),
             let candidates = motiveByTarget[headName],
-            case .inductive(let headInd) = env.declarations[headName],
+            case .inductive(let headInd) = env.declaration(headName),
             args.count == headInd.numParams + headInd.numIndices
         else { return nil }
         let fieldParams = Array(args.prefix(headInd.numParams))

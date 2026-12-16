@@ -14,7 +14,7 @@ extension LeanChecker {
     /// Validates a recursor's name, arity, exact motive/minor/major/return types, reduction rules,
     /// and Prop large-elimination soundness (F14, RT-LK1, RT-LK2).
     mutating func validateRecursor(_ info: LeanDeclaration.RecursorInfo) throws(LeanError) {
-        guard case .inductive(let indInfo) = env.declarations[info.inductiveName] else {
+        guard case .inductive(let indInfo) = env.declaration(info.inductiveName) else {
             throw .unknownConstant(info.inductiveName)
         }
         // RT-LK1: in Lean 4's kernel, `.rec` (and nested/mutual `.rec_1`, `.rec_2`, ... for nested
@@ -37,6 +37,8 @@ extension LeanChecker {
                 detail: "recursor `\(info.name)` arity metadata does not match inductive `\(info.inductiveName)`"
             )
         }
+        // Report #21 (`k2`, `k4`): Lean 4 `is_k_target` allows K-like reduction ONLY for Prop
+        try validateKFlagEligibility(info, inductive: indInfo)
         if isPrimaryRec && info.numMotives == 1 {
             guard info.numIndices == indInfo.numIndices, info.numMinors == indInfo.constructors.count else {
                 throw .typeMismatch(
@@ -145,7 +147,7 @@ extension LeanChecker {
 
         var minorFVars: [Int] = []
         for (idx, ctorName) in inductive.constructors.enumerated() {
-            guard case .constructor(let ctorInfo) = env.declarations[ctorName] else {
+            guard case .constructor(let ctorInfo) = env.declaration(ctorName) else {
                 throw .unknownConstant(ctorName)
             }
             guard case .forallE(let minName, let minDom, let afterMinor, _) = try whnfExpr(cur) else {

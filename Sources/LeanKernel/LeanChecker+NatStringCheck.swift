@@ -4,13 +4,13 @@ extension LeanChecker {
     /// Structural check (zero `whnf`/`isDefEq` recursion!) that `Nat` is the canonical inductive
     /// `inductive Nat : Type 0 | zero : Nat | succ : Nat → Nat` (Report #12 `n1`, `n2`, `x10`).
     func isCanonicalNatStructural() throws(LeanError) -> Bool {
-        guard case .inductive(let natInd) = env.declarations["Nat"],
+        guard case .inductive(let natInd) = env.declaration("Nat"),
             natInd.levelParams.isEmpty, natInd.numParams == 0, natInd.numIndices == 0,
             natInd.constructors == ["Nat.zero", "Nat.succ"],
-            case .constructor(let zeroCtor) = env.declarations["Nat.zero"],
+            case .constructor(let zeroCtor) = env.declaration("Nat.zero"),
             zeroCtor.inductiveName == "Nat", zeroCtor.levelParams.isEmpty,
             zeroCtor.numParams == 0, zeroCtor.numFields == 0, zeroCtor.ctorIndex == 0,
-            case .constructor(let succCtor) = env.declarations["Nat.succ"],
+            case .constructor(let succCtor) = env.declaration("Nat.succ"),
             succCtor.inductiveName == "Nat", succCtor.levelParams.isEmpty,
             succCtor.numParams == 0, succCtor.numFields == 1, succCtor.ctorIndex == 1
         else { return false }
@@ -26,13 +26,13 @@ extension LeanChecker {
     /// Structural check that `Bool` is the canonical inductive
     /// `inductive Bool : Type 0 | false : Bool | true : Bool` (for `Nat.ble` / `Nat.beq` acceleration).
     func isCanonicalBoolStructural() throws(LeanError) -> Bool {
-        guard case .inductive(let boolInd) = env.declarations["Bool"],
+        guard case .inductive(let boolInd) = env.declaration("Bool"),
             boolInd.levelParams.isEmpty, boolInd.numParams == 0, boolInd.numIndices == 0,
             boolInd.constructors == ["Bool.false", "Bool.true"],
-            case .constructor(let falseCtor) = env.declarations["Bool.false"],
+            case .constructor(let falseCtor) = env.declaration("Bool.false"),
             falseCtor.inductiveName == "Bool", falseCtor.levelParams.isEmpty,
             falseCtor.numParams == 0, falseCtor.numFields == 0, falseCtor.ctorIndex == 0,
-            case .constructor(let trueCtor) = env.declarations["Bool.true"],
+            case .constructor(let trueCtor) = env.declaration("Bool.true"),
             trueCtor.inductiveName == "Bool", trueCtor.levelParams.isEmpty,
             trueCtor.numParams == 0, trueCtor.numFields == 0, trueCtor.ctorIndex == 1
         else { return false }
@@ -79,11 +79,11 @@ extension LeanChecker {
     }
 
     private func isCanonicalStringDeclStructural() throws(LeanError) -> Bool {
-        guard case .inductive(let strInd) = env.declarations["String"],
+        guard case .inductive(let strInd) = env.declaration("String"),
             strInd.levelParams.isEmpty, strInd.numParams == 0, strInd.numIndices == 0,
             strInd.constructors == ["String.mk"],
             try isSortType0(strInd.type),
-            case .constructor(let mkCtor) = env.declarations["String.mk"],
+            case .constructor(let mkCtor) = env.declaration("String.mk"),
             mkCtor.inductiveName == "String", mkCtor.levelParams.isEmpty,
             mkCtor.numParams == 0, mkCtor.numFields == 1, mkCtor.ctorIndex == 0
         else { return false }
@@ -99,13 +99,13 @@ extension LeanChecker {
     }
 
     private func isCanonicalListStructural() throws(LeanError) -> Bool {
-        guard case .inductive(let listInd) = env.declarations["List"],
+        guard case .inductive(let listInd) = env.declaration("List"),
             listInd.levelParams.count == 1, listInd.numParams == 1, listInd.numIndices == 0,
             listInd.constructors == ["List.nil", "List.cons"],
-            case .constructor(let nilCtor) = env.declarations["List.nil"],
+            case .constructor(let nilCtor) = env.declaration("List.nil"),
             nilCtor.inductiveName == "List", nilCtor.levelParams.count == 1,
             nilCtor.numParams == 1, nilCtor.numFields == 0, nilCtor.ctorIndex == 0,
-            case .constructor(let consCtor) = env.declarations["List.cons"],
+            case .constructor(let consCtor) = env.declaration("List.cons"),
             consCtor.inductiveName == "List", consCtor.levelParams.count == 1,
             consCtor.numParams == 1, consCtor.numFields == 2, consCtor.ctorIndex == 1
         else { return false }
@@ -151,10 +151,10 @@ extension LeanChecker {
     }
 
     private func isCanonicalCharStructural() throws(LeanError) -> Bool {
-        guard case .inductive(let charInd) = env.declarations["Char"],
+        guard case .inductive(let charInd) = env.declaration("Char"),
             charInd.levelParams.isEmpty, charInd.numParams == 0, charInd.numIndices == 0,
             !charInd.constructors.isEmpty, try isSortType0(charInd.type),
-            case .definition(_, let ofNatParams, let ofNatType, _) = env.declarations["Char.ofNat"],
+            case .definition(_, let ofNatParams, let ofNatType, _) = env.declaration("Char.ofNat"),
             ofNatParams.isEmpty,
             case .forallE(_, let dom, let ret, _) = try env.expr(ofNatType),
             case .const("Nat", let dLvls) = try env.expr(dom), dLvls.isEmpty,

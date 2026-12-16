@@ -21,14 +21,14 @@ extension LeanChecker {
             let key = "\(indName)#\(paramIndex)"
             if !checkedParams.insert(key).inserted { continue }
             do { try budget.consumeSteps(operation: "LeanChecker.nestedParamPositivity") } catch { throw .limit(error) }
-            guard case .inductive(let indInfo) = env.declarations[indName], paramIndex < indInfo.numParams else {
+            guard case .inductive(let indInfo) = env.declaration(indName), paramIndex < indInfo.numParams else {
                 throw .typeMismatch(
                     declaration: ctorName,
                     detail: "nested inductive `\(indName)` parameter #\(paramIndex) is not strictly positive"
                 )
             }
             for outerCtorName in indInfo.constructors {
-                guard case .constructor(let outerCtor) = env.declarations[outerCtorName] else {
+                guard case .constructor(let outerCtor) = env.declaration(outerCtorName) else {
                     throw .unknownConstant(outerCtorName)
                 }
                 var cur = outerCtor.type
@@ -115,7 +115,7 @@ extension LeanChecker {
                 continue
             }
             guard case .const(let outerName, _) = try env.expr(head),
-                case .inductive(let outerInd) = env.declarations[outerName]
+                case .inductive(let outerInd) = env.declaration(outerName)
             else {
                 throw .typeMismatch(
                     declaration: ctorName,

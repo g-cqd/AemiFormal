@@ -29,7 +29,7 @@ extension LeanExportParser {
                 throw .parseError(line: line, message: "malformed #NS/#NI record")
             }
             let part = String(decoding: bytes[tokens[3].start ..< tokens[3].end], as: UTF8.self)
-            state.setName(id, parentName.isEmpty ? part : "\(parentName).\(part)")
+            try state.setName(id, parentName.isEmpty ? part : "\(parentName).\(part)", line: line)
             return
         }
         if b1 == 0x55 {
@@ -54,22 +54,27 @@ extension LeanExportParser {
             guard tokens.count >= 3, let inner = parseInt(bytes, tokens[2]).flatMap({ state.level($0) }) else {
                 throw .parseError(line: rec.line, message: "malformed #US record")
             }
-            state.setLevel(rec.id, try state.env.appendParsedLevel(.succ(inner), budget: &budget))
+            try state.setLevel(rec.id, try state.env.appendParsedLevel(.succ(inner), budget: &budget), line: rec.line)
         } else if (rec.tagLen == 3 && rec.b2 == 0x4D) || (rec.tagLen == 4 && rec.b2 == 0x49) {
             guard tokens.count >= 4,
                 let a = parseInt(bytes, tokens[2]).flatMap({ state.level($0) }),
                 let b = parseInt(bytes, tokens[3]).flatMap({ state.level($0) })
             else { throw .parseError(line: rec.line, message: "malformed #UM/#UIM record") }
-            state.setLevel(
+            try state.setLevel(
                 rec.id,
-                try state.env.appendParsedLevel(rec.tagLen == 3 ? .max(a, b) : .imax(a, b), budget: &budget)
+                try state.env.appendParsedLevel(rec.tagLen == 3 ? .max(a, b) : .imax(a, b), budget: &budget),
+                line: rec.line
             )
         } else if rec.tagLen == 3 && rec.b2 == 0x50 {
             guard tokens.count >= 3, let nameIdx = parseInt(bytes, tokens[2]), let paramName = state.name(nameIdx)
             else {
                 throw .parseError(line: rec.line, message: "malformed #UP record")
             }
-            state.setLevel(rec.id, try state.env.appendParsedLevel(.param(paramName), budget: &budget))
+            try state.setLevel(
+                rec.id,
+                try state.env.appendParsedLevel(.param(paramName), budget: &budget),
+                line: rec.line
+            )
         } else {
             throw .parseError(line: rec.line, message: "unknown level tag")
         }
@@ -87,12 +92,16 @@ extension LeanExportParser {
                 guard tokens.count >= 3, let idx = parseInt(bytes, tokens[2]), idx >= 0 else {
                     throw .parseError(line: rec.line, message: "malformed #EV record")
                 }
-                state.setExpr(rec.id, try state.env.appendParsedExpr(.bvar(idx), budget: &budget))
+                try state.setExpr(rec.id, try state.env.appendParsedExpr(.bvar(idx), budget: &budget), line: rec.line)
             case 0x53:
                 guard tokens.count >= 3, let lvl = parseInt(bytes, tokens[2]).flatMap({ state.level($0) }) else {
                     throw .parseError(line: rec.line, message: "malformed #ES record")
                 }
-                state.setExpr(rec.id, try state.env.appendParsedExpr(.sort(level: lvl), budget: &budget))
+                try state.setExpr(
+                    rec.id,
+                    try state.env.appendParsedExpr(.sort(level: lvl), budget: &budget),
+                    line: rec.line
+                )
             case 0x43:
                 guard tokens.count >= 3, let nameIdx = parseInt(bytes, tokens[2]), let name = state.name(nameIdx) else {
                     throw .parseError(line: rec.line, message: "malformed #EC record")
@@ -105,13 +114,15 @@ extension LeanExportParser {
                     }
                     lvls.append(mapped)
                 }
-                state.setExpr(rec.id, try state.env.appendParsedExpr(.const(name: name, levels: lvls), budget: &budget))
+                let eID = try state.env.appendParsedExpr(.const(name: name, levels: lvls), budget: &budget)
+                try state.setExpr(rec.id, eID, line: rec.line)
             case 0x41:
                 guard tokens.count >= 4,
                     let fn = parseInt(bytes, tokens[2]).flatMap({ state.expr($0) }),
                     let arg = parseInt(bytes, tokens[3]).flatMap({ state.expr($0) })
                 else { throw .parseError(line: rec.line, message: "malformed #EA record") }
-                state.setExpr(rec.id, try state.env.appendParsedExpr(.app(fn: fn, arg: arg), budget: &budget))
+                let eID = try state.env.appendParsedExpr(.app(fn: fn, arg: arg), budget: &budget)
+                try state.setExpr(rec.id, eID, line: rec.line)
             case 0x4C, 0x50:
                 guard tokens.count >= 6,
                     let binder = parseBinder(bytes, tokens[2]),
@@ -123,7 +134,7 @@ extension LeanExportParser {
                     rec.b2 == 0x4C
                     ? .lam(name: binderName, domain: domain, body: body, info: binder)
                     : .forallE(name: binderName, domain: domain, body: body, info: binder)
-                state.setExpr(rec.id, try state.env.appendParsedExpr(expr, budget: &budget))
+                try state.setExpr(rec.id, try state.env.appendParsedExpr(expr, budget: &budget), line: rec.line)
             case 0x5A:
                 guard tokens.count >= 6,
                     let nameIdx = parseInt(bytes, tokens[2]), let binderName = state.name(nameIdx),
@@ -131,26 +142,16 @@ extension LeanExportParser {
                     let value = parseInt(bytes, tokens[4]).flatMap({ state.expr($0) }),
                     let body = parseInt(bytes, tokens[5]).flatMap({ state.expr($0) })
                 else { throw .parseError(line: rec.line, message: "malformed #EZ record") }
-                state.setExpr(
-                    rec.id,
-                    try state.env.appendParsedExpr(
-                        .letE(name: binderName, type: type, value: value, body: body),
-                        budget: &budget
-                    )
-                )
+                let e: LeanExpr = .letE(name: binderName, type: type, value: value, body: body)
+                try state.setExpr(rec.id, try state.env.appendParsedExpr(e, budget: &budget), line: rec.line)
             case 0x4A:
                 guard tokens.count >= 5,
                     let typeIdx = parseInt(bytes, tokens[2]), let typeName = state.name(typeIdx),
                     let fieldIdx = parseInt(bytes, tokens[3]), fieldIdx >= 0,
                     let structExpr = parseInt(bytes, tokens[4]).flatMap({ state.expr($0) })
                 else { throw .parseError(line: rec.line, message: "malformed #EJ record") }
-                state.setExpr(
-                    rec.id,
-                    try state.env.appendParsedExpr(
-                        .proj(typeName: typeName, index: fieldIdx, structExpr: structExpr),
-                        budget: &budget
-                    )
-                )
+                let e: LeanExpr = .proj(typeName: typeName, index: fieldIdx, structExpr: structExpr)
+                try state.setExpr(rec.id, try state.env.appendParsedExpr(e, budget: &budget), line: rec.line)
             default:
                 throw .parseError(line: rec.line, message: "unknown expression tag")
         }

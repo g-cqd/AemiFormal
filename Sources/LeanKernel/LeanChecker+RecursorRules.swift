@@ -124,7 +124,7 @@ extension LeanChecker {
 
         for (ctorIdx, ctorName) in ctx.inductive.constructors.enumerated() {
             guard let ruleRHS = ctx.rec.rules[ctorName],
-                case .constructor(let ctorInfo) = env.declarations[ctorName]
+                case .constructor(let ctorInfo) = env.declaration(ctorName)
             else {
                 throw .typeMismatch(declaration: ctx.rec.name, detail: "missing recursor rule for `\(ctorName)`")
             }

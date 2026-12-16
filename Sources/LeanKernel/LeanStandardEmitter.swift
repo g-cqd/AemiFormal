@@ -58,7 +58,7 @@ public enum LeanStandardEmitter {
             ""
         ]
         for name in environment.declarationOrder {
-            guard let decl = environment.declarations[name] else { continue }
+            guard let decl = environment.declaration(name) else { continue }
             let uParams = decl.levelParams.isEmpty ? "" : ".{\(decl.levelParams.joined(separator: ", "))}"
             let typeStr = try renderExpr(decl.type, in: environment, budget: &budget)
             switch decl {

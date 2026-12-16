@@ -24,7 +24,7 @@ extension LeanChecker {
     /// premise, return type (`isDefEq`), and every reduction rule RHS (`isDefEq` against
     /// `retMotive ctorIndices... (ctor params fields...)`) — closes Report #17 `r8`/`r9` & Report #18 `r10`/`r11`!
     mutating func validateNestedRecursorShape(_ rec: LeanDeclaration.RecursorInfo) throws(LeanError) {
-        guard case .inductive(let baseInd) = env.declarations[rec.inductiveName] else {
+        guard case .inductive(let baseInd) = env.declaration(rec.inductiveName) else {
             throw .unknownConstant(rec.inductiveName)
         }
         let blockInds = env.mutualInductives[baseInd.name] ?? [baseInd.name]
@@ -88,7 +88,7 @@ extension LeanChecker {
         let reduced = try whnf(typeExpr)
         let (head, args) = try collectAppSpine(reduced)
         guard case .const(let indName, let lvls) = try env.expr(head),
-            case .inductive(let indInfo) = env.declarations[indName],
+            case .inductive(let indInfo) = env.declaration(indName),
             args.count >= indInfo.numParams
         else {
             throw .typeMismatch(
@@ -182,7 +182,7 @@ extension LeanChecker {
     mutating func inductiveHasNestedConstructorField(_ indInfo: LeanDeclaration.InductiveInfo) throws(LeanError) -> Bool
     {
         for ctorName in indInfo.constructors {
-            guard case .constructor(let ctorInfo) = env.declarations[ctorName] else { continue }
+            guard case .constructor(let ctorInfo) = env.declaration(ctorName) else { continue }
             var cur = ctorInfo.type
             for _ in 0 ..< ctorInfo.numParams {
                 guard case .forallE(let n, let d, let b, _) = try whnfExpr(cur) else { break }
@@ -205,7 +205,7 @@ extension LeanChecker {
                 let reducedField = try whnf(fCur)
                 let (head, args) = try collectAppSpine(reducedField)
                 if case .const(let outerName, _) = try env.expr(head), outerName != indInfo.name,
-                    case .inductive = env.declarations[outerName],
+                    case .inductive = env.declaration(outerName),
                     args.contains(where: { (try? mentionsConst($0, name: indInfo.name)) == true })
                 {
                     return true

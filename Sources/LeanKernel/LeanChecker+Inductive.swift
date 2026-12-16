@@ -14,7 +14,7 @@ extension LeanChecker {
         let indResultLevel = try extractInductiveResultLevel(info)
         let mutualTargets = env.mutualInductives[info.name] ?? [info.name]
         for (cidx, ctorName) in info.constructors.enumerated() {
-            guard case .constructor(let ctorInfo) = env.declarations[ctorName] else {
+            guard case .constructor(let ctorInfo) = env.declaration(ctorName) else {
                 throw .unknownConstant(ctorName)
             }
             guard ctorInfo.inductiveName == info.name,

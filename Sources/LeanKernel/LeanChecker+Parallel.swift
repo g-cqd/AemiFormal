@@ -1,11 +1,11 @@
 public import FormalSupport
 
 extension LeanChecker {
-    /// Builds the declaration-order index map for F04 admission-order enforcement.
-    static func buildOrderMap(order: [String]) -> [String: Int] {
-        var map: [String: Int] = [:]
+    /// Builds the declaration-order index map for F04 admission-order enforcement (byte-exact UTF-8 keys).
+    static func buildOrderMap(order: [String]) -> [LeanExactName: Int] {
+        var map: [LeanExactName: Int] = [:]
         map.reserveCapacity(order.count)
-        for (i, n) in order.enumerated() { map[n] = i }
+        for (i, n) in order.enumerated() { map[LeanExactName(n)] = i }
         return map
     }
 
@@ -30,7 +30,8 @@ extension LeanChecker {
         // performs only O(1) lookup (`natOpAccelCache`) with zero call-graph cycle (Report #15 §3)!
         let preCkpt = env.scratchCheckpoint()
         for natOp in ["Nat.add", "Nat.sub", "Nat.mul", "Nat.div", "Nat.mod", "Nat.ble", "Nat.beq"] {
-            if let opDecl = env.declarations[natOp], let opIdx = orderMap[natOp], opIdx < range.lowerBound {
+            if let opDecl = env.declaration(natOp), let opIdx = orderMap[LeanExactName(natOp)], opIdx < range.lowerBound
+            {
                 try registerNatOpIfCanonical(natOp, decl: opDecl)
             }
         }
@@ -40,7 +41,7 @@ extension LeanChecker {
         for idx in range {
             let name = env.declarationOrder[idx]
             if env.unsafeDeclarations.contains(name) { continue }
-            guard let decl = env.declarations[name] else {
+            guard let decl = env.declaration(name) else {
                 throw .unknownConstant(name)
             }
             currentDeclName = name
@@ -48,7 +49,7 @@ extension LeanChecker {
             try validateDeclaredLevelParams(decl)
             let declType = decl.type
             let allowBlock = sameBlockVisibility(for: decl)
-            let allowedLevels = Set(decl.levelParams)
+            let allowedLevels = Set(decl.levelParams.map(LeanExactName.init))
             try checkVisibilityAndSafety(
                 rootExprID: declType,
                 declName: name,

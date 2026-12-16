@@ -131,7 +131,7 @@ extension LeanChecker {
         state.checkedDecls += 1
         state.checker.env.unsealForStreaming()
         if state.reclaimTheoremProofs,
-            case .theorem(_, _, let declType, _) = state.checker.env.declarations[declName]
+            case .theorem(_, _, let declType, _) = state.checker.env.declaration(declName)
         {
             state.checker.env.eraseVerifiedTheoremBody(named: declName)
             if declType < watermarkBeforeDecl && state.checker.env.exprs.count > watermarkBeforeDecl {
@@ -155,11 +155,11 @@ extension LeanChecker {
         verifiedSortTypes: inout [Int: Int]
     ) throws(LeanError) {
         if env.unsafeDeclarations.contains(name) { return }
-        guard let decl = env.declarations[name] else { throw .unknownConstant(name) }
+        guard let decl = env.declaration(name) else { throw .unknownConstant(name) }
         let declIndex = env.declarationOrder.count - 1
         let orderMap = Self.buildOrderMap(order: env.declarationOrder)
         let allowBlock = sameBlockVisibility(for: decl)
-        let allowedLevels = Set(decl.levelParams)
+        let allowedLevels = Set(decl.levelParams.map(LeanExactName.init))
         currentDeclName = name
         let checkpoint = env.scratchCheckpoint()
         try validateDeclaredLevelParams(decl)

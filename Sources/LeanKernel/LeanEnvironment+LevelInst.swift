@@ -8,6 +8,9 @@ extension LeanEnvironment {
         budget: inout Budget
     ) throws(LeanError) -> Int {
         if subst.isEmpty || !hasLevelParam(levelID) { return levelID }
+        var exactSubst: [LeanExactName: Int] = [:]
+        exactSubst.reserveCapacity(subst.count)
+        for (k, v) in subst { exactSubst[LeanExactName(k)] = v }
         var memo: [Int: Int] = [:]
         var stack: [(id: Int, expanded: Bool)] = [(levelID, false)]
         while let frame = stack.popLast() {
@@ -27,7 +30,7 @@ extension LeanEnvironment {
                 case .zero:
                     memo[frame.id] = frame.id
                 case .param(let name):
-                    memo[frame.id] = subst[name] ?? frame.id
+                    memo[frame.id] = exactSubst[LeanExactName(name)] ?? frame.id
                 case .succ(let inner):
                     if frame.expanded {
                         memo[frame.id] = try internLevel(.succ(memo[inner] ?? inner), budget: &budget)

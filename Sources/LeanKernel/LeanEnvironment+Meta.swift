@@ -1,6 +1,22 @@
 internal import FormalSupport
 
 extension LeanEnvironment {
+    /// Byte-exact UTF-8 declaration lookup (never conflates NFC vs NFD Lean names, Report #21 §1).
+    public func declaration(_ name: String) -> LeanDeclaration? { exactDeclarations[LeanExactName(name)] }
+
+    public mutating func add(_ declaration: LeanDeclaration, allowDuplicate: Bool = false) throws(LeanError) {
+        let key = declaration.name
+        let exactKey = LeanExactName(key)
+        if let existing = exactDeclarations.updateValue(declaration, forKey: exactKey) {
+            exactDeclarations[exactKey] = existing
+            if allowDuplicate { return }
+            throw .duplicateDeclaration(key)
+        }
+        declarations[key] = declaration
+        if case .axiom = declaration { axiomCount += 1 }
+        declarationOrder.append(key)
+    }
+
     /// Reclaims transient proof-body expressions above `watermark` after verifying an opaque `#THM`.
     mutating func truncateBaseExprs(to watermark: Int) {
         guard watermark >= 0, watermark < exprs.count else { return }
@@ -10,8 +26,11 @@ extension LeanEnvironment {
 
     /// Replaces a verified `#THM`'s stored proof-body index with a sentinel after verification.
     mutating func eraseVerifiedTheoremBody(named name: String) {
-        guard case .theorem(let n, let params, let type, _) = declarations[name] else { return }
-        declarations[name] = .theorem(name: n, levelParams: params, type: type, value: -1)
+        let exact = LeanExactName(name)
+        guard case .theorem(let n, let params, let type, _) = exactDeclarations[exact] else { return }
+        let erased: LeanDeclaration = .theorem(name: n, levelParams: params, type: type, value: -1)
+        exactDeclarations[exact] = erased
+        declarations[name] = erased
     }
 
     /// Temporarily unseals the base arena for appending the next streamed declaration batch.
@@ -23,35 +42,36 @@ extension LeanEnvironment {
     /// environment so CIC hot loops (`inferType`, `whnf`, `deltaHeadInfo`) avoid String hashing.
     mutating func buildDenseDeclTables() {
         guard declTable.count != declarationOrder.count || exprDeclID.count != exprs.count else { return }
-        var nameToID: [String: Int32] = [:]
+        var nameToID: [LeanExactName: Int32] = [:]
         nameToID.reserveCapacity(declarationOrder.count)
         declTable.removeAll(keepingCapacity: true)
         declTable.reserveCapacity(declarationOrder.count)
         declHeightTable.removeAll(keepingCapacity: true)
         declHeightTable.reserveCapacity(declarationOrder.count)
         for name in declarationOrder {
-            guard let decl = declarations[name] else { continue }
+            let exact = LeanExactName(name)
+            guard let decl = exactDeclarations[exact] else { continue }
             let id = Int32(declTable.count)
-            nameToID[name] = id
+            nameToID[exact] = id
             declTable.append(decl)
             declHeightTable.append(definitionHeights[name] ?? 1)
         }
         exprDeclID = [Int32](repeating: -1, count: exprs.count)
         for i in 0 ..< exprs.count {
-            if case .const(let name, _) = exprs[i], let did = nameToID[name] {
+            if case .const(let name, _) = exprs[i], let did = nameToID[LeanExactName(name)] {
                 exprDeclID[i] = did
             }
         }
     }
 
-    /// O(1) zero-String-hash declaration lookup for base `.const` expressions (falls back to dictionary for scratch).
+    /// O(1) zero-String-hash declaration lookup for base `.const` expressions (falls back to byte-exact dict for scratch).
     @inline(__always)
     func fastDecl(forExpr id: Int, name: String) -> LeanDeclaration? {
         if id >= 0 && id < exprDeclID.count {
             let did = exprDeclID[id]
             if did >= 0 { return declTable[Int(did)] }
         }
-        return declarations[name]
+        return exactDeclarations[LeanExactName(name)]
     }
 
     /// O(1) zero-String-hash declaration + reducibility height lookup for base `.const` expressions.
@@ -64,7 +84,7 @@ extension LeanEnvironment {
                 return (declTable[idx], declHeightTable[idx])
             }
         }
-        guard let decl = declarations[name] else { return nil }
+        guard let decl = exactDeclarations[LeanExactName(name)] else { return nil }
         return (decl, definitionHeights[name] ?? 1)
     }
     @inline(__always)

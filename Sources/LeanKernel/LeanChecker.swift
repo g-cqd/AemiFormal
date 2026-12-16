@@ -149,7 +149,7 @@ public struct LeanChecker: Sendable {
     }
 
     private mutating func instantiateConstType(name: String, levels: [Int]) throws(LeanError) -> Int {
-        guard let decl = env.declarations[name] else { throw .unknownConstant(name) }
+        guard let decl = env.declaration(name) else { throw .unknownConstant(name) }
         guard decl.levelParams.count == levels.count else {
             throw .universeCountMismatch(name: name, expected: decl.levelParams.count, actual: levels.count)
         }

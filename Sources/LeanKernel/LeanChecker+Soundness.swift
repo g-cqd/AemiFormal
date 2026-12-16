@@ -74,7 +74,7 @@ extension LeanChecker {
 
     /// Pins `Quot.sound.{u} : ∀ {α : Sort u} {r : α → α → Prop} {a b : α}, r a b → Quot.mk r a = Quot.mk r b`.
     private mutating func validateQuotSoundType(levelParams: [String], type: Int) throws(LeanError) {
-        guard levelParams.count == 1, env.declarations["Quot"] != nil, env.declarations["Quot.mk"] != nil else {
+        guard levelParams.count == 1, env.declaration("Quot") != nil, env.declaration("Quot.mk") != nil else {
             throw .typeMismatch(declaration: "Quot.sound", detail: "Quot.sound requires Quot, Quot.mk, and Eq")
         }
         try validateCanonicalEq()

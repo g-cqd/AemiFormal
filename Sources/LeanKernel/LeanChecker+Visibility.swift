@@ -3,29 +3,33 @@ internal import FormalSupport
 extension LeanChecker {
     /// Computes same-block mutual visibility (only inductive types & their constructors/recursors
     /// may refer to each other within the same inductive declaration block).
-    func sameBlockVisibility(for decl: LeanDeclaration) -> Set<String> {
+    func sameBlockVisibility(for decl: LeanDeclaration) -> Set<LeanExactName> {
         let rootInd: String
-        var set: Set<String> = []
+        var set: Set<LeanExactName> = []
         switch decl {
             case .inductive(let info): rootInd = info.name
             case .constructor(let info):
                 rootInd = info.inductiveName
-                set.insert(info.name)
+                set.insert(LeanExactName(info.name))
             case .recursor(let info):
                 rootInd = info.inductiveName
-                set.insert(info.name)
+                set.insert(LeanExactName(info.name))
             default: return []
         }
         let siblings = env.mutualInductives[rootInd] ?? [rootInd]
         for sib in siblings {
-            set.insert(sib)
-            if case .inductive(let indInfo) = env.declarations[sib] { set.formUnion(indInfo.constructors) }
+            set.insert(LeanExactName(sib))
+            if case .inductive(let indInfo) = env.declaration(sib) {
+                for ctor in indInfo.constructors { set.insert(LeanExactName(ctor)) }
+            }
             if case .recursor = decl {
-                set.insert("\(sib).rec")
+                set.insert(LeanExactName("\(sib).rec"))
                 for n in 1 ... 16 {
                     let cand = "\(sib).rec_\(n)"
-                    if case .recursor(let rInfo) = env.declarations[cand], rInfo.inductiveName == sib {
-                        set.insert(cand)
+                    if case .recursor(let rInfo) = env.declaration(cand),
+                        leanExactStringEquals(rInfo.inductiveName, sib)
+                    {
+                        set.insert(LeanExactName(cand))
                     } else if n > 2 {
                         break
                     }
@@ -38,7 +42,7 @@ extension LeanChecker {
     /// Rejects duplicate universe parameter names in a declaration header (Report #12 `d2`).
     func validateDeclaredLevelParams(_ decl: LeanDeclaration) throws(LeanError) {
         let params = decl.levelParams
-        if params.count > 1, Set(params).count != params.count {
+        if params.count > 1, Set(params.map(LeanExactName.init)).count != params.count {
             throw .typeMismatch(
                 declaration: decl.name,
                 detail: "duplicate universe parameter in declaration `\(decl.name)`"
@@ -51,13 +55,13 @@ extension LeanChecker {
     func validateConstructorAdmission(
         _ info: LeanDeclaration.ConstructorInfo,
         declIndex: Int,
-        orderMap: [String: Int]
+        orderMap: [LeanExactName: Int]
     ) throws(LeanError) {
-        guard case .inductive(let indInfo) = env.declarations[info.inductiveName] else {
+        guard case .inductive(let indInfo) = env.declaration(info.inductiveName) else {
             throw .unknownConstant(info.inductiveName)
         }
         guard info.ctorIndex >= 0, info.ctorIndex < indInfo.constructors.count,
-            indInfo.constructors[info.ctorIndex] == info.name
+            leanExactStringEquals(indInfo.constructors[info.ctorIndex], info.name)
         else {
             throw .typeMismatch(
                 declaration: info.name,
@@ -71,10 +75,10 @@ extension LeanChecker {
                     detail: "constructor `\(info.name)` declared outside inductive block of `\(info.inductiveName)`"
                 )
             }
-        } else if let indIdx = orderMap[info.inductiveName], indIdx < declIndex {
+        } else if let indIdx = orderMap[LeanExactName(info.inductiveName)], indIdx < declIndex {
             for between in (indIdx + 1) ..< declIndex {
                 let betweenName = env.declarationOrder[between]
-                switch env.declarations[betweenName] {
+                switch env.declaration(betweenName) {
                     case .inductive, .constructor, .recursor: continue
                     default:
                         throw .typeMismatch(
@@ -93,9 +97,9 @@ extension LeanChecker {
         rootExprID: Int,
         declName: String,
         declIndex: Int,
-        orderMap: [String: Int],
-        allowedLevelParams: Set<String>,
-        allowSameBlock: Set<String> = []
+        orderMap: [LeanExactName: Int],
+        allowedLevelParams: Set<LeanExactName>,
+        allowSameBlock: Set<LeanExactName> = []
     ) throws(LeanError) {
         var stack: [Int] = [rootExprID]
         var visited: Set<Int> = []
@@ -126,8 +130,9 @@ extension LeanChecker {
                             detail: "safe declaration `\(declName)` references unsafe/partial `\(refName)`"
                         )
                     }
-                    if allowSameBlock.contains(refName) { continue }
-                    guard let refIdx = orderMap[refName], refIdx < declIndex else {
+                    let exactRef = LeanExactName(refName)
+                    if allowSameBlock.contains(exactRef) { continue }
+                    guard let refIdx = orderMap[exactRef], refIdx < declIndex else {
                         throw .unknownConstant(refName)
                     }
                 case .app(let fn, let arg):
@@ -147,8 +152,9 @@ extension LeanChecker {
                             detail: "safe declaration `\(declName)` projects unsafe inductive `\(typeName)`"
                         )
                     }
-                    if !allowSameBlock.contains(typeName) {
-                        guard let refIdx = orderMap[typeName], refIdx < declIndex else {
+                    let exactType = LeanExactName(typeName)
+                    if !allowSameBlock.contains(exactType) {
+                        guard let refIdx = orderMap[exactType], refIdx < declIndex else {
                             throw .unknownConstant(typeName)
                         }
                     }
@@ -164,9 +170,9 @@ extension LeanChecker {
         _ recInfo: LeanDeclaration.RecursorInfo,
         declName: String,
         declIndex: Int,
-        orderMap: [String: Int],
-        allowedLevels: Set<String>,
-        allowBlock: Set<String>
+        orderMap: [LeanExactName: Int],
+        allowedLevels: Set<LeanExactName>,
+        allowBlock: Set<LeanExactName>
     ) throws(LeanError) {
         for rhs in recInfo.rules.values {
             try checkVisibilityAndSafety(
@@ -182,7 +188,7 @@ extension LeanChecker {
 
     private mutating func checkLevelParamsDeclared(
         _ levelID: Int,
-        allowed: Set<String>,
+        allowed: Set<LeanExactName>,
         declName: String,
         checked: inout Set<Int>
     ) throws(LeanError) {
@@ -194,7 +200,7 @@ extension LeanChecker {
             switch try env.level(id) {
                 case .zero: break
                 case .param(let p):
-                    guard allowed.contains(p) else {
+                    guard allowed.contains(LeanExactName(p)) else {
                         throw .typeMismatch(
                             declaration: declName,
                             detail: "undeclared universe parameter `\(p)` in `\(declName)`"

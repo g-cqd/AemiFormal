@@ -10,7 +10,7 @@ extension LeanChecker {
         if inductive.constructors.isEmpty { return }
         guard inductive.constructors.count == 1,
             let ctorName = inductive.constructors.first,
-            case .constructor(let ctorInfo) = env.declarations[ctorName]
+            case .constructor(let ctorInfo) = env.declaration(ctorName)
         else {
             throw .typeMismatch(
                 declaration: recursor.name,
@@ -25,9 +25,28 @@ extension LeanChecker {
         }
     }
 
+    /// Validates K-reduction eligibility (Prop inductive with single 0-field constructor, Report #21 `k2`).
+    mutating func validateKFlagEligibility(
+        _ info: LeanDeclaration.RecursorInfo,
+        inductive indInfo: LeanDeclaration.InductiveInfo
+    ) throws(LeanError) {
+        guard info.isK else { return }
+        guard try isInductiveInProp(indInfo), indInfo.constructors.count == 1,
+            let onlyCtor = indInfo.constructors.first,
+            case .constructor(let ctorInfo) = env.declaration(onlyCtor),
+            ctorInfo.numFields == 0
+        else {
+            throw .typeMismatch(
+                declaration: info.name,
+                detail:
+                    "recursor `\(info.name)` sets K-reduction flag on non-K-eligible inductive `\(info.inductiveName)`"
+            )
+        }
+    }
+
     /// Returns `true` iff the inductive's resulting universe CAN evaluate to `Prop` (`Sort 0`)
     /// under some universe parameter assignment (`!isLevelNonZero`, matching Lean 4 `is_not_zero`, RT3-LK1).
-    private mutating func isInductiveInProp(_ ind: LeanDeclaration.InductiveInfo) throws(LeanError) -> Bool {
+    mutating func isInductiveInProp(_ ind: LeanDeclaration.InductiveInfo) throws(LeanError) -> Bool {
         var cur = ind.type
         while case .forallE(let name, let dom, let body, _) = try whnfExpr(cur) {
             let fvar = try env.freshFVar(name: name, type: dom, budget: &budget)
@@ -81,8 +100,17 @@ extension LeanChecker {
         if nonPropFieldFVars.isEmpty { return true }
         let reducedRet = try whnf(cur)
         let (_, retArgs) = try collectAppSpine(reducedRet)
-        let indexArgs = Set(retArgs.dropFirst(ctor.numParams))
-        return nonPropFieldFVars.allSatisfy { indexArgs.contains($0) }
+        // Report #21 (`le1` & `le2`): reduce each index argument with `whnf` so an erasing
+        // redex like `((fun _ => 0) n)` cannot smuggle `fvar(n)`, and require EVERY non-Prop
+        // field to appear directly as an index fvar!
+        var indexFVars: Set<Int> = []
+        for idxArg in retArgs.dropFirst(ctor.numParams) {
+            let reducedIdx = try whnf(idxArg)
+            if case .fvar = try env.expr(reducedIdx) {
+                indexFVars.insert(reducedIdx)
+            }
+        }
+        return nonPropFieldFVars.allSatisfy { indexFVars.contains($0) }
     }
 
     // swiftlint:disable:next function_parameter_count

@@ -17,14 +17,22 @@ public enum LeanExportParser {
         var proofWindowBaseID = 0
         var proofWindow: [Int32] = []
 
-        mutating func setName(_ id: Int, _ value: String) {
+        mutating func setName(_ id: Int, _ value: String, line: Int) throws(LeanError) {
+            guard id >= 0 else { throw .parseError(line: line, message: "negative name index \(id)") }
+            if id < names.count && names[id] != nil {
+                throw .parseError(line: line, message: "duplicate name index \(id)")
+            }
             if id >= names.count { names.append(contentsOf: repeatElement(nil, count: id - names.count + 1)) }
             names[id] = value
         }
 
         func name(_ id: Int) -> String? { (id >= 0 && id < names.count) ? names[id] : nil }
 
-        mutating func setLevel(_ id: Int, _ value: Int) {
+        mutating func setLevel(_ id: Int, _ value: Int, line: Int) throws(LeanError) {
+            guard id >= 0 else { throw .parseError(line: line, message: "negative level index \(id)") }
+            if id < levelMap.count && levelMap[id] >= 0 {
+                throw .parseError(line: line, message: "duplicate level index \(id)")
+            }
             if id >= levelMap.count { levelMap.append(contentsOf: repeatElement(-1, count: id - levelMap.count + 1)) }
             levelMap[id] = Int32(value)
         }
@@ -35,7 +43,11 @@ public enum LeanExportParser {
             return v >= 0 ? Int(v) : nil
         }
 
-        mutating func setExpr(_ id: Int, _ value: Int) {
+        mutating func setExpr(_ id: Int, _ value: Int, line: Int) throws(LeanError) {
+            guard id >= 0 else { throw .parseError(line: line, message: "negative expr index \(id)") }
+            if expr(id) != nil {
+                throw .parseError(line: line, message: "duplicate expr index \(id)")
+            }
             if streamingReclaimEnabled && id >= proofWindowBaseID {
                 let offset = id - proofWindowBaseID
                 if offset >= proofWindow.count {

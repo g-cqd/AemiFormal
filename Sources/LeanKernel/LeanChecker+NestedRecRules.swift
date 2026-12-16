@@ -10,7 +10,7 @@ extension LeanChecker {
         }
         for ctorName in ctx.majorInd.constructors {
             guard let ruleRHS = ctx.rec.rules[ctorName],
-                case .constructor(let ctorInfo) = env.declarations[ctorName]
+                case .constructor(let ctorInfo) = env.declaration(ctorName)
             else {
                 throw .typeMismatch(
                     declaration: ctx.rec.name,
@@ -122,7 +122,7 @@ extension LeanChecker {
         let reduced = try whnf(cur)
         let (head, args) = try collectAppSpine(reduced)
         guard case .const(let recFnName, _) = try env.expr(head),
-            case .recursor = env.declarations[recFnName],
+            case .recursor = env.declaration(recFnName),
             let majorArg = args.last
         else {
             throw .typeMismatch(

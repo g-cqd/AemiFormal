@@ -17,11 +17,11 @@ extension LeanChecker {
         let redA = try whnf(typeA)
         let (headA, _) = try collectAppSpine(redA)
         guard case .const(let indName, _) = try env.expr(headA),
-            case .inductive(let indInfo) = env.declarations[indName],
+            case .inductive(let indInfo) = env.declaration(indName),
             indInfo.constructors.count == 1,
             indInfo.numIndices == 0,
             let ctorName = indInfo.constructors.first,
-            case .constructor(let ctorInfo) = env.declarations[ctorName],
+            case .constructor(let ctorInfo) = env.declaration(ctorName),
             ctorInfo.numFields == 0
         else { return false }
         worklist.append((typeA, typeB))
@@ -37,8 +37,8 @@ extension LeanChecker {
     ) throws(LeanError) -> Bool {
         let (head, args) = try collectAppSpine(ctorTerm)
         guard case .const(let ctorName, _) = try env.expr(head),
-            case .constructor(let ctorInfo) = env.declarations[ctorName],
-            case .inductive(let indInfo) = env.declarations[ctorInfo.inductiveName],
+            case .constructor(let ctorInfo) = env.declaration(ctorName),
+            case .inductive(let indInfo) = env.declaration(ctorInfo.inductiveName),
             indInfo.constructors.count == 1,
             indInfo.numIndices == 0,
             args.count == ctorInfo.numParams + ctorInfo.numFields
@@ -91,7 +91,7 @@ extension LeanChecker {
             case .fvar(_, _, let type):
                 curType = type
             case .const(let name, let lvls):
-                guard let decl = env.declarations[name], decl.levelParams.count == lvls.count else { return nil }
+                guard let decl = env.declaration(name), decl.levelParams.count == lvls.count else { return nil }
                 curType = try instantiateDecl(decl.type, params: decl.levelParams, levels: lvls)
             default:
                 return nil
@@ -127,7 +127,7 @@ extension LeanChecker {
             case .fvar(_, _, let type):
                 curType = type
             case .const(let name, let lvls):
-                guard let decl = env.declarations[name], decl.levelParams.count == lvls.count else { return nil }
+                guard let decl = env.declaration(name), decl.levelParams.count == lvls.count else { return nil }
                 curType = try instantiateDecl(decl.type, params: decl.levelParams, levels: lvls)
             default:
                 return nil

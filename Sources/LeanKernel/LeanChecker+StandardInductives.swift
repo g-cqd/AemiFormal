@@ -4,10 +4,10 @@ extension LeanChecker {
     /// Pins the canonical inductive definition of `Eq.{u} : {α : Sort u} → α → α → Prop`
     /// with sole constructor `Eq.refl.{u} : ∀ {α : Sort u} (a : α), Eq.{u} α a a` (RT-LK3).
     mutating func validateCanonicalEq() throws(LeanError) {
-        guard case .inductive(let eqInd) = env.declarations["Eq"],
+        guard case .inductive(let eqInd) = env.declaration("Eq"),
             eqInd.levelParams.count == 1, eqInd.numParams == 2, eqInd.numIndices == 1,
             eqInd.constructors == ["Eq.refl"],
-            case .constructor(let reflCtor) = env.declarations["Eq.refl"],
+            case .constructor(let reflCtor) = env.declaration("Eq.refl"),
             reflCtor.inductiveName == "Eq", reflCtor.levelParams.count == 1,
             reflCtor.numParams == 2, reflCtor.numFields == 0
         else {
@@ -54,10 +54,10 @@ extension LeanChecker {
     /// Pins the canonical inductive definition of `Iff : Prop → Prop → Prop`
     /// with sole constructor `Iff.intro : ∀ {a b : Prop}, (a → b) → (b → a) → Iff a b` (RT-LK3).
     mutating func validateCanonicalIff() throws(LeanError) {
-        guard case .inductive(let iffInd) = env.declarations["Iff"],
+        guard case .inductive(let iffInd) = env.declaration("Iff"),
             iffInd.levelParams.isEmpty, iffInd.numParams == 2, iffInd.numIndices == 0,
             iffInd.constructors == ["Iff.intro"],
-            case .constructor(let introCtor) = env.declarations["Iff.intro"],
+            case .constructor(let introCtor) = env.declaration("Iff.intro"),
             introCtor.inductiveName == "Iff", introCtor.levelParams.isEmpty,
             introCtor.numParams == 2, introCtor.numFields == 2
         else {
@@ -101,10 +101,10 @@ extension LeanChecker {
     /// Pins the canonical inductive definition of `Nonempty.{u} : Sort u → Prop`
     /// with sole constructor `Nonempty.intro.{u} : ∀ {α : Sort u}, α → Nonempty.{u} α` (RT-LK3).
     mutating func validateCanonicalNonempty() throws(LeanError) {
-        guard case .inductive(let neInd) = env.declarations["Nonempty"],
+        guard case .inductive(let neInd) = env.declaration("Nonempty"),
             neInd.levelParams.count == 1, neInd.numParams == 1, neInd.numIndices == 0,
             neInd.constructors == ["Nonempty.intro"],
-            case .constructor(let introCtor) = env.declarations["Nonempty.intro"],
+            case .constructor(let introCtor) = env.declaration("Nonempty.intro"),
             introCtor.inductiveName == "Nonempty", introCtor.levelParams.count == 1,
             introCtor.numParams == 1, introCtor.numFields == 1
         else {

@@ -82,23 +82,22 @@ extension LeanExportParser {
         switch kind {
             case .bvar:
                 guard let idx = value.int, idx >= 0 else { throw .parseError(line: line, message: "malformed bvar") }
-                state.setExpr(id, try state.env.appendParsedExpr(.bvar(idx), budget: &budget))
+                try state.setExpr(id, try state.env.appendParsedExpr(.bvar(idx), budget: &budget), line: line)
             case .sort:
                 guard let sortLvl = value.int, let lvl = state.level(sortLvl) else {
                     throw .parseError(line: line, message: "unknown level index in sort")
                 }
-                state.setExpr(id, try state.env.appendParsedExpr(.sort(level: lvl), budget: &budget))
+                try state.setExpr(id, try state.env.appendParsedExpr(.sort(level: lvl), budget: &budget), line: line)
             case .const:
                 var nameIdx = -1
                 var usNode: JSON?
                 value.forEachMemberUTF8 { k, v in
                     if keyEquals(k, "name") { nameIdx = v.int ?? -1 } else if keyEquals(k, "us") { usNode = v }
                 }
-                guard let name = state.name(nameIdx) else {
-                    throw .parseError(line: line, message: "malformed NDJSON Expr.const")
-                }
+                guard let name = state.name(nameIdx) else { throw .parseError(line: line, message: "malformed const") }
                 let us: [Int] = if let usNode { try parseNDJSONLevels(usNode, line: line, state: state) } else { [] }
-                state.setExpr(id, try state.env.appendParsedExpr(.const(name: name, levels: us), budget: &budget))
+                let exprID = try state.env.appendParsedExpr(.const(name: name, levels: us), budget: &budget)
+                try state.setExpr(id, exprID, line: line)
             case .app:
                 var fnIdx = -1
                 var argIdx = -1
@@ -108,7 +107,11 @@ extension LeanExportParser {
                 guard let fn = state.expr(fnIdx), let arg = state.expr(argIdx) else {
                     throw .parseError(line: line, message: "malformed NDJSON Expr.app")
                 }
-                state.setExpr(id, try state.env.appendParsedExpr(.app(fn: fn, arg: arg), budget: &budget))
+                try state.setExpr(
+                    id,
+                    try state.env.appendParsedExpr(.app(fn: fn, arg: arg), budget: &budget),
+                    line: line
+                )
             case .lam, .forallE:
                 try parseNDJSONBinder(value, isLam: kind == .lam, id: id, line: line, state: &state, budget: &budget)
             default:
@@ -151,12 +154,13 @@ extension LeanExportParser {
                 guard let name = state.name(nameIdx), let type = state.expr(typeIdx),
                     let val = state.expr(valIdx), let body = state.expr(bodyIdx)
                 else { throw .parseError(line: line, message: "malformed NDJSON Expr.letE") }
-                state.setExpr(
+                try state.setExpr(
                     id,
                     try state.env.appendParsedExpr(
                         .letE(name: name, type: type, value: val, body: body),
                         budget: &budget
-                    )
+                    ),
+                    line: line
                 )
             case .proj:
                 var typeIdx = -1
@@ -174,26 +178,27 @@ extension LeanExportParser {
                 guard let typeName = state.name(typeIdx), fieldIdx >= 0, let structExpr = state.expr(structIdx) else {
                     throw .parseError(line: line, message: "malformed NDJSON Expr.proj")
                 }
-                state.setExpr(
+                try state.setExpr(
                     id,
                     try state.env.appendParsedExpr(
                         .proj(typeName: typeName, index: fieldIdx, structExpr: structExpr),
                         budget: &budget
-                    )
+                    ),
+                    line: line
                 )
             case .natVal:
                 guard let natStr = value.string, let val = BigNat(decimalString: natStr) else {
                     throw .parseError(line: line, message: "malformed NDJSON natVal")
                 }
-                state.setExpr(id, try state.env.appendParsedExpr(.litNat(val), budget: &budget))
+                try state.setExpr(id, try state.env.appendParsedExpr(.litNat(val), budget: &budget), line: line)
             case .strVal:
                 guard let strVal = value.string else { throw .parseError(line: line, message: "malformed strVal") }
-                state.setExpr(id, try state.env.appendParsedExpr(.litStr(strVal), budget: &budget))
+                try state.setExpr(id, try state.env.appendParsedExpr(.litStr(strVal), budget: &budget), line: line)
             case .mdata:
                 guard let inner = value["expr"].int.flatMap({ state.expr($0) }) else {
                     throw .parseError(line: line, message: "malformed NDJSON mdata")
                 }
-                state.setExpr(id, inner)
+                try state.setExpr(id, inner, line: line)
             default:
                 throw .parseError(line: line, message: "unknown NDJSON expr record")
         }
@@ -229,7 +234,7 @@ extension LeanExportParser {
             isLam
             ? .lam(name: name, domain: domain, body: body, info: info)
             : .forallE(name: name, domain: domain, body: body, info: info)
-        state.setExpr(id, try state.env.appendParsedExpr(expr, budget: &budget))
+        try state.setExpr(id, try state.env.appendParsedExpr(expr, budget: &budget), line: line)
     }
 
     private static func parseNDJSONBinderInfo(_ node: JSON) -> LeanExpr.BinderInfo? {

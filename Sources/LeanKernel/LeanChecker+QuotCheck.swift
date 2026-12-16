@@ -47,7 +47,7 @@ extension LeanChecker {
 
     /// `Quot.mk.{u} : {α : Sort u} → (r : α → α → Prop) → α → Quot r`
     private mutating func validateQuotMkType(levelParams: [String], type: Int) throws(LeanError) {
-        guard levelParams.count == 1, env.declarations["Quot"] != nil else {
+        guard levelParams.count == 1, env.declaration("Quot") != nil else {
             throw .typeMismatch(declaration: "Quot.mk", detail: "invalid Quot.mk declaration")
         }
         let u = try env.internLevel(.param(levelParams[0]), budget: &budget)
@@ -76,7 +76,7 @@ extension LeanChecker {
 
     /// `Quot.lift.{u, v} : {α : Sort u} → {r : α → α → Prop} → {β : Sort v} → (f : α → β) → (∀ a b, r a b → f a = f b) → Quot r → β`
     private mutating func validateQuotLiftType(levelParams: [String], type: Int) throws(LeanError) {
-        guard levelParams.count == 2, env.declarations["Quot"] != nil else {
+        guard levelParams.count == 2, env.declaration("Quot") != nil else {
             throw .typeMismatch(declaration: "Quot.lift", detail: "invalid Quot.lift declaration")
         }
         try validateCanonicalEq()
@@ -141,7 +141,7 @@ extension LeanChecker {
 
     /// `Quot.ind.{u} : ∀ {α : Sort u} {r : α → α → Prop} {β : Quot r → Prop}, (∀ a, β (Quot.mk r a)) → ∀ q, β q`
     private mutating func validateQuotIndType(levelParams: [String], type: Int) throws(LeanError) {
-        guard levelParams.count == 1, env.declarations["Quot"] != nil, env.declarations["Quot.mk"] != nil else {
+        guard levelParams.count == 1, env.declaration("Quot") != nil, env.declaration("Quot.mk") != nil else {
             throw .typeMismatch(declaration: "Quot.ind", detail: "invalid Quot.ind declaration")
         }
         let u = try env.internLevel(.param(levelParams[0]), budget: &budget)
