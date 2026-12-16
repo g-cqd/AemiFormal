@@ -12,9 +12,13 @@ extension SymbolicChecker {
         builder.declareStepVariables(variables: spec.module.variables, sorts: spec.sorts, step: 0)
         builder.declareStepVariables(variables: spec.module.variables, sorts: spec.sorts, step: 1)
         try assertFrame(spec: spec, frameIndex: 1, clauses: frame, step: 0, builder: &builder, budget: &budget)
-        builder.assertTerm(try encodeFormula(spec.nextExpr, spec: spec, step: 0, builder: &builder, budget: &budget))
-        let badInv = try encodeFormula(spec.invExpr, spec: spec, step: 1, builder: &builder, budget: &budget)
-        builder.assertTerm(builder.not(badInv))
+        let nextEnc = try encodeFormulaChecked(spec.nextExpr, spec: spec, step: 0, builder: &builder, budget: &budget)
+        builder.assertTerm(nextEnc.formula)
+        let badInvEnc = try encodeFormulaChecked(spec.invExpr, spec: spec, step: 1, builder: &builder, budget: &budget)
+        builder.assertTerm(builder.not(badInvEnc.formula))
+        for ov in nextEnc.overflowChecks + badInvEnc.overflowChecks {
+            builder.assertTerm(builder.not(ov))
+        }
 
         let (result, model) = try runSolver(script: builder.buildCheckSat(), budget: &budget)
         guard result == .sat else { return nil }

@@ -81,7 +81,26 @@ extension LeanEnvironment {
                 scratch.exprStack.append(structExpr)
             case .fvar(_, _, let type):
                 scratch.exprStack.append(type)
-            case .bvar, .sort, .litNat, .litStr:
+            case .litNat:
+                for dep in ["Nat", "Nat.zero", "Nat.succ"] {
+                    if let known = cache[dep] {
+                        if !known.isEmpty { scratch.axioms.formUnion(known) }
+                    } else if declarations[dep] != nil && !scratch.visitedDecls.contains(dep) {
+                        scratch.declStack.append(dep)
+                    }
+                }
+            case .litStr:
+                // Report #19 §2 (`s1-False-via-literal-hiding-axiom-Char.ofNat`): string literals
+                // expand to `String.mk (List.cons (Char.ofNat ...) ... List.nil)`, so any axiom
+                // in those declarations (e.g., `axiom Char.ofNat : Nat → Char`) MUST be reported!
+                for dep in ["String", "String.mk", "List", "List.nil", "List.cons", "Char", "Char.ofNat", "Nat"] {
+                    if let known = cache[dep] {
+                        if !known.isEmpty { scratch.axioms.formUnion(known) }
+                    } else if declarations[dep] != nil && !scratch.visitedDecls.contains(dep) {
+                        scratch.declStack.append(dep)
+                    }
+                }
+            case .bvar, .sort:
                 break
         }
     }

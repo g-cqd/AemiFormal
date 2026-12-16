@@ -154,9 +154,9 @@ extension LeanChecker {
         guard case .inductive(let charInd) = env.declarations["Char"],
             charInd.levelParams.isEmpty, charInd.numParams == 0, charInd.numIndices == 0,
             !charInd.constructors.isEmpty, try isSortType0(charInd.type),
-            let ofNatDecl = env.declarations["Char.ofNat"],
-            ofNatDecl.levelParams.isEmpty,
-            case .forallE(_, let dom, let ret, _) = try env.expr(ofNatDecl.type),
+            case .definition(_, let ofNatParams, let ofNatType, _) = env.declarations["Char.ofNat"],
+            ofNatParams.isEmpty,
+            case .forallE(_, let dom, let ret, _) = try env.expr(ofNatType),
             case .const("Nat", let dLvls) = try env.expr(dom), dLvls.isEmpty,
             case .const("Char", let rLvls) = try env.expr(ret), rLvls.isEmpty
         else { return false }

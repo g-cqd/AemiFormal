@@ -46,7 +46,7 @@ extension SymbolicChecker {
         return .safe
     }
 
-    private static func checkBaseOverflowReachable(
+    static func checkBaseOverflowReachable(
         spec: ResolvedSpec,
         depth: Int,
         budget: inout Budget

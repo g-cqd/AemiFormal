@@ -17,6 +17,7 @@ extension LeanChecker {
         let prefixFVars: [Int]
         let minorCtor: [Int: String]
         let retMotive: Int
+        let motiveByTarget: [String: NestedMotiveInfo]
     }
 
     /// Fully validates a multi-motive nested/mutual recursor's motives, minor premises, major
@@ -31,10 +32,11 @@ extension LeanChecker {
         let paramFVars = try peelBinders(&cur, count: rec.numParams, recName: rec.name, label: "param")
         let motives = try peelNestedMotiveBinders(&cur, count: rec.numMotives, blockInds: blockInds, recName: rec.name)
         let motiveMap = Dictionary(uniqueKeysWithValues: motives.map { ($0.fvar, $0) })
-        let (minorFVars, minorCtor) = try peelNestedMinorBinders(
+        let minorMeta = try peelNestedMinorBinders(
             &cur,
             count: rec.numMinors,
             motiveMap: motiveMap,
+            motives: motives,
             recName: rec.name
         )
         let idxFVars = try peelBinders(&cur, count: rec.numIndices, recName: rec.name, label: "index")
@@ -69,9 +71,10 @@ extension LeanChecker {
             majorInd: majorInd,
             majorLevels: majorLevels,
             majorParams: majorParams,
-            prefixFVars: paramFVars + motives.map(\.fvar) + minorFVars,
-            minorCtor: minorCtor,
-            retMotive: retHead
+            prefixFVars: paramFVars + motives.map(\.fvar) + minorMeta.fvars,
+            minorCtor: minorMeta.minorCtor,
+            retMotive: retHead,
+            motiveByTarget: Dictionary(uniqueKeysWithValues: motives.map { ($0.targetInd, $0) })
         )
         try validateNestedRecursorRules(ctx)
     }

@@ -47,7 +47,23 @@ extension SymbolicChecker {
         var state = IC3State(spec: spec)
         for k in 1 ... max(1, config.maxDepth) {
             do { try budget.consumeSteps(operation: "symbolic.ic3") } catch { throw .limitExceeded(error) }
+            // Report #19 §4: if `k`-step reachability already overflows signed `bitWidth`, bail out
+            // cleanly with `.inconclusive` instead of burning 10M SAT steps on wraparound cubes!
+            if try checkBaseOverflowReachable(spec: spec, depth: k, budget: &budget) {
+                return .inconclusive(
+                    depth: k,
+                    reason: "signed \(config.bitWidth)-bit arithmetic overflows along reachable trace at depth \(k)"
+                )
+            }
             while let badPred = try findBadPredecessor(spec: spec, frame: state.frames[k], budget: &budget) {
+                // Report #19 §4: cap per-frame blocked cubes so bit-level IC3 cannot enumerate
+                // thousands of wraparound integers (e.g. `x = 32767, 32766, ...`) until 10M steps!
+                if state.frames[k].count >= 64 {
+                    return .inconclusive(
+                        depth: k,
+                        reason: "IC3 exceeded per-frame cube budget (64) at depth \(k) without converging"
+                    )
+                }
                 let root = Obligation(
                     cube: badPred.cube,
                     level: k,
