@@ -11,6 +11,15 @@ extension LeanEnvironment {
         var exactSubst: [LeanExactName: Int] = [:]
         exactSubst.reserveCapacity(subst.count)
         for (k, v) in subst { exactSubst[LeanExactName(k)] = v }
+        return try instantiateLevelExact(levelID, subst: exactSubst, budget: &budget)
+    }
+
+    mutating func instantiateLevelExact(
+        _ levelID: Int,
+        subst exactSubst: [LeanExactName: Int],
+        budget: inout Budget
+    ) throws(LeanError) -> Int {
+        if exactSubst.isEmpty || !hasLevelParam(levelID) { return levelID }
         var memo: [Int: Int] = [:]
         var stack: [(id: Int, expanded: Bool)] = [(levelID, false)]
         while let frame = stack.popLast() {

@@ -4,6 +4,39 @@ extension LeanEnvironment {
     /// Byte-exact UTF-8 declaration lookup (never conflates NFC vs NFD Lean names, Report #21 §1).
     public func declaration(_ name: String) -> LeanDeclaration? { exactDeclarations[LeanExactName(name)] }
 
+    mutating func markUnsafe(_ name: String) {
+        unsafeDeclarations.insert(name)
+        exactUnsafeDeclarations.insert(LeanExactName(name))
+    }
+
+    func isUnsafe(_ name: String) -> Bool {
+        exactUnsafeDeclarations.contains(LeanExactName(name))
+            || unsafeDeclarations.contains(where: { leanExactStringEquals($0, name) })
+    }
+
+    mutating func registerInductiveBlock(name: String, blockID: Int, mutuals: Set<String>? = nil) {
+        let exact = LeanExactName(name)
+        inductiveBlockID[name] = blockID
+        exactInductiveBlockID[exact] = blockID
+        if let mutuals {
+            mutualInductives[name] = mutuals
+            exactMutualInductives[exact] = Set(mutuals.map(LeanExactName.init))
+        }
+    }
+
+    func blockID(of name: String) -> Int? { exactInductiveBlockID[LeanExactName(name)] }
+
+    func mutualSiblings(of name: String) -> [String] {
+        if let exact = exactMutualInductives[LeanExactName(name)] { return exact.map(\.raw) }
+        return [name]
+    }
+
+    /// Byte-exact rule lookup for `RecursorInfo.rules` (prevents NFC/NFD constructor rule aliasing).
+    static func exactRule(in rec: LeanDeclaration.RecursorInfo, for ctorName: String) -> Int? {
+        for (k, v) in rec.rules where leanExactStringEquals(k, ctorName) { return v }
+        return nil
+    }
+
     public mutating func add(_ declaration: LeanDeclaration, allowDuplicate: Bool = false) throws(LeanError) {
         let key = declaration.name
         let exactKey = LeanExactName(key)

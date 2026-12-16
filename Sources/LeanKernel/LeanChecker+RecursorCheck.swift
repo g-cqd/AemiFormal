@@ -62,7 +62,7 @@ extension LeanChecker {
             // ACTUALLY mutual (`mutualInductives.count >= 2`) or has nested inductive constructor
             // fields (e.g. `Array Syntax` in `Lean.Syntax`) — NEVER allow a plain single inductive
             // like `True` to forge `numMotives: 2` and bypass `validateRecursorType`!
-            let isMutual = (env.mutualInductives[indInfo.name]?.count ?? 1) >= 2
+            let isMutual = env.mutualSiblings(of: indInfo.name).count >= 2
             let isGenuineNestedOrMutual = isMutual ? true : (try inductiveHasNestedConstructorField(indInfo))
             guard isGenuineNestedOrMutual,
                 info.numMotives >= 2, info.numMinors >= indInfo.constructors.count, !info.rules.isEmpty
@@ -113,8 +113,8 @@ extension LeanChecker {
     ) throws(LeanError) -> RecursorContext {
         let indLevels = try resolveInductiveLevels(rec: rec, inductive: inductive)
         var cur = rec.type
-        let levelSubst = Dictionary(uniqueKeysWithValues: zip(inductive.levelParams, indLevels))
-        var indCur = try env.instantiateExprLevels(inductive.type, subst: levelSubst, budget: &budget)
+        let levelSubst = buildLevelSubst(params: inductive.levelParams, levels: indLevels)
+        var indCur = try env.instantiateExprLevelsExact(inductive.type, subst: levelSubst, budget: &budget)
         var paramFVars: [Int] = []
         for idx in 0 ..< rec.numParams {
             guard case .forallE(let name, let dom, let body, _) = try whnfExpr(cur),

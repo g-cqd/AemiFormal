@@ -14,7 +14,7 @@ extension LeanChecker {
         var parseState = LeanExportParser.ParseState()
         var tokens: [LeanExportParser.TokenSlice] = []
         var checker: LeanChecker
-        let effectiveAllowed: Set<String>
+        let effectiveAllowed: Set<LeanExactName>
         let reclaimTheoremProofs: Bool
         var verifiedSortTypes: [Int: Int] = [:]
         var checkedDecls = 0
@@ -23,7 +23,7 @@ extension LeanChecker {
 
         init(allowedAxioms: Set<String>, reclaimTheoremProofs: Bool, budget: Budget) {
             self.checker = LeanChecker(env: LeanEnvironment(), budget: budget)
-            self.effectiveAllowed = allowedAxioms.subtracting(["sorryAx"])
+            self.effectiveAllowed = Set(allowedAxioms.map(LeanExactName.init)).subtracting([LeanExactName("sorryAx")])
             self.reclaimTheoremProofs = reclaimTheoremProofs
             self.parseState.streamingReclaimEnabled = reclaimTheoremProofs
             self.tokens.reserveCapacity(12)
@@ -151,10 +151,10 @@ extension LeanChecker {
     // swiftlint:disable:next function_body_length
     private mutating func verifySingleStreamedDeclaration(
         named name: String,
-        effectiveAllowed: Set<String>,
+        effectiveAllowed: Set<LeanExactName>,
         verifiedSortTypes: inout [Int: Int]
     ) throws(LeanError) {
-        if env.unsafeDeclarations.contains(name) { return }
+        if env.isUnsafe(name) { return }
         guard let decl = env.declaration(name) else { throw .unknownConstant(name) }
         let declIndex = env.declarationOrder.count - 1
         let orderMap = Self.buildOrderMap(order: env.declarationOrder)
@@ -233,10 +233,10 @@ extension LeanChecker {
                 throw .typeMismatch(declaration: name, detail: "inferred value type does not match declared type")
             }
             if env.axiomCount > 0 {
-                var axiomsMap: [String: [String]] = [:]
+                var axiomsMap: [LeanExactName: [String]] = [:]
                 var axiomScratch = LeanEnvironment.AxiomScratch()
                 let used = try env.collectAxioms(of: name, cache: &axiomsMap, scratch: &axiomScratch, budget: &budget)
-                for axiom in used where !effectiveAllowed.contains(axiom) {
+                for axiom in used where !effectiveAllowed.contains(LeanExactName(axiom)) {
                     throw .disallowedAxiom(declaration: name, axiom: axiom)
                 }
             }

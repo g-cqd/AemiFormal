@@ -66,7 +66,7 @@ extension LeanChecker {
         let (ctorHead, ctorArgs) = try collectAppSpine(majorExpanded)
         if case .const(let ctorName, _) = try env.expr(ctorHead),
             case .constructor(let ctorInfo) = env.declaration(ctorName),
-            let ruleRHS = rec.rules[ctorName],
+            let ruleRHS = LeanEnvironment.exactRule(in: rec, for: ctorName),
             ctorArgs.count == ctorInfo.numParams + ctorInfo.numFields
         {
             var result = try instantiateDecl(ruleRHS, params: rec.levelParams, levels: levels)
@@ -93,7 +93,7 @@ extension LeanChecker {
             indInfo.numIndices == 0,
             let ctorName = indInfo.constructors.first,
             case .constructor(let ctorInfo) = env.declaration(ctorName),
-            let ruleRHS = rec.rules[ctorName]
+            let ruleRHS = LeanEnvironment.exactRule(in: rec, for: ctorName)
         else { return nil }
 
         var typeCur = indInfo.type

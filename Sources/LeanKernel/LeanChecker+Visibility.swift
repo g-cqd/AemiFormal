@@ -16,7 +16,7 @@ extension LeanChecker {
                 set.insert(LeanExactName(info.name))
             default: return []
         }
-        let siblings = env.mutualInductives[rootInd] ?? [rootInd]
+        let siblings = env.mutualSiblings(of: rootInd)
         for sib in siblings {
             set.insert(LeanExactName(sib))
             if case .inductive(let indInfo) = env.declaration(sib) {
@@ -68,8 +68,8 @@ extension LeanChecker {
                 detail: "constructor `\(info.name)` is not listed at index \(info.ctorIndex) of `\(info.inductiveName)`"
             )
         }
-        if let ctorBlock = env.inductiveBlockID[info.name] {
-            guard env.inductiveBlockID[info.inductiveName] == ctorBlock else {
+        if let ctorBlock = env.blockID(of: info.name) {
+            guard env.blockID(of: info.inductiveName) == ctorBlock else {
                 throw .typeMismatch(
                     declaration: info.name,
                     detail: "constructor `\(info.name)` declared outside inductive block of `\(info.inductiveName)`"
@@ -124,7 +124,7 @@ extension LeanChecker {
                             checked: &checkedLevels
                         )
                     }
-                    if env.unsafeDeclarations.contains(refName) {
+                    if env.isUnsafe(refName) {
                         throw .typeMismatch(
                             declaration: declName,
                             detail: "safe declaration `\(declName)` references unsafe/partial `\(refName)`"
@@ -146,7 +146,7 @@ extension LeanChecker {
                     stack.append(value)
                     stack.append(body)
                 case .proj(let typeName, _, let structExpr):
-                    if env.unsafeDeclarations.contains(typeName) {
+                    if env.isUnsafe(typeName) {
                         throw .typeMismatch(
                             declaration: declName,
                             detail: "safe declaration `\(declName)` projects unsafe inductive `\(typeName)`"

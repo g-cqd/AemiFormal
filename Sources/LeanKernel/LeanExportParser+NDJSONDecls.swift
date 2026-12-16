@@ -16,7 +16,7 @@ extension LeanExportParser {
                     else { throw .parseError(line: line, message: "malformed NDJSON axiom") }
                     let params = try parseNDJSONNames(obj["levelParams"], line: line, state: state)
                     try state.env.add(.axiom(name: name, levelParams: params, type: type))
-                    if obj["isUnsafe"].bool == true { state.env.unsafeDeclarations.insert(name) }
+                    if obj["isUnsafe"].bool == true { state.env.markUnsafe(name) }
                 }
             case .def:
                 try parseValueDeclNode(value, kind: .def, line: line, state: &state)
@@ -83,7 +83,7 @@ extension LeanExportParser {
                 case .opaque: try state.env.add(.opaque(name: name, levelParams: params, type: type, value: value))
                 case .thm: try state.env.add(.theorem(name: name, levelParams: params, type: type, value: value))
             }
-            if isUnsafeOrPartial { state.env.unsafeDeclarations.insert(name) }
+            if isUnsafeOrPartial { state.env.markUnsafe(name) }
         }
     }
 
@@ -132,9 +132,12 @@ extension LeanExportParser {
                     )
                 )
             )
-            state.env.inductiveBlockID[name] = blockID
-            state.env.mutualInductives[name] = blockTypeNames.union(allNames).union([name])
-            if obj["isUnsafe"].bool == true { state.env.unsafeDeclarations.insert(name) }
+            state.env.registerInductiveBlock(
+                name: name,
+                blockID: blockID,
+                mutuals: blockTypeNames.union(allNames).union([name])
+            )
+            if obj["isUnsafe"].bool == true { state.env.markUnsafe(name) }
         }
         for obj in ctorsNode.array ?? [] {
             guard let nameIdx = obj["name"].int, let name = state.name(nameIdx),
@@ -158,8 +161,8 @@ extension LeanExportParser {
                     )
                 )
             )
-            state.env.inductiveBlockID[name] = blockID
-            if obj["isUnsafe"].bool == true { state.env.unsafeDeclarations.insert(name) }
+            state.env.registerInductiveBlock(name: name, blockID: blockID)
+            if obj["isUnsafe"].bool == true { state.env.markUnsafe(name) }
         }
         for obj in recsNode.array ?? [] {
             try parseNDJSONRecursor(obj, line: line, blockID: blockID, state: &state)
@@ -204,8 +207,8 @@ extension LeanExportParser {
                 )
             )
         )
-        state.env.inductiveBlockID[name] = blockID
-        if obj["isUnsafe"].bool == true { state.env.unsafeDeclarations.insert(name) }
+        state.env.registerInductiveBlock(name: name, blockID: blockID)
+        if obj["isUnsafe"].bool == true { state.env.markUnsafe(name) }
     }
 
     static func parseNDJSONNames(_ node: JSON, line: Int, state: ParseState) throws(LeanError) -> [String] {

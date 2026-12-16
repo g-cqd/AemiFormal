@@ -9,7 +9,7 @@ extension LeanChecker {
             )
         }
         for ctorName in ctx.majorInd.constructors {
-            guard let ruleRHS = ctx.rec.rules[ctorName],
+            guard let ruleRHS = LeanEnvironment.exactRule(in: ctx.rec, for: ctorName),
                 case .constructor(let ctorInfo) = env.declaration(ctorName)
             else {
                 throw .typeMismatch(

@@ -25,12 +25,15 @@ public struct LeanEnvironment: Sendable {
     public internal(set) var axiomCount: Int
     /// Names of `unsafe` or `partial` declarations (skipped during safe replay, forbidden from safe declarations).
     public var unsafeDeclarations: Set<String>
+    var exactUnsafeDeclarations: Set<LeanExactName> = []
     /// Reducibility hint height per `.definition` (`0` = opaque, `1...` = regular(h), `Int32.max` = abbrev).
     public var definitionHeights: [String: Int32]
     /// Mutual inductive sibling names per inductive type (for cross-type strict positivity, RT-LK12 `p1`).
     public var mutualInductives: [String: Set<String>] = [:]
+    var exactMutualInductives: [LeanExactName: Set<LeanExactName>] = [:]
     /// Monotonic block ID assigned per inductive declaration group (prevents late/unlisted constructor injection).
     public var inductiveBlockID: [String: Int] = [:]
+    var exactInductiveBlockID: [LeanExactName: Int] = [:]
     var nextInductiveBlockID: Int = 1
     private var levelIndex: [LeanLevel: Int]
     private var exprIndex: [LeanExpr: Int]

@@ -14,8 +14,8 @@ extension LeanChecker {
         motiveTakesMajor: Bool,
         recName: String
     ) throws(LeanError) {
-        let levelSubst = Dictionary(uniqueKeysWithValues: zip(ctor.levelParams, indLevels))
-        var ctorCur = try env.instantiateExprLevels(ctor.type, subst: levelSubst, budget: &budget)
+        let levelSubst = buildLevelSubst(params: ctor.levelParams, levels: indLevels)
+        var ctorCur = try env.instantiateExprLevelsExact(ctor.type, subst: levelSubst, budget: &budget)
         for fvar in paramFVars {
             guard case .forallE(_, _, let body, _) = try whnfExpr(ctorCur) else {
                 throw .typeMismatch(declaration: recName, detail: "constructor `\(ctor.name)` param mismatch")
@@ -123,7 +123,7 @@ extension LeanChecker {
         )
 
         for (ctorIdx, ctorName) in ctx.inductive.constructors.enumerated() {
-            guard let ruleRHS = ctx.rec.rules[ctorName],
+            guard let ruleRHS = LeanEnvironment.exactRule(in: ctx.rec, for: ctorName),
                 case .constructor(let ctorInfo) = env.declaration(ctorName)
             else {
                 throw .typeMismatch(declaration: ctx.rec.name, detail: "missing recursor rule for `\(ctorName)`")
@@ -142,8 +142,8 @@ extension LeanChecker {
                 cur = try env.instantiate(body, with: fvar, budget: &budget)
             }
 
-            let ctorSubst = Dictionary(uniqueKeysWithValues: zip(ctorInfo.levelParams, ctx.indLevels))
-            var ctorCur = try env.instantiateExprLevels(ctorInfo.type, subst: ctorSubst, budget: &budget)
+            let ctorSubst = buildLevelSubst(params: ctorInfo.levelParams, levels: ctx.indLevels)
+            var ctorCur = try env.instantiateExprLevelsExact(ctorInfo.type, subst: ctorSubst, budget: &budget)
             for fvar in ctx.paramFVars {
                 guard case .forallE(_, _, let body, _) = try whnfExpr(ctorCur) else {
                     throw .typeMismatch(declaration: ctx.rec.name, detail: "constructor `\(ctorName)` param error")

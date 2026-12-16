@@ -17,21 +17,22 @@ extension LeanChecker {
         let prefixFVars: [Int]
         let minorCtor: [Int: String]
         let retMotive: Int
-        let motiveByTarget: [String: NestedMotiveInfo]
     }
 
     /// Fully validates a multi-motive nested/mutual recursor's motives, minor premises, major
     /// premise, return type (`isDefEq`), and every reduction rule RHS (`isDefEq` against
-    /// `retMotive ctorIndices... (ctor params fields...)`) — closes Report #17 `r8`/`r9` & Report #18 `r10`/`r11`!
+    /// `retMotive ctorIndices... (ctor params fields...)`) — closes Reports #17–#22!
     mutating func validateNestedRecursorShape(_ rec: LeanDeclaration.RecursorInfo) throws(LeanError) {
         guard case .inductive(let baseInd) = env.declaration(rec.inductiveName) else {
             throw .unknownConstant(rec.inductiveName)
         }
-        let blockInds = env.mutualInductives[baseInd.name] ?? [baseInd.name]
+        let blockInds = Set(env.mutualSiblings(of: baseInd.name).map(LeanExactName.init))
         var cur = rec.type
         let paramFVars = try peelBinders(&cur, count: rec.numParams, recName: rec.name, label: "param")
         let motives = try peelNestedMotiveBinders(&cur, count: rec.numMotives, blockInds: blockInds, recName: rec.name)
-        let motiveMap = Dictionary(uniqueKeysWithValues: motives.map { ($0.fvar, $0) })
+        var motiveMap: [Int: NestedMotiveInfo] = [:]
+        motiveMap.reserveCapacity(motives.count)
+        for m in motives { motiveMap[m.fvar] = m }
         let minorMeta = try peelNestedMinorBinders(
             &cur,
             count: rec.numMinors,
@@ -53,7 +54,8 @@ extension LeanChecker {
         let retType = try env.instantiate(retBody, with: majFV, budget: &budget)
         let reducedRet = try whnf(retType)
         let (retHead, _) = try collectAppSpine(reducedRet)
-        guard let retMotiveInfo = motiveMap[retHead], retMotiveInfo.targetInd == majorInd.name else {
+        guard let retMotiveInfo = motiveMap[retHead], leanExactStringEquals(retMotiveInfo.targetInd, majorInd.name)
+        else {
             throw .typeMismatch(
                 declaration: rec.name,
                 detail: "nested recursor `\(rec.name)` return type motive does not match major premise inductive"
@@ -73,15 +75,14 @@ extension LeanChecker {
             majorParams: majorParams,
             prefixFVars: paramFVars + motives.map(\.fvar) + minorMeta.fvars,
             minorCtor: minorMeta.minorCtor,
-            retMotive: retHead,
-            motiveByTarget: Dictionary(uniqueKeysWithValues: motives.map { ($0.targetInd, $0) })
+            retMotive: retHead
         )
         try validateNestedRecursorRules(ctx)
     }
 
     private mutating func resolveBlockTargetType(
         _ typeExpr: Int,
-        blockInds: Set<String>,
+        blockInds: Set<LeanExactName>,
         recName: String,
         role: String
     ) throws(LeanError) -> (ind: LeanDeclaration.InductiveInfo, levels: [Int], params: [Int]) {
@@ -97,9 +98,9 @@ extension LeanChecker {
             )
         }
         let isValidTarget =
-            blockInds.contains(indName)
+            blockInds.contains(LeanExactName(indName))
             || args.contains(where: { arg in
-                blockInds.contains(where: { (try? mentionsConst(arg, name: $0)) == true })
+                blockInds.contains(where: { (try? mentionsConst(arg, name: $0.raw)) == true })
             })
         guard isValidTarget else {
             throw .typeMismatch(
@@ -131,7 +132,7 @@ extension LeanChecker {
     private mutating func peelNestedMotiveBinders(
         _ cur: inout Int,
         count: Int,
-        blockInds: Set<String>,
+        blockInds: Set<LeanExactName>,
         recName: String
     ) throws(LeanError) -> [NestedMotiveInfo] {
         var out: [NestedMotiveInfo] = []

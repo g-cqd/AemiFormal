@@ -69,12 +69,12 @@ extension LeanChecker {
         let ctorLevels = try ctor.levelParams.map { name throws(LeanError) in
             try env.internLevel(.param(name), budget: &budget)
         }
-        let levelSubst = Dictionary(uniqueKeysWithValues: zip(info.levelParams, ctorLevels))
-        let expectedIndLevel = try env.instantiateLevel(indResultLevel, subst: levelSubst, budget: &budget)
+        let levelSubst = buildLevelSubst(params: info.levelParams, levels: ctorLevels)
+        let expectedIndLevel = try env.instantiateLevelExact(indResultLevel, subst: levelSubst, budget: &budget)
         let indIsProp = try env.isLevelEquiv(expectedIndLevel, 0, budget: &budget)
 
         var cur = ctor.type
-        var indCur = try env.instantiateExprLevels(info.type, subst: levelSubst, budget: &budget)
+        var indCur = try env.instantiateExprLevelsExact(info.type, subst: levelSubst, budget: &budget)
         var paramFVars: [Int] = []
         paramFVars.reserveCapacity(ctor.numParams)
         for idx in 0 ..< ctor.numParams {

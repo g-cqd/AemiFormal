@@ -16,10 +16,10 @@ extension LeanChecker {
         allowedAxioms: Set<String>,
         collectAxiomReport: Bool = true
     ) throws(LeanError) -> [String: [String]] {
-        let effectiveAllowed = allowedAxioms.subtracting(["sorryAx"])
+        let effectiveAllowed = Set(allowedAxioms.map(LeanExactName.init)).subtracting([LeanExactName("sorryAx")])
         let hasAnyAxioms = env.axiomCount > 0
         let orderMap = Self.buildOrderMap(order: env.declarationOrder)
-        var axiomsMap: [String: [String]] = [:]
+        var axiomsMap: [LeanExactName: [String]] = [:]
         if collectAxiomReport { axiomsMap.reserveCapacity(range.count) }
         var axiomScratch = LeanEnvironment.AxiomScratch()
         var verifiedSortTypes: [Int: Int] = [:]
@@ -40,7 +40,7 @@ extension LeanChecker {
 
         for idx in range {
             let name = env.declarationOrder[idx]
-            if env.unsafeDeclarations.contains(name) { continue }
+            if env.isUnsafe(name) { continue }
             guard let decl = env.declaration(name) else {
                 throw .unknownConstant(name)
             }
@@ -123,11 +123,11 @@ extension LeanChecker {
                         scratch: &axiomScratch,
                         budget: &budget
                     )
-                    for axiom in used where !effectiveAllowed.contains(axiom) {
+                    for axiom in used where !effectiveAllowed.contains(LeanExactName(axiom)) {
                         throw .disallowedAxiom(declaration: name, axiom: axiom)
                     }
                 } else if collectAxiomReport {
-                    axiomsMap[name] = []
+                    axiomsMap[LeanExactName(name)] = []
                 }
             }
             if Self.isBinaryNatOp(name) {
@@ -136,7 +136,12 @@ extension LeanChecker {
             clearCaches()
             env.restoreScratch(checkpoint)
         }
-        return axiomsMap
+        var out: [String: [String]] = [:]
+        if collectAxiomReport {
+            out.reserveCapacity(axiomsMap.count)
+            for (k, v) in axiomsMap { out[k.raw] = v }
+        }
+        return out
     }
 
     /// Computes the ceiling chunk size for parallel declaration checking without overflow or division-by-zero.

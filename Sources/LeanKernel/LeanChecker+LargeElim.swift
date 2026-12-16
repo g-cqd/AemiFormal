@@ -201,8 +201,7 @@ extension LeanChecker {
     ) throws(LeanError) -> Int {
         var out = body
         for binder in binders.reversed() {
-            guard case .fvar(let fid, _, _) = try env.expr(binder.fvar) else { continue }
-            let abstracted = try env.abstractFVar(out, fvarID: fid, budget: &budget)
+            let abstracted = try env.abstractFVar(out, fvarID: binder.fvar, budget: &budget)
             let expr: LeanExpr =
                 asLambda
                 ? .lam(name: binder.name, domain: binder.dom, body: abstracted, info: binder.info)

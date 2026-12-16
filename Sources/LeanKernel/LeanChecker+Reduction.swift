@@ -173,19 +173,27 @@ extension LeanChecker {
         return (value, savedArgs + [rhs, lhs])
     }
 
+    func buildLevelSubst(params: [String], levels: [Int]) -> [LeanExactName: Int] {
+        var subst: [LeanExactName: Int] = [:]
+        subst.reserveCapacity(params.count)
+        for (p, l) in zip(params, levels) { subst[LeanExactName(p)] = l }
+        return subst
+    }
+
     mutating func instantiateDecl(_ exprID: Int, params: [String], levels: [Int]) throws(LeanError) -> Int {
         guard !params.isEmpty, (env.meta(exprID) & LeanEnvironment.hasLevelParamBit) != 0 else { return exprID }
         var allIdentity = true
         for (p, l) in zip(params, levels) {
-            if case .param(let name) = try env.level(l), name == p { continue }
+            if case .param(let name) = try env.level(l), leanExactStringEquals(name, p) { continue }
             allIdentity = false
             break
         }
         if allIdentity { return exprID }
-        var subst: [String: Int] = [:]
-        subst.reserveCapacity(params.count)
-        for (p, l) in zip(params, levels) { subst[p] = l }
-        return try env.instantiateExprLevels(exprID, subst: subst, budget: &budget)
+        return try env.instantiateExprLevelsExact(
+            exprID,
+            subst: buildLevelSubst(params: params, levels: levels),
+            budget: &budget
+        )
     }
 
     func collectAppSpine(_ exprID: Int) throws(LeanError) -> (head: Int, args: [Int]) {

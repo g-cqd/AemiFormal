@@ -10,8 +10,8 @@ extension LeanChecker {
     ) throws(LeanError) -> (fvars: [Int], minorCtor: [Int: String]) {
         var fvars: [Int] = []
         var minorCtor: [Int: String] = [:]
-        var motiveByTarget: [String: [NestedMotiveInfo]] = [:]
-        for m in motives { motiveByTarget[m.targetInd, default: []].append(m) }
+        var motiveByTarget: [LeanExactName: [NestedMotiveInfo]] = [:]
+        for m in motives { motiveByTarget[LeanExactName(m.targetInd), default: []].append(m) }
         for idx in 0 ..< count {
             guard case .forallE(let n, let d, let b, _) = try whnfExpr(cur) else {
                 throw .typeMismatch(declaration: recName, detail: "nested recursor `\(recName)` missing minor #\(idx)")
@@ -75,7 +75,7 @@ extension LeanChecker {
         _ minorType: Int,
         idx: Int,
         motiveMap: [Int: NestedMotiveInfo],
-        motiveByTarget: [String: [NestedMotiveInfo]],
+        motiveByTarget: [LeanExactName: [NestedMotiveInfo]],
         recName: String
     ) throws(LeanError) -> String {
         let (motiveInfo, ctorInfo) = try resolveMinorConstructorTarget(
@@ -156,7 +156,7 @@ extension LeanChecker {
     private mutating func buildNestedExpectedIHType(
         fieldFVar: Int,
         fieldDom: Int,
-        motiveByTarget: [String: [NestedMotiveInfo]]
+        motiveByTarget: [LeanExactName: [NestedMotiveInfo]]
     ) throws(LeanError) -> Int? {
         var cur = fieldDom
         var binders: [RecFieldBinder] = []
@@ -168,7 +168,7 @@ extension LeanChecker {
         let reduced = try whnf(cur)
         let (head, args) = try collectAppSpine(reduced)
         guard case .const(let headName, _) = try env.expr(head),
-            let candidates = motiveByTarget[headName],
+            let candidates = motiveByTarget[LeanExactName(headName)],
             case .inductive(let headInd) = env.declaration(headName),
             args.count == headInd.numParams + headInd.numIndices
         else { return nil }

@@ -2,40 +2,56 @@ public import FormalSupport
 
 extension LeanEnvironment {
     /// Canonical normal form of a universe level without unresolved `imax` RHS parameters.
+    /// Uses byte-exact UTF-8 keys (`exactParams`) so NFC/NFD universe parameters never merge (Report #22 §1).
     public struct NormalLevel: Hashable, Sendable {
         /// Concrete floor (`0` for `zero`, `k` for `succ^k zero`).
         public var constant: Int
-        /// Parameter offsets: `param -> k` represents `param + k`.
-        public var params: [String: Int]
+        /// Parameter offsets keyed by byte-exact UTF-8 name: `param -> k` represents `param + k`.
+        internal var exactParams: [LeanExactName: Int]
+
+        public var params: [String: Int] {
+            var out: [String: Int] = [:]
+            out.reserveCapacity(exactParams.count)
+            for (k, v) in exactParams { out[k.raw] = v }
+            return out
+        }
 
         public init(constant: Int = 0, params: [String: Int] = [:]) {
             self.constant = constant
-            self.params = params
+            var exact: [LeanExactName: Int] = [:]
+            exact.reserveCapacity(params.count)
+            for (k, v) in params { exact[LeanExactName(k)] = v }
+            self.exactParams = exact
+        }
+
+        internal init(constant: Int, exactParams: [LeanExactName: Int]) {
+            self.constant = constant
+            self.exactParams = exactParams
         }
 
         /// Whether `self` is guaranteed `>= 1` for all parameter assignments.
         public var isNonZero: Bool {
             if constant > 0 { return true }
-            for offset in params.values where offset > 0 { return true }
+            for offset in exactParams.values where offset > 0 { return true }
             return false
         }
 
         public var isZero: Bool {
-            constant == 0 && params.isEmpty
+            constant == 0 && exactParams.isEmpty
         }
 
         public static func max(_ lhs: NormalLevel, _ rhs: NormalLevel) -> NormalLevel {
-            var merged = lhs.params
-            for (name, offset) in rhs.params {
+            var merged = lhs.exactParams
+            for (name, offset) in rhs.exactParams {
                 merged[name] = LeanLevel.levelMax(merged[name] ?? 0, offset)
             }
-            return NormalLevel(constant: LeanLevel.levelMax(lhs.constant, rhs.constant), params: merged)
+            return NormalLevel(constant: LeanLevel.levelMax(lhs.constant, rhs.constant), exactParams: merged)
         }
 
         func isLeq(_ other: NormalLevel) -> Bool {
             if constant > other.constant { return false }
-            for (p, offA) in params {
-                guard let offB = other.params[p], offA <= offB else { return false }
+            for (p, offA) in exactParams {
+                guard let offB = other.exactParams[p], offA <= offB else { return false }
             }
             return true
         }
@@ -50,9 +66,9 @@ extension LeanEnvironment {
     /// or returns the first unresolved parameter appearing on the RHS of a live `imax` (RT3-LK2).
     func evalLevelWithSplits(
         _ levelID: Int,
-        splits: [String: LevelSplitMode],
+        splits: [LeanExactName: LevelSplitMode],
         budget: inout Budget
-    ) throws(LeanError) -> (normal: NormalLevel?, splitParam: String?) {
+    ) throws(LeanError) -> (normal: NormalLevel?, splitParam: LeanExactName?) {
         enum Frame {
             case eval(Int)
             case succ
@@ -75,10 +91,11 @@ extension LeanEnvironment {
                         case .zero:
                             results.append(NormalLevel(constant: 0))
                         case .param(let name):
-                            switch splits[name] {
+                            let exact = LeanExactName(name)
+                            switch splits[exact] {
                                 case .zero: results.append(NormalLevel(constant: 0))
-                                case .positive: results.append(NormalLevel(constant: 1, params: [name: 1]))
-                                case nil: results.append(NormalLevel(constant: 0, params: [name: 0]))
+                                case .positive: results.append(NormalLevel(constant: 1, exactParams: [exact: 1]))
+                                case nil: results.append(NormalLevel(constant: 0, exactParams: [exact: 0]))
                             }
                         case .succ(let inner):
                             stack.append(.succ)
@@ -110,11 +127,14 @@ extension LeanEnvironment {
                         results.append(NormalLevel(constant: 0))
                     } else if rhs.isNonZero {
                         results.append(NormalLevel.max(lhs, rhs))
-                    } else if lhs.params.isEmpty && lhs.constant <= 1 {
+                    } else if lhs.exactParams.isEmpty && lhs.constant <= 1 {
                         results.append(rhs)
                     } else if lhs == rhs {
                         results.append(lhs)
-                    } else if let splitParam = rhs.params.keys.sorted().first(where: { splits[$0] == nil }) {
+                    } else if let splitParam = rhs.exactParams.keys
+                        .sorted(by: { $0.raw.utf8.lexicographicallyPrecedes($1.raw.utf8) })
+                        .first(where: { splits[$0] == nil })
+                    {
                         // RT3-LK2: never collapse `imax lhs rhs` to `max lhs rhs` without case-splitting!
                         return (nil, splitParam)
                     } else {
@@ -134,9 +154,9 @@ extension LeanEnvironment {
         }
         var out = level
         out.constant = LeanLevel.levelSucc(out.constant)
-        for key in out.params.keys {
-            if let cur = out.params[key], cur < Int.max {
-                out.params[key] = LeanLevel.levelSucc(cur)
+        for key in out.exactParams.keys {
+            if let cur = out.exactParams[key], cur < Int.max {
+                out.exactParams[key] = LeanLevel.levelSucc(cur)
             }
         }
         return out
@@ -146,7 +166,7 @@ extension LeanEnvironment {
     public func normalizeLevel(_ levelID: Int, budget: inout Budget) throws(LeanError) -> NormalLevel {
         let res = try evalLevelWithSplits(levelID, splits: [:], budget: &budget)
         if let normal = res.normal { return normal }
-        var splits: [String: LevelSplitMode] = [:]
+        var splits: [LeanExactName: LevelSplitMode] = [:]
         var cur = res
         while let param = cur.splitParam {
             splits[param] = .positive
@@ -159,7 +179,7 @@ extension LeanEnvironment {
     /// using Lean 4's case-split on parameters occurring on the RHS of `imax` (RT2-LK2, RT3-LK2).
     public func isLevelLeq(_ lhs: Int, _ rhs: Int, budget: inout Budget) throws(LeanError) -> Bool {
         if lhs == rhs { return true }
-        var work: [[String: LevelSplitMode]] = [[:]]
+        var work: [[LeanExactName: LevelSplitMode]] = [[:]]
         var branchCount = 0
         while let splits = work.popLast() {
             branchCount += 1
@@ -202,7 +222,7 @@ extension LeanEnvironment {
     /// Returns `true` iff `levelID` is guaranteed strictly positive (`>= 1`, never `Prop`) under
     /// ALL universe parameter assignments (RT3-LK1).
     public func isLevelNonZero(_ levelID: Int, budget: inout Budget) throws(LeanError) -> Bool {
-        var work: [[String: LevelSplitMode]] = [[:]]
+        var work: [[LeanExactName: LevelSplitMode]] = [[:]]
         var branchCount = 0
         while let splits = work.popLast() {
             branchCount += 1

@@ -153,9 +153,11 @@ public struct LeanChecker: Sendable {
         guard decl.levelParams.count == levels.count else {
             throw .universeCountMismatch(name: name, expected: decl.levelParams.count, actual: levels.count)
         }
-        var subst: [String: Int] = [:]
-        for (param, lvl) in zip(decl.levelParams, levels) { subst[param] = lvl }
-        return try env.instantiateExprLevels(decl.type, subst: subst, budget: &budget)
+        return try env.instantiateExprLevelsExact(
+            decl.type,
+            subst: buildLevelSubst(params: decl.levelParams, levels: levels),
+            budget: &budget
+        )
     }
 
     private mutating func stepInferContinuation(

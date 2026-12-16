@@ -4,7 +4,7 @@ extension LeanEnvironment {
     private enum RewriteMode {
         case instantiateBVar(replacement: Int)
         case abstractFVar(fvarID: Int)
-        case substLevels([String: Int])
+        case substLevels([LeanExactName: Int])
     }
 
     enum RewriteFrame {
@@ -51,6 +51,18 @@ extension LeanEnvironment {
     public mutating func instantiateExprLevels(
         _ exprID: Int,
         subst: [String: Int],
+        budget: inout Budget
+    ) throws(LeanError) -> Int {
+        guard !subst.isEmpty, (meta(exprID) & Self.hasLevelParamBit) != 0 else { return exprID }
+        var exact: [LeanExactName: Int] = [:]
+        exact.reserveCapacity(subst.count)
+        for (k, v) in subst { exact[LeanExactName(k)] = v }
+        return try instantiateExprLevelsExact(exprID, subst: exact, budget: &budget)
+    }
+
+    mutating func instantiateExprLevelsExact(
+        _ exprID: Int,
+        subst: [LeanExactName: Int],
         budget: inout Budget
     ) throws(LeanError) -> Int {
         guard !subst.isEmpty, (meta(exprID) & Self.hasLevelParamBit) != 0 else { return exprID }
@@ -153,7 +165,7 @@ extension LeanEnvironment {
                 state.results.append(out)
             case .sort(let lvl):
                 if case .substLevels(let subst) = mode {
-                    let inst = try instantiateLevel(lvl, subst: subst, budget: &budget)
+                    let inst = try instantiateLevelExact(lvl, subst: subst, budget: &budget)
                     let out = inst == lvl ? id : try internExpr(.sort(level: inst), budget: &budget)
                     state.memo?[key] = out
                     state.results.append(out)
@@ -166,7 +178,7 @@ extension LeanEnvironment {
                     var newLevels: [Int] = []
                     newLevels.reserveCapacity(lvls.count)
                     for lvl in lvls {
-                        let inst = try instantiateLevel(lvl, subst: subst, budget: &budget)
+                        let inst = try instantiateLevelExact(lvl, subst: subst, budget: &budget)
                         if inst != lvl { changed = true }
                         newLevels.append(inst)
                     }

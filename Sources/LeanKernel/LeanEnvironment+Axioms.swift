@@ -1,15 +1,12 @@
-public import FormalSupport
+internal import FormalSupport
 
 extension LeanEnvironment {
-    /// Reusable scratch storage for `collectAxioms`, eliminating 5 collection allocations per declaration.
-    public struct AxiomScratch: Sendable {
+    struct AxiomScratch {
         var visitedDecls: Set<LeanExactName> = []
         var visitedExprs: Set<Int> = []
         var declStack: [String] = []
         var exprStack: [Int] = []
-        var axioms: Set<String> = []
-
-        public init() {}
+        var axioms: Set<LeanExactName> = []
 
         mutating func reset() {
             visitedDecls.removeAll(keepingCapacity: true)
@@ -20,15 +17,15 @@ extension LeanEnvironment {
         }
     }
 
-    /// Iteratively computes every axiom transitively referenced by `declarationName`, reusing
-    /// `cache` and `scratch` for `O(N)` zero-churn checking across large declaration graphs.
-    public func collectAxioms(
+    /// Collects all axioms transitively referenced by `declarationName`, reusing `cache` for O(N) chains.
+    func collectAxioms(
         of declarationName: String,
-        cache: inout [String: [String]],
+        cache: inout [LeanExactName: [String]],
         scratch: inout AxiomScratch,
         budget: inout Budget
     ) throws(LeanError) -> [String] {
-        if let cached = cache[declarationName] { return cached }
+        let exactDecl = LeanExactName(declarationName)
+        if let cached = cache[exactDecl] { return cached }
         guard declaration(declarationName) != nil else { throw .unknownConstant(declarationName) }
         scratch.reset()
         scratch.declStack.append(declarationName)
@@ -39,32 +36,34 @@ extension LeanEnvironment {
                 if !scratch.visitedExprs.insert(exprID).inserted { continue }
                 try collectExprDeps(exprID, cache: cache, scratch: &scratch)
             } else if let name = scratch.declStack.popLast() {
-                if let known = cache[name] {
-                    if !known.isEmpty { scratch.axioms.formUnion(known) }
+                let exact = LeanExactName(name)
+                if let known = cache[exact] {
+                    for ax in known { scratch.axioms.insert(LeanExactName(ax)) }
                     continue
                 }
-                if !scratch.visitedDecls.insert(LeanExactName(name)).inserted { continue }
+                if !scratch.visitedDecls.insert(exact).inserted { continue }
                 guard let decl = declaration(name) else { throw .unknownConstant(name) }
-                if case .axiom(let axName, _, _) = decl { scratch.axioms.insert(axName) }
+                if case .axiom(let axName, _, _) = decl { scratch.axioms.insert(LeanExactName(axName)) }
                 scratch.exprStack.append(decl.type)
                 if let value = decl.value { scratch.exprStack.append(value) }
             }
         }
-        let sorted = scratch.axioms.isEmpty ? [] : scratch.axioms.sorted()
-        cache[declarationName] = sorted
+        let sorted = scratch.axioms.isEmpty ? [] : scratch.axioms.map(\.raw).sorted()
+        cache[exactDecl] = sorted
         return sorted
     }
 
     private func collectExprDeps(
         _ exprID: Int,
-        cache: [String: [String]],
+        cache: [LeanExactName: [String]],
         scratch: inout AxiomScratch
     ) throws(LeanError) {
         switch try expr(exprID) {
             case .const(let name, _):
-                if let known = cache[name] {
-                    if !known.isEmpty { scratch.axioms.formUnion(known) }
-                } else if !scratch.visitedDecls.contains(LeanExactName(name)) {
+                let exact = LeanExactName(name)
+                if let known = cache[exact] {
+                    for ax in known { scratch.axioms.insert(LeanExactName(ax)) }
+                } else if !scratch.visitedDecls.contains(exact) {
                     scratch.declStack.append(name)
                 }
             case .app(let fn, let arg):
@@ -83,32 +82,24 @@ extension LeanEnvironment {
                 scratch.exprStack.append(type)
             case .litNat:
                 for dep in ["Nat", "Nat.zero", "Nat.succ"] {
-                    if let known = cache[dep] {
-                        if !known.isEmpty { scratch.axioms.formUnion(known) }
-                    } else if declaration(dep) != nil && !scratch.visitedDecls.contains(LeanExactName(dep)) {
+                    let exact = LeanExactName(dep)
+                    if let known = cache[exact] {
+                        for ax in known { scratch.axioms.insert(LeanExactName(ax)) }
+                    } else if declaration(dep) != nil && !scratch.visitedDecls.contains(exact) {
                         scratch.declStack.append(dep)
                     }
                 }
             case .litStr:
-                // Report #19 §2 (`s1-False-via-literal-hiding-axiom-Char.ofNat`): string literals
-                // expand to `String.mk (List.cons (Char.ofNat ...) ... List.nil)`, so any axiom
-                // in those declarations (e.g., `axiom Char.ofNat : Nat → Char`) MUST be reported!
                 for dep in ["String", "String.mk", "List", "List.nil", "List.cons", "Char", "Char.ofNat", "Nat"] {
-                    if let known = cache[dep] {
-                        if !known.isEmpty { scratch.axioms.formUnion(known) }
-                    } else if declaration(dep) != nil && !scratch.visitedDecls.contains(LeanExactName(dep)) {
+                    let exact = LeanExactName(dep)
+                    if let known = cache[exact] {
+                        for ax in known { scratch.axioms.insert(LeanExactName(ax)) }
+                    } else if declaration(dep) != nil && !scratch.visitedDecls.contains(exact) {
                         scratch.declStack.append(dep)
                     }
                 }
             case .bvar, .sort:
                 break
         }
-    }
-
-    /// Iteratively computes every axiom transitively referenced by `declarationName`.
-    public func collectAxioms(of declarationName: String, budget: inout Budget) throws(LeanError) -> [String] {
-        var emptyCache: [String: [String]] = [:]
-        var scratch = AxiomScratch()
-        return try collectAxioms(of: declarationName, cache: &emptyCache, scratch: &scratch, budget: &budget)
     }
 }

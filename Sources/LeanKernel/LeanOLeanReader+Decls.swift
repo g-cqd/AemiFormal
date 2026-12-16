@@ -28,7 +28,7 @@ extension LeanOLeanReader {
         let ordered = try Self.topologicallyOrderModuleDecls(decoded, in: state.env, budget: &budget)
         for item in ordered {
             try state.env.add(item.decl, allowDuplicate: true)
-            if item.isUnsafe { state.env.unsafeDeclarations.insert(item.decl.name) }
+            if item.isUnsafe { state.env.markUnsafe(item.decl.name) }
         }
         env = state.env
         return ordered.count
