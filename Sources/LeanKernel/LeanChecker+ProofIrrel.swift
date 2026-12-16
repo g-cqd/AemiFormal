@@ -45,12 +45,16 @@ extension LeanChecker {
         else { return false }
 
         let (otherHead, _) = try collectAppSpine(other)
-        if case .const(let otherName, _) = try env.expr(otherHead), otherName == ctorName { return false }
+        if case .const(let otherName, _) = try env.expr(otherHead), leanExactStringEquals(otherName, ctorName) {
+            return false
+        }
 
         guard let otherType = try quickType(other) else { return false }
         let reducedType = try whnf(otherType)
         let (tyHead, _) = try collectAppSpine(reducedType)
-        guard case .const(let tyName, _) = try env.expr(tyHead), tyName == indInfo.name else { return false }
+        guard case .const(let tyName, _) = try env.expr(tyHead), leanExactStringEquals(tyName, indInfo.name) else {
+            return false
+        }
 
         for i in 0 ..< ctorInfo.numFields {
             let projected = try env.internExpr(

@@ -57,7 +57,7 @@ extension LeanChecker {
         let (ctorHead, ctorArgs) = try collectAppSpine(reducedCtorApp)
         guard case .const(let ctorName, _) = try env.expr(ctorHead),
             case .constructor(let ctorInfo) = env.declaration(ctorName),
-            ctorInfo.inductiveName == motiveInfo.targetInd,
+            leanExactStringEquals(ctorInfo.inductiveName, motiveInfo.targetInd),
             ctorArgs.count == ctorInfo.numParams + ctorInfo.numFields
         else {
             throw .typeMismatch(

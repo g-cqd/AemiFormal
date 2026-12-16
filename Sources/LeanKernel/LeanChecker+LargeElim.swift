@@ -186,7 +186,7 @@ extension LeanChecker {
         }
         let reducedCur = try whnf(cur)
         let (head, args) = try collectAppSpine(reducedCur)
-        guard case .const(let headName, _) = try env.expr(head), headName == inductive.name,
+        guard case .const(let headName, _) = try env.expr(head), leanExactStringEquals(headName, inductive.name),
             args.count == inductive.numParams + inductive.numIndices
         else { return nil }
         let idxArgs = Array(args.dropFirst(inductive.numParams))

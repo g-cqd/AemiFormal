@@ -20,7 +20,7 @@ extension LeanChecker {
         // RT-LK1: in Lean 4's kernel, `.rec` (and nested/mutual `.rec_1`, `.rec_2`, ... for nested
         // inductives like `Lean.Syntax`) are the ONLY primitive recursors (`.recOn`/`.casesOn`/`.brecOn`
         // are derived `.definition`s built on `.rec`, NEVER trusted `.recursor` axioms).
-        let isPrimaryRec = info.name == "\(info.inductiveName).rec"
+        let isPrimaryRec = leanExactStringEquals(info.name, "\(info.inductiveName).rec")
         let isAuxiliaryNestedRec =
             info.name.hasPrefix("\(info.inductiveName).rec_")
             && info.name.dropFirst(info.inductiveName.count + 5).allSatisfy(\.isNumber)

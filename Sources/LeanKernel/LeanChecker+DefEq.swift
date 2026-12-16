@@ -74,7 +74,9 @@ extension LeanChecker {
             let infoA = try deltaHeadInfo(a)
             let infoB = try deltaHeadInfo(b)
             if let da = infoA, let db = infoB {
-                if da.name == db.name, da.args.count == db.args.count, try levelsEquiv(da.levels, db.levels) {
+                if leanExactStringEquals(da.name, db.name), da.args.count == db.args.count,
+                    try levelsEquiv(da.levels, db.levels)
+                {
                     if backtracks.count < 8,
                         let ua = try unfoldDefinitionStep(a), let ub = try unfoldDefinitionStep(b)
                     {

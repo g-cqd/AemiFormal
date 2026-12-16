@@ -14,7 +14,7 @@ extension LeanChecker {
         guard let majorType = try syntacticSpineType(majorExpr) else { return nil }
         let (typeHead, typeArgs) = try collectAppSpine(majorType)
         guard case .const(let headName, _) = try env.expr(typeHead),
-            headName == rec.inductiveName,
+            leanExactStringEquals(headName, rec.inductiveName),
             rec.numParams == 2, rec.numIndices == 1, typeArgs.count == 3
         else { return nil }
         guard typeArgs[1] == typeArgs[2] || equivFind(typeArgs[1]) == equivFind(typeArgs[2]) else { return nil }

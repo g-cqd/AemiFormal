@@ -137,7 +137,8 @@ extension LeanChecker {
 
     private func matchesHead(_ exprID: Int, target: PositivityTarget) throws(LeanError) -> Bool {
         switch (target, try env.expr(exprID)) {
-            case (.constNames(let names), .const(let headName, _)): return names.contains(headName)
+            case (.constNames(let names), .const(let headName, _)):
+                return names.contains(where: { leanExactStringEquals($0, headName) })
             case (.fvarID(let targetID), _): return exprID == targetID
             default: return false
         }
@@ -152,7 +153,11 @@ extension LeanChecker {
             if case .fvarID(let targetID) = target, id == targetID { return true }
             switch try env.expr(id) {
                 case .const(let constName, _):
-                    if case .constNames(let targetNames) = target, targetNames.contains(constName) { return true }
+                    if case .constNames(let targetNames) = target,
+                        targetNames.contains(where: { leanExactStringEquals($0, constName) })
+                    {
+                        return true
+                    }
                 case .app(let fn, let arg):
                     stack.append(fn)
                     stack.append(arg)

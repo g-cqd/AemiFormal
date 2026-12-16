@@ -17,7 +17,7 @@ extension LeanChecker {
             guard case .constructor(let ctorInfo) = env.declaration(ctorName) else {
                 throw .unknownConstant(ctorName)
             }
-            guard ctorInfo.inductiveName == info.name,
+            guard leanExactStringEquals(ctorInfo.inductiveName, info.name),
                 ctorInfo.numParams == info.numParams,
                 ctorInfo.ctorIndex == cidx,
                 ctorInfo.levelParams.count == info.levelParams.count
@@ -142,7 +142,7 @@ extension LeanChecker {
     ) throws(LeanError) {
         let (retHead, retArgs) = try collectAppSpine(retExpr)
         guard case .const(let retName, let retLevels) = try env.expr(retHead),
-            retName == info.name,
+            leanExactStringEquals(retName, info.name),
             retArgs.count == info.numParams + info.numIndices,
             retLevels.count == ctorLevels.count
         else {

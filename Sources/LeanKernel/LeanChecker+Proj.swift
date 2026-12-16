@@ -20,7 +20,8 @@ extension LeanChecker {
 
         let reducedStructType = try whnf(structType)
         let (head, typeArgs) = try collectAppSpine(reducedStructType)
-        guard case .const(let headName, let headLevels) = try env.expr(head), headName == typeName else {
+        guard case .const(let headName, let headLevels) = try env.expr(head), leanExactStringEquals(headName, typeName)
+        else {
             throw .typeMismatch(declaration: "proj", detail: "projected term does not inhabit `\(typeName)`")
         }
 

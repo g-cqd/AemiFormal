@@ -205,7 +205,7 @@ extension LeanChecker {
                 }
                 let reducedField = try whnf(fCur)
                 let (head, args) = try collectAppSpine(reducedField)
-                if case .const(let outerName, _) = try env.expr(head), outerName != indInfo.name,
+                if case .const(let outerName, _) = try env.expr(head), !leanExactStringEquals(outerName, indInfo.name),
                     case .inductive = env.declaration(outerName),
                     args.contains(where: { (try? mentionsConst($0, name: indInfo.name)) == true })
                 {
