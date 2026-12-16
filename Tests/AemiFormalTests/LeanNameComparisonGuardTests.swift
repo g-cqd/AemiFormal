@@ -23,6 +23,11 @@ struct LeanNameComparisonGuardTests {
             for (idx, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
                 let l = String(line)
                 if l.contains("leanExact") || l.trimmingCharacters(in: .whitespaces).hasPrefix("//") { continue }
+                if (l.contains("constructors ==") || l.contains("levelParams ==")) && !l.contains("leanExact")
+                    && !l.contains("== [\"")
+                {
+                    offenders.append("\(file.lastPathComponent):\(idx + 1): \(l.trimmingCharacters(in: .whitespaces))")
+                }
                 if l.contains("\"") { continue }  // comparison against an ASCII literal
                 let range = NSRange(l.startIndex..., in: l)
                 if pattern.firstMatch(in: l, range: range) != nil {

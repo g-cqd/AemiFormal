@@ -8,6 +8,11 @@ internal func leanExactStringEquals(_ lhs: String, _ rhs: String) -> Bool {
     lhs.utf8.elementsEqual(rhs.utf8)
 }
 
+/// Byte-exact element-wise equality of two name lists (Swift `[String] ==` uses canonical equivalence).
+internal func leanExactStringsEqual(_ lhs: [String], _ rhs: [String]) -> Bool {
+    lhs.count == rhs.count && zip(lhs, rhs).allSatisfy { leanExactStringEquals($0, $1) }
+}
+
 @inline(__always)
 internal func leanHashExactString(_ value: String, into hasher: inout Hasher) {
     hasher.combine(value.utf8.count)

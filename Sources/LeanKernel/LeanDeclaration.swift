@@ -30,10 +30,10 @@ public enum LeanDeclaration: Equatable, Sendable {
 
         public static func == (lhs: InductiveInfo, rhs: InductiveInfo) -> Bool {
             lhs === rhs
-                || (leanExactStringEquals(lhs.name, rhs.name) && lhs.levelParams == rhs.levelParams
+                || (leanExactStringEquals(lhs.name, rhs.name) && leanExactStringsEqual(lhs.levelParams, rhs.levelParams)
                     && lhs.type == rhs.type
                     && lhs.numParams == rhs.numParams && lhs.numIndices == rhs.numIndices
-                    && lhs.constructors == rhs.constructors)
+                    && leanExactStringsEqual(lhs.constructors, rhs.constructors))
         }
     }
 
@@ -68,7 +68,7 @@ public enum LeanDeclaration: Equatable, Sendable {
             lhs === rhs
                 || (leanExactStringEquals(lhs.name, rhs.name)
                     && leanExactStringEquals(lhs.inductiveName, rhs.inductiveName)
-                    && lhs.levelParams == rhs.levelParams && lhs.type == rhs.type
+                    && leanExactStringsEqual(lhs.levelParams, rhs.levelParams) && lhs.type == rhs.type
                     && lhs.numParams == rhs.numParams && lhs.numFields == rhs.numFields
                     && lhs.ctorIndex == rhs.ctorIndex)
         }
@@ -151,7 +151,7 @@ public enum LeanDeclaration: Equatable, Sendable {
             lhs === rhs
                 || (leanExactStringEquals(lhs.name, rhs.name)
                     && leanExactStringEquals(lhs.inductiveName, rhs.inductiveName)
-                    && lhs.levelParams == rhs.levelParams && lhs.type == rhs.type
+                    && leanExactStringsEqual(lhs.levelParams, rhs.levelParams) && lhs.type == rhs.type
                     && lhs.numParams == rhs.numParams && lhs.numMotives == rhs.numMotives
                     && lhs.numMinors == rhs.numMinors && lhs.numIndices == rhs.numIndices
                     && lhs.isK == rhs.isK && lhs.exactRules == rhs.exactRules)
