@@ -189,6 +189,9 @@ extension LeanExportParser {
             guard let ctorIdx = ruleObj["ctor"].int, let ctorName = state.name(ctorIdx),
                 let rhs = ruleObj["rhs"].int.flatMap({ state.expr($0) })
             else { throw .parseError(line: line, message: "malformed NDJSON RecursorRule") }
+            if rules.contains(where: { leanExactStringEquals($0.ctor, ctorName) }) {
+                throw .parseError(line: line, message: "duplicate recursor rule for constructor `\(ctorName)`")
+            }
             rules.append((ctorName, rhs))
         }
         try state.env.add(

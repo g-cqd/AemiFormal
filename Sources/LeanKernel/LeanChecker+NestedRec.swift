@@ -227,7 +227,7 @@ extension LeanChecker {
         while let id = stack.popLast() {
             if !visited.insert(id).inserted { continue }
             switch try env.expr(id) {
-                case .const(let n, _): if n == target { return true }
+                case .const(let n, _): if leanExactStringEquals(n, target) { return true }
                 case .app(let f, let a):
                     stack.append(f)
                     stack.append(a)

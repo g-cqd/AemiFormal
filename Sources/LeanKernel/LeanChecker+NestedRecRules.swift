@@ -73,7 +73,9 @@ extension LeanChecker {
     ) throws(LeanError) {
         let reducedBody = try whnf(rCur)
         let (bodyHead, bodyArgs) = try collectAppSpine(reducedBody)
-        guard ctx.minorCtor[bodyHead] == ctorName, bodyArgs.count >= fieldFVars.count else {
+        guard let minorCtorName = ctx.minorCtor[bodyHead], leanExactStringEquals(minorCtorName, ctorName),
+            bodyArgs.count >= fieldFVars.count
+        else {
             throw .typeMismatch(
                 declaration: ctx.rec.name,
                 detail: "nested recursor rule `\(ctorName)` not headed by matching minor premise"

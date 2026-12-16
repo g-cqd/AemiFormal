@@ -188,6 +188,9 @@ extension LeanOLeanReader {
                 throw .parseError(line: 0, message: "malformed RecursorRule at \(rOff)")
             }
             let ctorName = try readName(rCtor.fields[0], budget: &budget)
+            if rules.contains(where: { leanExactStringEquals($0.ctor, ctorName) }) {
+                throw .parseError(line: 0, message: "duplicate recursor rule for constructor `\(ctorName)`")
+            }
             rules.append((ctorName, try decodeExpr(rCtor.fields[2], state: &state, budget: &budget)))
         }
         return .recursor(
