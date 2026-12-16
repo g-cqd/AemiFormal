@@ -10,7 +10,7 @@ extension LeanChecker {
         forwardArgs: [Int],
         majorExpr: Int
     ) throws(LeanError) -> Int? {
-        guard rec.isK, rec.rules.count == 1, let ruleRHS = rec.rules.values.first else { return nil }
+        guard rec.isK, rec.exactRules.count == 1, let ruleRHS = rec.exactRules.values.first else { return nil }
         guard let majorType = try syntacticSpineType(majorExpr) else { return nil }
         let (typeHead, typeArgs) = try collectAppSpine(majorType)
         guard case .const(let headName, _) = try env.expr(typeHead),

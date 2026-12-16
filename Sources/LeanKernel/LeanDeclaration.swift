@@ -85,6 +85,40 @@ public enum LeanDeclaration: Equatable, Sendable {
         public let numIndices: Int
         public let isK: Bool
         public let rules: [String: Int]
+        /// Byte-exact (UTF-8) rule table: NFC/NFD constructor names stay distinct (Report #24).
+        let exactRules: [LeanExactName: Int]
+
+        /// Builds a recursor from an ordered rule list so NFC/NFD constructor names never collide.
+        init(
+            name: String,
+            inductiveName: String,
+            levelParams: [String],
+            type: Int,
+            numParams: Int,
+            numMotives: Int,
+            numMinors: Int,
+            numIndices: Int,
+            isK: Bool,
+            ruleList: [(ctor: String, rhs: Int)]
+        ) {
+            var exact: [LeanExactName: Int] = [:]
+            var plain: [String: Int] = [:]
+            for (c, r) in ruleList {
+                exact[LeanExactName(c)] = r
+                plain[c] = r
+            }
+            self.name = name
+            self.inductiveName = inductiveName
+            self.levelParams = levelParams
+            self.type = type
+            self.numParams = numParams
+            self.numMotives = numMotives
+            self.numMinors = numMinors
+            self.numIndices = numIndices
+            self.isK = isK
+            self.rules = plain
+            self.exactRules = exact
+        }
 
         public init(
             name: String,
@@ -108,6 +142,9 @@ public enum LeanDeclaration: Equatable, Sendable {
             self.numIndices = numIndices
             self.isK = isK
             self.rules = rules
+            var exact: [LeanExactName: Int] = [:]
+            for (c, r) in rules { exact[LeanExactName(c)] = r }
+            self.exactRules = exact
         }
 
         public static func == (lhs: RecursorInfo, rhs: RecursorInfo) -> Bool {
@@ -117,7 +154,7 @@ public enum LeanDeclaration: Equatable, Sendable {
                     && lhs.levelParams == rhs.levelParams && lhs.type == rhs.type
                     && lhs.numParams == rhs.numParams && lhs.numMotives == rhs.numMotives
                     && lhs.numMinors == rhs.numMinors && lhs.numIndices == rhs.numIndices
-                    && lhs.isK == rhs.isK && lhs.rules == rhs.rules)
+                    && lhs.isK == rhs.isK && lhs.exactRules == rhs.exactRules)
         }
     }
 

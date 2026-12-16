@@ -12,30 +12,27 @@ extension LeanOLeanReader {
         budget: inout Budget
     ) throws(LeanError) -> [(decl: LeanDeclaration, isUnsafe: Bool)] {
         guard items.count > 1 else { return items }
-        var byName: [String: Int] = [:]
-        byName.reserveCapacity(items.count)
-        for (i, item) in items.enumerated() { byName[item.decl.name] = i }
 
         // Group each inductive with its constructors and recursors into one atomic block key
         // (inductive first, then constructors, then recursors).
-        var blockKeyOf: [String: String] = [:]
+        var blockKeyOf: [LeanExactName: LeanExactName] = [:]
         blockKeyOf.reserveCapacity(items.count)
         for item in items {
             switch item.decl {
-                case .inductive(let info): blockKeyOf[info.name] = info.name
-                case .constructor(let info): blockKeyOf[info.name] = info.inductiveName
-                case .recursor(let info): blockKeyOf[info.name] = info.inductiveName
-                default: blockKeyOf[item.decl.name] = item.decl.name
+                case .inductive(let info): blockKeyOf[LeanExactName(info.name)] = LeanExactName(info.name)
+                case .constructor(let info): blockKeyOf[LeanExactName(info.name)] = LeanExactName(info.inductiveName)
+                case .recursor(let info): blockKeyOf[LeanExactName(info.name)] = LeanExactName(info.inductiveName)
+                default: blockKeyOf[LeanExactName(item.decl.name)] = LeanExactName(item.decl.name)
             }
         }
-        var blockIndices: [String: [Int]] = [:]
-        var blockOrder: [String] = []
+        var blockIndices: [LeanExactName: [Int]] = [:]
+        var blockOrder: [LeanExactName] = []
         for (i, item) in items.enumerated() {
-            let k = blockKeyOf[item.decl.name] ?? item.decl.name
+            let k = blockKeyOf[LeanExactName(item.decl.name)] ?? LeanExactName(item.decl.name)
             if blockIndices[k] == nil { blockOrder.append(k) }
             blockIndices[k, default: []].append(i)
         }
-        var blockID: [String: Int] = [:]
+        var blockID: [LeanExactName: Int] = [:]
         blockID.reserveCapacity(blockOrder.count)
         for (bi, k) in blockOrder.enumerated() { blockID[k] = bi }
 
@@ -58,7 +55,8 @@ extension LeanOLeanReader {
                     do { try budget.consumeSteps(operation: "LeanOLeanReader.topoSort") } catch { throw .limit(error) }
                     switch try env.expr(eid) {
                         case .const(let refName, _):
-                            if let depKey = blockKeyOf[refName], let depBI = blockID[depKey], depBI != bi {
+                            if let depKey = blockKeyOf[LeanExactName(refName)], let depBI = blockID[depKey], depBI != bi
+                            {
                                 let edge = (UInt64(depBI) << 32) | UInt64(bi)
                                 if seenEdges.insert(edge).inserted {
                                     dependents[depBI].append(bi)
@@ -66,7 +64,9 @@ extension LeanOLeanReader {
                                 }
                             }
                         case .proj(let typeName, _, let inner):
-                            if let depKey = blockKeyOf[typeName], let depBI = blockID[depKey], depBI != bi {
+                            if let depKey = blockKeyOf[LeanExactName(typeName)], let depBI = blockID[depKey],
+                                depBI != bi
+                            {
                                 let edge = (UInt64(depBI) << 32) | UInt64(bi)
                                 if seenEdges.insert(edge).inserted {
                                     dependents[depBI].append(bi)
@@ -143,7 +143,7 @@ extension LeanOLeanReader {
             case .constructor(let info):
                 return [info.type]
             case .recursor(let info):
-                return [info.type] + Array(info.rules.values)
+                return [info.type] + Array(info.exactRules.values)
         }
     }
 }

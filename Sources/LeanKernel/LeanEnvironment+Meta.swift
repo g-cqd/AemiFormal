@@ -14,13 +14,13 @@ extension LeanEnvironment {
             || unsafeDeclarations.contains(where: { leanExactStringEquals($0, name) })
     }
 
-    mutating func registerInductiveBlock(name: String, blockID: Int, mutuals: Set<String>? = nil) {
+    mutating func registerInductiveBlock(name: String, blockID: Int, mutuals: Set<LeanExactName>? = nil) {
         let exact = LeanExactName(name)
         inductiveBlockID[name] = blockID
         exactInductiveBlockID[exact] = blockID
         if let mutuals {
-            mutualInductives[name] = mutuals
-            exactMutualInductives[exact] = Set(mutuals.map(LeanExactName.init))
+            mutualInductives[name] = Set(mutuals.map(\.raw))
+            exactMutualInductives[exact] = mutuals
         }
     }
 
@@ -33,8 +33,7 @@ extension LeanEnvironment {
 
     /// Byte-exact rule lookup for `RecursorInfo.rules` (prevents NFC/NFD constructor rule aliasing).
     static func exactRule(in rec: LeanDeclaration.RecursorInfo, for ctorName: String) -> Int? {
-        for (k, v) in rec.rules where leanExactStringEquals(k, ctorName) { return v }
-        return nil
+        rec.exactRules[LeanExactName(ctorName)]
     }
 
     public mutating func add(_ declaration: LeanDeclaration, allowDuplicate: Bool = false) throws(LeanError) {

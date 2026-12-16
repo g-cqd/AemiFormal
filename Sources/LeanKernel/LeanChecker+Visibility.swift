@@ -174,7 +174,7 @@ extension LeanChecker {
         allowedLevels: Set<LeanExactName>,
         allowBlock: Set<LeanExactName>
     ) throws(LeanError) {
-        for rhs in recInfo.rules.values {
+        for rhs in recInfo.exactRules.values {
             try checkVisibilityAndSafety(
                 rootExprID: rhs,
                 declName: declName,

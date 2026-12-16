@@ -2,7 +2,7 @@ internal import FormalSupport
 
 extension LeanChecker {
     mutating func validateNestedRecursorRules(_ ctx: NestedRecContext) throws(LeanError) {
-        guard ctx.rec.rules.count == ctx.majorInd.constructors.count else {
+        guard ctx.rec.exactRules.count == ctx.majorInd.constructors.count else {
             throw .typeMismatch(
                 declaration: ctx.rec.name,
                 detail: "nested recursor `\(ctx.rec.name)` rule count does not match major inductive constructors"

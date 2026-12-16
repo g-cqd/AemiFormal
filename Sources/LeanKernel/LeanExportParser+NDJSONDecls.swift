@@ -105,10 +105,10 @@ extension LeanExportParser {
 
         let blockID = state.env.nextInductiveBlockID
         state.env.nextInductiveBlockID += 1
-        var blockTypeNames: Set<String> = []
+        var blockTypeNames: Set<LeanExactName> = []
         for obj in typesNode.array ?? [] {
             if let nameIdx = obj["name"].int, let name = state.name(nameIdx) {
-                blockTypeNames.insert(name)
+                blockTypeNames.insert(LeanExactName(name))
             }
         }
         for obj in typesNode.array ?? [] {
@@ -135,7 +135,7 @@ extension LeanExportParser {
             state.env.registerInductiveBlock(
                 name: name,
                 blockID: blockID,
-                mutuals: blockTypeNames.union(allNames).union([name])
+                mutuals: blockTypeNames.union(allNames.map(LeanExactName.init)).union([LeanExactName(name)])
             )
             if obj["isUnsafe"].bool == true { state.env.markUnsafe(name) }
         }
@@ -184,12 +184,12 @@ extension LeanExportParser {
         else { throw .parseError(line: line, message: "malformed NDJSON RecursorVal") }
         let params = try parseNDJSONNames(obj["levelParams"], line: line, state: state)
         let allNames = try parseNDJSONNames(obj["all"], line: line, state: state)
-        var rules: [String: Int] = [:]
+        var rules: [(ctor: String, rhs: Int)] = []
         for ruleObj in obj["rules"].array ?? [] {
             guard let ctorIdx = ruleObj["ctor"].int, let ctorName = state.name(ctorIdx),
                 let rhs = ruleObj["rhs"].int.flatMap({ state.expr($0) })
             else { throw .parseError(line: line, message: "malformed NDJSON RecursorRule") }
-            rules[ctorName] = rhs
+            rules.append((ctorName, rhs))
         }
         try state.env.add(
             .recursor(
@@ -203,7 +203,7 @@ extension LeanExportParser {
                     numMinors: numMinors,
                     numIndices: numIndices,
                     isK: obj["k"].bool ?? false,
-                    rules: rules
+                    ruleList: rules
                 )
             )
         )

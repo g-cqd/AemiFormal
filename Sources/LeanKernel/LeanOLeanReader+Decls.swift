@@ -171,7 +171,7 @@ extension LeanOLeanReader {
             throw .parseError(line: 0, message: "malformed RecursorVal for `\(base.name)`")
         }
         let allNames = try decodeNameList(val.fields[1], budget: &budget)
-        var rules: [String: Int] = [:]
+        var rules: [(ctor: String, rhs: Int)] = []
         for rv in try readList(val.fields[6], budget: &budget) {
             guard case .object(let rOff) = rv else { continue }
             let rCtor = try readCtor(at: rOff, budget: &budget)
@@ -179,7 +179,7 @@ extension LeanOLeanReader {
                 throw .parseError(line: 0, message: "malformed RecursorRule at \(rOff)")
             }
             let ctorName = try readName(rCtor.fields[0], budget: &budget)
-            rules[ctorName] = try decodeExpr(rCtor.fields[2], state: &state, budget: &budget)
+            rules.append((ctorName, try decodeExpr(rCtor.fields[2], state: &state, budget: &budget)))
         }
         return .recursor(
             .init(
@@ -192,7 +192,7 @@ extension LeanOLeanReader {
                 numMinors: try readSmallNat(val.fields[5], budget: &budget),
                 numIndices: try readSmallNat(val.fields[3], budget: &budget),
                 isK: val.scalarBytes.first.map { $0 != 0 } ?? false,
-                rules: rules
+                ruleList: rules
             )
         )
     }

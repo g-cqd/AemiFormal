@@ -21,10 +21,7 @@ extension LeanChecker {
         // inductives like `Lean.Syntax`) are the ONLY primitive recursors (`.recOn`/`.casesOn`/`.brecOn`
         // are derived `.definition`s built on `.rec`, NEVER trusted `.recursor` axioms).
         let isPrimaryRec = leanExactStringEquals(info.name, "\(info.inductiveName).rec")
-        let isAuxiliaryNestedRec =
-            info.name.hasPrefix("\(info.inductiveName).rec_")
-            && info.name.dropFirst(info.inductiveName.count + 5).allSatisfy(\.isNumber)
-            && !info.name.hasSuffix("_")
+        let isAuxiliaryNestedRec = Self.isAuxiliaryRecName(info.name, inductive: info.inductiveName)
         guard isPrimaryRec || isAuxiliaryNestedRec else {
             throw .typeMismatch(
                 declaration: info.name,
@@ -46,11 +43,11 @@ extension LeanChecker {
                     detail: "recursor `\(info.name)` arity metadata does not match inductive `\(info.inductiveName)`"
                 )
             }
-            guard info.rules.count == indInfo.constructors.count else {
+            guard info.exactRules.count == indInfo.constructors.count else {
                 throw .typeMismatch(
                     declaration: info.name,
                     detail:
-                        "recursor `\(info.name)` rule count (\(info.rules.count)) does not match constructors (\(indInfo.constructors.count))"
+                        "recursor `\(info.name)` rule count (\(info.exactRules.count)) does not match constructors (\(indInfo.constructors.count))"
                 )
             }
             let ctx = try validateRecursorType(info, inductive: indInfo)
@@ -65,7 +62,7 @@ extension LeanChecker {
             let isMutual = env.mutualSiblings(of: indInfo.name).count >= 2
             let isGenuineNestedOrMutual = isMutual ? true : (try inductiveHasNestedConstructorField(indInfo))
             guard isGenuineNestedOrMutual,
-                info.numMotives >= 2, info.numMinors >= indInfo.constructors.count, !info.rules.isEmpty
+                info.numMotives >= 2, info.numMinors >= indInfo.constructors.count, !info.exactRules.isEmpty
             else {
                 throw .typeMismatch(
                     declaration: info.name,
@@ -74,7 +71,7 @@ extension LeanChecker {
                 )
             }
             try validateNestedRecursorShape(info)
-            for rhs in info.rules.values {
+            for rhs in info.exactRules.values {
                 _ = try inferType(rhs)
             }
             try validateLargeElimination(recursor: info, inductive: indInfo)
@@ -237,5 +234,13 @@ extension LeanChecker {
                 detail: "recursor `\(ctx.rec.name)` return type does not match motive application"
             )
         }
+    }
+
+    /// Byte-exact check that `name == "\(inductive).rec_<ASCII digits>"` (no Unicode canonical equivalence).
+    static func isAuxiliaryRecName(_ name: String, inductive: String) -> Bool {
+        let prefix = Array("\(inductive).rec_".utf8)
+        let bytes = Array(name.utf8)
+        guard bytes.count > prefix.count, bytes.starts(with: prefix) else { return false }
+        return bytes[prefix.count...].allSatisfy { $0 >= 0x30 && $0 <= 0x39 }
     }
 }

@@ -8,7 +8,7 @@ extension LeanChecker {
         guard info.numParams >= 0, info.numIndices >= 0 else {
             throw .typeMismatch(declaration: info.name, detail: "negative param/index count on `\(info.name)`")
         }
-        guard Set(info.constructors).count == info.constructors.count else {
+        guard Set(info.constructors.map(LeanExactName.init)).count == info.constructors.count else {
             throw .typeMismatch(declaration: info.name, detail: "duplicate constructor name in `\(info.name)`")
         }
         let indResultLevel = try extractInductiveResultLevel(info)

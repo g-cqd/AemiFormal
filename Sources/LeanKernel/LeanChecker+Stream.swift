@@ -205,7 +205,7 @@ extension LeanChecker {
             case .constructor(let ctorInfo):
                 try validateConstructorAdmission(ctorInfo, declIndex: declIndex, orderMap: orderMap)
             case .recursor(let recInfo):
-                for rhs in recInfo.rules.values {
+                for rhs in recInfo.exactRules.values {
                     try checkVisibilityAndSafety(
                         rootExprID: rhs,
                         declName: name,

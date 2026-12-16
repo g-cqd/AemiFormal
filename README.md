@@ -48,6 +48,8 @@ aformal lsp
 | Workload | Result |
 |---|---|
 | **Lean 4.21.0 `Init/Core.olean` + `SizeOf` + `Prelude`** (public defs/inductives/recursors; private theorem bodies are stored in `.olean.private` and verified via `lean4export` NDJSON) | `~0.25–0.35 s` (`--workers 4`) |
+
+> **Known limits of the `.olean` loader:** mutually inductive blocks (`mutual inductive A … inductive B … end`) are not yet loaded from `.olean` files (ASCII or Unicode names alike) and fail closed with `unknown constant`; use the NDJSON export for those. Names are compared by their exact UTF-8 bytes, so NFC and NFD spellings are distinct, as in Lean.
 | **100,000,013-line (2.2 GB) Lean 4 export** (`--stream`) | `19.99 s` (`5.0M lines/s`), `77.2 MB` peak RSS |
 | **TLC 1,048,576 states / 4,063,232 transitions** (4-counter 32⁴ grid, `--frontier-only`) | `~2.1 s` (`~490k states/s`), `~77 MB` peak RSS |
 | **All 35 self-verification SMT-LIB 2 VCs** (`Proofs/smt/*.smt2`, 35 process launches) | `~0.4–0.5 s` total vs `~4.2–4.5 s` for Z3 5.3.1 (100% verdict agreement) |
