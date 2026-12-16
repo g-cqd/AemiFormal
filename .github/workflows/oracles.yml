@@ -20,7 +20,7 @@ jobs:
     name: Differential Oracles (O1 SMT vs Z3, O2 RUP, O3 TLC, O4 Lean/BigNat)
     runs-on: ubuntu-latest
     container:
-      image: swift:6.4.1-noble
+      image: public.ecr.aws/docker/library/swift:6.4.1-noble
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6

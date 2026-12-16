@@ -21,6 +21,9 @@ concurrency:
 jobs:
   ci:
     uses: g-cqd/swift-ci/.github/workflows/swift-ci.yml@06837b8b50d19619115d4ad3bb63515845df5f44 # 1599703 (ProjectKit gates)
+    with:
+      # Docker Hub rate-limits anonymous pulls from shared runners (429); the ECR Public mirror of the official image is not throttled.
+      plan-image: public.ecr.aws/docker/library/swift:6.4.1-noble
     permissions:
       contents: read
       actions: write # a save prunes the caches it replaces

@@ -184,7 +184,7 @@ jobs:
     needs: lean-check
     runs-on: ubuntu-latest
     container:
-      image: swift:6.4.1-noble
+      image: public.ecr.aws/docker/library/swift:6.4.1-noble
     timeout-minutes: 15
     steps:
       - name: Checkout
