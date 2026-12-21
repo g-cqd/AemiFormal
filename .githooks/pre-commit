@@ -6,7 +6,6 @@ HOOK_NAME="$(basename "$0")"
 
 BIN=""
 for candidate in \
-  '/Users/gc/.local/bin/swift-ci' \
   "$HOME/.local/bin/swift-ci"; do
   if [[ "$candidate" == /* && -x "$candidate" ]]; then
     BIN="$candidate"
