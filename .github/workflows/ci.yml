@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   ci:
-    uses: g-cqd/swift-ci/.github/workflows/swift-ci.yml@00cc7180bc6375aabd3e7240f549afb580b0db79 # v0.3.1
+    uses: g-cqd/swift-ci/.github/workflows/swift-ci.yml@0ecacf5f7f6b7a60716583477a17a50a714b4357 # v0.3.3
     with:
       # Docker Hub rate-limits anonymous pulls from shared runners (429); the ECR Public mirror of the official image is not throttled.
       plan-image: public.ecr.aws/docker/library/swift:6.4.1-noble
@@ -30,7 +30,7 @@ jobs:
 
   scan:
     name: Code Scanning
-    uses: g-cqd/swift-ci/.github/workflows/code-scanning.yml@00cc7180bc6375aabd3e7240f549afb580b0db79 # v0.3.1
+    uses: g-cqd/swift-ci/.github/workflows/code-scanning.yml@0ecacf5f7f6b7a60716583477a17a50a714b4357 # v0.3.3
     permissions:
       contents: read
       security-events: write
