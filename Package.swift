@@ -37,7 +37,7 @@ let package = Package(
         .executable(name: "aformal", targets: ["aformal"])
     ],
     dependencies: [
-        .package(url: "https://github.com/g-cqd/AemiJSON.git", from: "0.2.12")
+        .package(url: "https://github.com/g-cqd/AemiJSON.git", from: "0.2.13")
     ],
     targets: [
         .target(
