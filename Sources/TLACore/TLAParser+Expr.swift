@@ -16,6 +16,7 @@ extension TLAParser {
     enum ExprContainer {
         case root
         case paren
+        case bulletList(col: Int, op: TLAExpr.BinaryOp, items: [Int])
         case ifCond(col: Int)
         case ifThen(col: Int, cond: Int)
         case ifElse(col: Int, cond: Int, thenExpr: Int)
@@ -37,7 +38,7 @@ extension TLAParser {
         case funcApplyArg(base: Int)
         case boxActionBody
         case call(name: String, args: [Int])
-        case quantifierDomain(col: Int, kind: QuantifierKind, variable: String)
+        case quantifierDomain(col: Int, kind: QuantifierKind, variables: [String])
         case quantifierBody(col: Int, kind: QuantifierKind, variable: String, domain: Int)
         case cardinality
     }
@@ -97,6 +98,7 @@ extension TLAParser {
         guard current.kind == .and || current.kind == .or else { return false }
         let curCol = column(of: current)
         switch top {
+            case .bulletList(let col, _, _): return curCol <= col
             case .ifElse(let col, _, _): return curCol <= col
             case .letBody(let col, _, _): return curCol <= col
             case .caseBody(let col, _, _): return curCol <= col

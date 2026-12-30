@@ -40,12 +40,23 @@ extension TLAParser {
                 st.containers.append(.funcExceptVal(base: base, key: expr))
                 st.expectingValue = true
             case .funcExceptVal(let base, let key):
-                guard current.kind == .rBracket else {
+                let updated = try alloc(.funcExcept(base: base, key: key, value: expr))
+                if current.kind == .comma {
+                    _ = advance()
+                    guard current.kind == .bang, peek(1).kind == .lBracket else {
+                        throw .parseError(range: current.range, message: "expected `![key]` after `,` in EXCEPT")
+                    }
+                    _ = advance()
+                    _ = advance()
+                    st.containers.append(.funcExceptKey(base: updated))
+                    st.expectingValue = true
+                } else if current.kind == .rBracket {
+                    _ = advance()
+                    _ = st.ops.popLast()
+                    st.values.append(updated)
+                } else {
                     throw .parseError(range: current.range, message: "expected `]` after EXCEPT")
                 }
-                _ = advance()
-                _ = st.ops.popLast()
-                st.values.append(try alloc(.funcExcept(base: base, key: key, value: expr)))
             case .funcApplyArg(let base):
                 guard current.kind == .rBracket else {
                     throw .parseError(range: current.range, message: "expected `]` in function application")

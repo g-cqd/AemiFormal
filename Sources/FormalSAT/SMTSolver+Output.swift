@@ -53,7 +53,7 @@ extension SMTSolver {
         sortedDecls: [(key: String, value: SMTSort)],
         evalCtx: EvalContext,
         recordProof: Bool
-    ) -> StateCheckOutput {
+    ) throws(SATError) -> StateCheckOutput {
         switch solveRes {
             case .sat(let satModel):
                 var values: [String: SMTModelValue] = [:]
@@ -79,10 +79,15 @@ extension SMTSolver {
                 if recordProof {
                     let orig = evalCtx.blaster.aig.solver.originalClauses
                     let ok = RUPChecker.verify(originalClauses: orig, proof: rupProof)
+                    guard ok else {
+                        throw .proofVerificationFailed(
+                            "RUPChecker rejected UNSAT proof (\(orig.count) clauses, \(rupProof.count) proof steps)"
+                        )
+                    }
                     cert = SMTProofCertificate(
                         originalClauseCount: orig.count,
                         proofStepCount: rupProof.count,
-                        verifiedByRUP: ok,
+                        verifiedByRUP: true,
                         rupProof: rupProof
                     )
                 } else {

@@ -2,7 +2,14 @@ internal import FormalSupport
 
 extension TLAParser {
     mutating func parsePrefixToken(_ st: inout ExprState) throws(TLAError) {
-        if current.kind == .and || current.kind == .or { _ = advance() }
+        if current.kind == .and || current.kind == .or {
+            let col = column(of: current)
+            let op: TLAExpr.BinaryOp = current.kind == .and ? .and : .or
+            _ = advance()
+            st.ops.append(.sentinel)
+            st.containers.append(.bulletList(col: col, op: op, items: []))
+            return
+        }
         switch current.kind {
             case .keyword("TRUE"), .keyword("FALSE"), .integer, .string, .identifier:
                 try parseAtomicPrefix(&st)
@@ -143,24 +150,7 @@ extension TLAParser {
             case .keyword("CASE"):
                 try parseCasePrefix(&st)
             case .exists, .forall, .keyword("CHOOSE"):
-                let col = column(of: current)
-                let qKind: QuantifierKind =
-                    switch current.kind {
-                        case .exists: .exists
-                        case .forall: .forall
-                        default: .choose
-                    }
-                _ = advance()
-                guard case .identifier(let variable) = current.kind else {
-                    throw .parseError(range: current.range, message: "expected bound variable")
-                }
-                _ = advance()
-                guard current.kind == .mem else {
-                    throw .parseError(range: current.range, message: "expected `\\in`")
-                }
-                _ = advance()
-                st.ops.append(.sentinel)
-                st.containers.append(.quantifierDomain(col: col, kind: qKind, variable: variable))
+                try parseQuantifierPrefix(&st)
             case .lParen:
                 _ = advance()
                 st.ops.append(.sentinel)
@@ -193,6 +183,37 @@ extension TLAParser {
             default:
                 throw .parseError(range: current.range, message: "expected expression, found `\(current.kind)`")
         }
+    }
+
+    private mutating func parseQuantifierPrefix(_ st: inout ExprState) throws(TLAError) {
+        let col = column(of: current)
+        let qKind: QuantifierKind =
+            switch current.kind {
+                case .exists: .exists
+                case .forall: .forall
+                default: .choose
+            }
+        _ = advance()
+        var variables: [String] = []
+        guard case .identifier(let firstVar) = current.kind else {
+            throw .parseError(range: current.range, message: "expected bound variable")
+        }
+        variables.append(firstVar)
+        _ = advance()
+        while qKind != .choose, current.kind == .comma {
+            _ = advance()
+            guard case .identifier(let nextVar) = current.kind else {
+                throw .parseError(range: current.range, message: "expected bound variable after `,`")
+            }
+            variables.append(nextVar)
+            _ = advance()
+        }
+        guard current.kind == .mem else {
+            throw .parseError(range: current.range, message: "expected `\\in`")
+        }
+        _ = advance()
+        st.ops.append(.sentinel)
+        st.containers.append(.quantifierDomain(col: col, kind: qKind, variables: variables))
     }
 
     private mutating func parseCasePrefix(_ st: inout ExprState) throws(TLAError) {

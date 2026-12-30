@@ -223,16 +223,26 @@ public enum RUPChecker {
 
     /// Returns `true` iff every clause in `proof` is implied by RUP from `originalClauses` plus
     /// previously verified proof clauses, culminating in the empty clause `[]`.
+    /// Fails closed (`false`) on negative variable indices or clause-index overflow.
     public static func verify(originalClauses: [[SATLiteral]], proof: [[SATLiteral]]) -> Bool {
         guard let last = proof.last, last.isEmpty else { return false }
+        let maxClauses = Int(UInt32.max >> 1)
+        let (totalClauses, overflow) = originalClauses.count.addingReportingOverflow(proof.count)
+        guard !overflow, totalClauses < maxClauses else { return false }
         var maxVar = -1
         for c in originalClauses {
-            for l in c where l.variable > maxVar { maxVar = l.variable }
+            for l in c {
+                guard l.variable >= 0 else { return false }
+                if l.variable > maxVar { maxVar = l.variable }
+            }
         }
         for c in proof {
-            for l in c where l.variable > maxVar { maxVar = l.variable }
+            for l in c {
+                guard l.variable >= 0 else { return false }
+                if l.variable > maxVar { maxVar = l.variable }
+            }
         }
-        var state = State(maxVar: maxVar, estClauses: originalClauses.count + proof.count)
+        var state = State(maxVar: maxVar, estClauses: totalClauses)
         for clause in originalClauses {
             state.addClause(clause)
         }

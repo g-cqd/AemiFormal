@@ -68,6 +68,52 @@ public enum SMTSolver {
         )
     }
 
+    /// Checks `premises => conclusion` with explicit vacuity detection and fail-closed RUP certification:
+    /// 1. First verifies that `premises` is satisfiable; if contradictory, returns `.vacuous(certificate:)`.
+    /// 2. Then checks `premises /\ (not conclusion)`; returns `.proved(certificate:)` iff UNSAT is
+    ///    independently verified by ``RUPChecker``, or `.refuted(model:)` with a concrete witness.
+    public static func checkImplicationCertified(
+        declarations: String,
+        premises: [String],
+        conclusion: String,
+        logic: String = "QF_BV",
+        budget: inout Budget
+    ) throws(SATError) -> SMTImplicationVerdict {
+        let premiseAsserts = premises.map { "(assert \($0))" }.joined(separator: "\n")
+        if !premises.isEmpty {
+            let vacuityScript = """
+                (set-logic \(logic))
+                \(declarations)
+                \(premiseAsserts)
+                (check-sat)
+                """
+            let vacRes = try checkCertified(source: vacuityScript, budget: &budget)
+            if vacRes.result == .unsat {
+                guard let cert = vacRes.certificate, cert.verifiedByRUP else {
+                    throw .proofVerificationFailed("vacuity UNSAT lacked verified RUP certificate")
+                }
+                return .vacuous(certificate: cert)
+            }
+        }
+        let vcScript = """
+            (set-logic \(logic))
+            \(declarations)
+            \(premiseAsserts)
+            (assert (not \(conclusion)))
+            (check-sat)
+            """
+        let vcRes = try checkCertified(source: vcScript, budget: &budget)
+        switch vcRes.result {
+            case .unsat:
+                guard let cert = vcRes.certificate, cert.verifiedByRUP else {
+                    throw .proofVerificationFailed("implication UNSAT lacked verified RUP certificate")
+                }
+                return .proved(certificate: cert)
+            case .sat:
+                return .refuted(model: vcRes.model)
+        }
+    }
+
     private struct ScriptExecutionResult {
         let results: [SMTCheckResult]
         let output: String
@@ -228,7 +274,7 @@ public enum SMTSolver {
         try evalCtx.theory.finalizeArrayEqualities(blaster: &evalCtx.blaster, budget: &evalCtx.budget)
         let solveRes = try evalCtx.blaster.aig.solver.solve(budget: &evalCtx.budget)
         budget = evalCtx.budget
-        return buildStateCheckOutput(
+        return try buildStateCheckOutput(
             solveRes: solveRes,
             sortedDecls: sortedDecls,
             evalCtx: evalCtx,

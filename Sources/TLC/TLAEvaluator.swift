@@ -107,6 +107,8 @@ public struct TLAEvaluator: Sendable {
             case .ident(let name):
                 if let v = env[name] ?? state[name] ?? constants[name] {
                     results.append(v)
+                } else if name == "BOOLEAN" {
+                    results.append(.set([.bool(false), .bool(true)]))
                 } else if let def = module.definitions[name], def.parameters.isEmpty {
                     stack.append(.eval(def.body, env))
                 } else if allowModelValues {
